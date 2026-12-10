@@ -1,0 +1,2 @@
+L6: Type error: FOR ... IN over a set needs a loop variable of an enumerated type, Char, Boolean or an integer type.
+Compilation failed with errors.

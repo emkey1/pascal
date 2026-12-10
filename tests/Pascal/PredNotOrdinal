@@ -1,0 +1,9 @@
+program PredNotOrdinal;
+{ Pred takes an ordinal value. }
+var
+  s: string;
+begin
+  s := 'abc';
+  writeln('before');
+  writeln(Pred(s));
+end.

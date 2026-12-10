@@ -1,0 +1,2 @@
+L4: Compiler Error: Type cast 'integer' expects exactly 1 argument (got 2).
+Compilation failed with errors.

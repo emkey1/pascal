@@ -1,6 +1,7 @@
 // parser.c
 // The parsing routines for pscal
 
+#include "Pascal/semantic.h"
 #include "core/list.h"
 #include "compiler/compiler.h"
 #include "Pascal/parser.h"
@@ -425,6 +426,52 @@ static bool currentTokenIsIdentifierLike(Parser *parser) {
 
 static bool tokenMatchesKeyword(const Token *token, const char *keyword) {
     return token && token->value && keyword && strcasecmp(token->value, keyword) == 0;
+}
+
+/* Default parameter values: a call to a declared routine that leaves trailing
+ * arguments off gets copies of the declaration's default expressions, so the
+ * compiler sees a full argument list. A call through a procedure pointer has
+ * no declaration to read and takes every argument. */
+static void pascalApplyDefaultArguments(Parser *parser, AST *call) {
+    if (!parser || !call || call->type != AST_PROCEDURE_CALL || !call->token || !call->token->value) {
+        return;
+    }
+    Symbol *sym = NULL;
+    if (call->left) {
+        if (call->left->type != AST_VARIABLE || !call->left->token || !call->left->token->value) {
+            return;
+        }
+        char qualified[512];
+        snprintf(qualified, sizeof(qualified), "%s.%s", call->left->token->value, call->token->value);
+        sym = lookupProcedure(qualified);
+    } else {
+        sym = lookupProcedure(call->token->value);
+        if (!sym && parser->current_unit_name_context) {
+            /* Inside a unit its own routines are entered as unit.name. */
+            char qualified[512];
+            snprintf(qualified, sizeof(qualified), "%s.%s",
+                     parser->current_unit_name_context, call->token->value);
+            sym = lookupProcedure(qualified);
+        }
+    }
+    if (sym && sym->is_alias && sym->real_symbol) {
+        sym = sym->real_symbol;
+    }
+    AST *decl = sym ? sym->type_def : NULL;
+    if (!decl || (decl->type != AST_PROCEDURE_DECL && decl->type != AST_FUNCTION_DECL)) {
+        return;
+    }
+    for (int i = call->child_count; i < decl->child_count; i++) {
+        AST *param = decl->children[i];
+        if (!param || param->type != AST_VAR_DECL || !param->left) {
+            return; /* no default: the arity check reports the call */
+        }
+        AST *arg = copyAST(param->left);
+        if (!arg) {
+            return;
+        }
+        addChild(call, arg);
+    }
 }
 
 static AST *labelDeclarationBlock(Parser *parser) {
@@ -1637,6 +1684,8 @@ AST *unitParser(Parser *parser_for_this_unit, int recursion_depth, const char* u
             if (parsed_nested_unit_ast) {
                 // Annotate first so the compiler has accurate type info
                 annotateTypes(parsed_nested_unit_ast, NULL, parsed_nested_unit_ast);
+                pascalLowerUnit(parsed_nested_unit_ast);
+                annotateTypes(parsed_nested_unit_ast, NULL, parsed_nested_unit_ast);
                 // Compile the unit's implementation before linking so routines
                 // receive bytecode addresses that aliases can reference.
                 compileUnitImplementation(parsed_nested_unit_ast, chunk);
@@ -1822,13 +1871,29 @@ void addProcedure(Parser *parser, AST *proc_decl_ast_original, const char* unit_
         fprintf(stderr, "[DEBUG addProcedure] Routine '%s' already exists. Updating definition.\n", name_for_table);
         #endif
 
+        /* Default values written on the forward or interface declaration
+         * stay with the routine when its body repeats the header without
+         * them. */
+        AST *newDef = copyAST(proc_decl_ast_original);
+        if (existing_sym->type_def && newDef) {
+            AST *oldDef = existing_sym->type_def;
+            for (int i = 0; i < oldDef->child_count && i < newDef->child_count; i++) {
+                AST *oldParam = oldDef->children[i];
+                AST *newParam = newDef->children[i];
+                if (oldParam && newParam && oldParam->type == AST_VAR_DECL &&
+                    newParam->type == AST_VAR_DECL && oldParam->left && !newParam->left) {
+                    setLeft(newParam, copyAST(oldParam->left));
+                }
+            }
+        }
+
         // Free the old, incomplete AST from the interface declaration.
         if (existing_sym->type_def) {
             freeAST(existing_sym->type_def);
         }
 
         // Replace it with a deep copy of the new, complete AST from the implementation.
-        existing_sym->type_def = copyAST(proc_decl_ast_original);
+        existing_sym->type_def = newDef;
 
         // Also update the type in case it's a function with a forward declaration.
         if (proc_decl_ast_original->type == AST_FUNCTION_DECL) {
@@ -2134,6 +2199,8 @@ AST *buildProgramAST(Parser *main_parser, BytecodeChunk* chunk) {
 
                 if (parsed_unit_ast) {
                     // Perform type annotation so the compiler knows symbol types
+                    annotateTypes(parsed_unit_ast, NULL, parsed_unit_ast);
+                    pascalLowerUnit(parsed_unit_ast);
                     annotateTypes(parsed_unit_ast, NULL, parsed_unit_ast);
                     // Compile the unit's implementation to assign bytecode addresses
                     // to its routines before we create aliases via linkUnit.
@@ -2473,6 +2540,17 @@ AST *typeSpecifier(Parser *parser, int allowAnonymous) {
             return NULL;
         }
         return node;
+    }
+
+    /* AnsiString is Free Pascal's name for the string type that `string`
+     * already is here, unless the program declares a type of that name. */
+    if (tokenTypeIsIdentifierLike(initialTokenType) && initialToken->value &&
+        strcasecmp(initialToken->value, "ansistring") == 0 && !lookupType("ansistring")) {
+        char *plain = strdup("string");
+        if (!plain) { EXIT_FAILURE_HANDLER(); }
+        free(initialToken->value);
+        initialToken->value = plain;
+        initialToken->length = strlen(plain);
     }
 
     if (tokenTypeIsIdentifierLike(initialTokenType)) {
@@ -3154,6 +3232,7 @@ AST *functionDeclaration(Parser *parser, bool in_interface) {
 
 AST *paramList(Parser *parser) {
     AST *compound = newASTNode(AST_COMPOUND, NULL);
+    bool sawDefault = false;
     while (parser->current_token->type != TOKEN_RPAREN) {
         int byRef = 0;
         if (parser->current_token) {
@@ -3192,6 +3271,49 @@ AST *paramList(Parser *parser) {
 
         setTypeAST(group, originalTypeNode->var_type); // Optional: set type on temp group
 
+        /* A default value, `x: Integer = 5`. It is a constant, it belongs to
+         * one value parameter, and every parameter after it has one too; a
+         * call that leaves the argument off gets a copy of the expression
+         * (pascalApplyDefaultArguments). */
+        AST *defaultNode = NULL;
+        if (parser->current_token && parser->current_token->type == TOKEN_EQUAL) {
+            const char *problem = NULL;
+            if (byRef) {
+                problem = "A var or out parameter cannot have a default value";
+            } else if (group->child_count != 1) {
+                problem = "A default value belongs to one parameter; declare each parameter that has one on its own";
+            }
+            eat(parser, TOKEN_EQUAL);
+            defaultNode = expression(parser);
+            if (!defaultNode || defaultNode->type == AST_NOOP) {
+                errorParser(parser, "Expected a constant after '=' in parameter list");
+                freeAST(defaultNode); freeAST(originalTypeNode); freeAST(group); freeAST(compound);
+                return NULL;
+            }
+            if (!problem && defaultNode->type != AST_NIL) {
+                Value dv = evaluateCompileTimeValue(defaultNode);
+                if (dv.type == TYPE_VOID || dv.type == TYPE_UNKNOWN) {
+                    problem = "A parameter's default value must be a constant";
+                }
+                freeValue(&dv);
+            }
+            if (problem) {
+                errorParser(parser, problem);
+                freeAST(defaultNode); freeAST(originalTypeNode); freeAST(group); freeAST(compound);
+                return NULL;
+            }
+            sawDefault = true;
+        } else if (sawDefault) {
+            char msg[160];
+            const char *pname = (group->child_count > 0 && group->children[0]->token &&
+                                 group->children[0]->token->value) ? group->children[0]->token->value : "?";
+            snprintf(msg, sizeof(msg),
+                     "Parameter '%s' needs a default value, because a parameter before it has one", pname);
+            errorParser(parser, msg);
+            freeAST(originalTypeNode); freeAST(group); freeAST(compound);
+            return NULL;
+        }
+
         for (int i = 0; i < group->child_count; i++) {
             AST *param_decl = newASTNode(AST_VAR_DECL, NULL);
             if (!param_decl) { /* Malloc Check */ freeAST(originalTypeNode); freeAST(group); freeAST(compound); EXIT_FAILURE_HANDLER(); }
@@ -3226,12 +3348,16 @@ AST *paramList(Parser *parser) {
             if (typeNodeCopy->var_type == TYPE_ARRAY) {
                 param_decl->var_type = TYPE_ARRAY;
             }
+            if (defaultNode) {
+                setLeft(param_decl, copyAST(defaultNode));
+            }
 
             addChild(compound, param_decl);
         }
 
         // --- Free the ORIGINAL typeNode returned by typeSpecifier ---
         freeAST(originalTypeNode); // <<< Free the node returned by typeSpecifier
+        if (defaultNode) freeAST(defaultNode);
 
         freeAST(group); // Free temp name group
 
@@ -3823,6 +3949,7 @@ AST *statement(Parser *parser) {
                     proc_call_node_to_use->child_count = 0;
                     proc_call_node_to_use->child_capacity = 0;
                 }
+                pascalApplyDefaultArguments(parser, proc_call_node_to_use);
                 node = proc_call_node_to_use;
             }
             // Indirect call statement through a procedure-pointer expression held in
@@ -4101,6 +4228,7 @@ AST *procedureCall(Parser *parser) {
         else {node->children=NULL;node->child_count=0; node->child_capacity=0;}
         if(args)freeAST(args); // Use freeAST
     } else {node->children=NULL;node->child_count=0; node->child_capacity=0;}
+    pascalApplyDefaultArguments(parser, node);
     return node;
 }
 
@@ -4331,6 +4459,47 @@ AST *forStatement(Parser *parser) {
             freeAST(lvn);
             return NULL;
         }
+    }
+
+    /* `for x in c do`: every element of an array, every member of a set or
+     * every character of a string, in order. The semantic pass lowers it to
+     * an ordinary counted loop once c's type is known. */
+    if (parser->current_token && parser->current_token->type == TOKEN_IN) {
+        if (declares_inline_var) {
+            errorParser(parser, "FOR ... IN needs a declared loop variable, not FOR VAR");
+            freeAST(lvn);
+            if (lvt) freeToken(lvt);
+            return NULL;
+        }
+        if (lvn->type != AST_VARIABLE) {
+            errorParser(parser, "FOR ... IN needs a plain variable as its loop variable");
+            freeAST(lvn);
+            return NULL;
+        }
+        eat(parser, TOKEN_IN);
+        AST *collection = expression(parser);
+        if (!collection || collection->type == AST_NOOP) {
+            errorParser(parser, "Expected an array, a set or a string after IN");
+            freeAST(lvn);
+            return NULL;
+        }
+        if (!parser->current_token || parser->current_token->type != TOKEN_DO) {
+            errorParser(parser, "Exp DO");
+            freeAST(lvn); freeAST(collection);
+            return NULL;
+        }
+        eat(parser, TOKEN_DO);
+        AST *inBody = statement(parser);
+        if (!inBody) {
+            errorParser(parser, "Exp body");
+            freeAST(lvn); freeAST(collection);
+            return NULL;
+        }
+        AST *forIn = newASTNode(AST_FOR_IN, NULL);
+        addChild(forIn, lvn);
+        setLeft(forIn, collection);
+        setExtra(forIn, inBody);
+        return forIn;
     }
 
     if (!parser->current_token || parser->current_token->type != TOKEN_ASSIGN) {
@@ -5345,6 +5514,7 @@ AST *factor(Parser *parser) {
              } else { node->children = NULL; node->child_count = 0; node->child_capacity=0; } // Empty arg list '()'
              if (!parser->current_token || parser->current_token->type != TOKEN_RPAREN) { errorParser(parser,"Expected ) after args"); return node;}
              eat(parser, TOKEN_RPAREN); // Eat ')'
+             pascalApplyDefaultArguments(parser, node);
 
             // Builtin low/high should return the same type as their argument.
             // Previously we only special-cased `char`, leaving other types as VOID,
@@ -5370,7 +5540,13 @@ AST *factor(Parser *parser) {
         else if (node->type == AST_VARIABLE) {
                 // <<<< MODIFICATION START >>>>
                 // Check for built-in functions FIRST, as they are a special case.
-                if (node->token &&
+                /* Pred and Succ always take an argument, so the bare name is a
+                 * program's own variable (a list's `pred` and `succ` links),
+                 * never a call. */
+                bool needsArgument = node->token && node->token->value &&
+                                     (strcasecmp(node->token->value, "pred") == 0 ||
+                                      strcasecmp(node->token->value, "succ") == 0);
+                if (node->token && !needsArgument &&
                     isBuiltin(node->token->value) &&
                     getBuiltinType(node->token->value) == BUILTIN_TYPE_FUNCTION &&
                     !parserIdentifierResolvesToValue(parser, node)) {
@@ -5401,6 +5577,7 @@ AST *factor(Parser *parser) {
                         node->children = NULL;
                         node->child_count = 0;
                         node->child_capacity = 0;
+                        pascalApplyDefaultArguments(parser, node);
                         
                         if (procSym->type_def->right) {
                             setTypeAST(node, procSym->type_def->right->var_type);

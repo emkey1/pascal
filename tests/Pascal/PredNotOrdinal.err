@@ -1,0 +1,3 @@
+Pred requires an ordinal type argument. Got STRING.
+[Error Location] Offset: 36, Line: 8
+

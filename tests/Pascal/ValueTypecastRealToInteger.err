@@ -1,0 +1,2 @@
+L8: Compiler Error: Type cast 'integer' needs an ordinal value, got REAL. Use Trunc or Round to turn a real into an integer.
+Compilation failed with errors.

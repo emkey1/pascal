@@ -1,0 +1,29 @@
+program PredOrdinals;
+{ Pred is the value before an ordinal one, of the same type. }
+type
+  TDay = (Mon, Tue, Wed);
+var
+  i: Integer;
+  b: Byte;
+  c: Char;
+  d: TDay;
+  big: Int64;
+  flag: Boolean;
+begin
+  i := 10;
+  writeln(Pred(i), ' ', Pred(0), ' ', Pred(Succ(i)));
+  b := 1;
+  writeln(Pred(b));
+  c := 'b';
+  writeln(Pred(c), Pred('Z'));
+  d := Wed;
+  d := Pred(d);
+  writeln(Ord(d), ' ', Ord(Pred(d)), ' ', Pred(Wed) = Tue);
+  big := 5000000000;
+  writeln(Pred(big));
+  flag := Pred(True);
+  writeln(flag);
+  for i := Pred(3) downto Pred(1) do
+    write(i, ' ');
+  writeln;
+end.

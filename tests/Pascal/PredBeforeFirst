@@ -1,0 +1,12 @@
+program PredBeforeFirst;
+{ An enumeration's first value has nothing before it. }
+type
+  TDay = (Mon, Tue, Wed);
+var
+  d: TDay;
+begin
+  d := Mon;
+  writeln('before');
+  d := Pred(d);
+  writeln('after ', Ord(d));
+end.

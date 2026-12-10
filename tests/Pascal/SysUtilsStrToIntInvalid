@@ -1,0 +1,43 @@
+program SysUtilsStrToIntInvalid;
+{ StrToInt and StrToFloat raise on text that is not a number. }
+uses SysUtils;
+
+procedure Attempt(const text: string);
+var
+  n: Integer;
+begin
+  try
+    n := StrToInt(text);
+    writeln('[', text, '] is ', n);
+  except
+    on e: Exception do
+      writeln('error: ', e.Message);
+  end;
+end;
+
+var
+  r: Real;
+  big: Int64;
+begin
+  Attempt('12');
+  Attempt('12abc');
+  Attempt('');
+  Attempt('99999999999');
+  Attempt('$1G');
+  Attempt(' -3 ');
+  try
+    r := StrToFloat('1.2.3');
+    writeln('not reached ', r:0:2);
+  except
+    on e: Exception do
+      writeln('error: ', e.Message);
+  end;
+  try
+    big := StrToInt64('nine');
+    writeln('not reached ', big);
+  except
+    on e: Exception do
+      writeln('error: ', e.Message);
+  end;
+  writeln('done');
+end.

@@ -1,0 +1,62 @@
+program DefaultParameterValues;
+{ A parameter may have a default value; a call may leave trailing ones off. }
+type
+  TColor = (Red, Green, Blue);
+
+procedure Greet(const Name: string; Times: Integer = 2; Mark: Char = '!');
+var
+  i: Integer;
+begin
+  for i := 1 to Times do
+    write(Name, Mark, ' ');
+  writeln;
+end;
+
+function Scale(X: Integer; Factor: Integer = 10; Offset: Real = 0.5): Real;
+begin
+  Scale := X * Factor + Offset;
+end;
+
+function Pick(C: TColor = Green): Integer;
+begin
+  Pick := Ord(C);
+end;
+
+function AllDefaults(A: Integer = 1; B: Integer = 2): Integer;
+begin
+  AllDefaults := A + B;
+end;
+
+{ The forward declaration carries the defaults; the body repeats the header. }
+procedure Later(X: Integer; Flag: Boolean = True); forward;
+
+procedure Earlier;
+begin
+  Later(1);
+  Later(2, False);
+end;
+
+procedure Later(X: Integer; Flag: Boolean);
+begin
+  writeln('Later ', X, ' ', Flag);
+end;
+
+procedure Outer;
+  function Inner(N: Integer; Step: Integer = 3): Integer;
+  begin
+    Inner := N + Step;
+  end;
+begin
+  writeln('Inner ', Inner(1), ' ', Inner(1, 1));
+end;
+
+begin
+  Greet('a');
+  Greet('b', 1);
+  Greet('c', 3, '?');
+  writeln(Scale(2):0:1, ' ', Scale(2, 3):0:1, ' ', Scale(2, 3, 1.0):0:1);
+  writeln(Pick, ' ', Pick(), ' ', Pick(Blue));
+  writeln(AllDefaults, ' ', AllDefaults(), ' ', AllDefaults(5), ' ', AllDefaults(5, 6));
+  Earlier;
+  Outer;
+end.

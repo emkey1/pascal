@@ -1,0 +1,12 @@
+program DefaultParameterByReference;
+{ A var parameter has no default value. }
+procedure P(var A: Integer = 1);
+begin
+  writeln(A);
+end;
+var
+  x: Integer;
+begin
+  x := 1;
+  P(x);
+end.

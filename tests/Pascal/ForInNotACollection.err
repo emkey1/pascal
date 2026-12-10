@@ -1,0 +1,2 @@
+L7: Type error: FOR ... IN needs an array, a set or a string to go through.
+Compilation failed with errors.

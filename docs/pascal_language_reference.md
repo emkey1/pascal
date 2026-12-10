@@ -70,7 +70,7 @@ The language supports a variety of built-in data types:
 | `Real`, `Double` | `TYPE_DOUBLE` | 64-bit floating-point number. |
 | `Extended` | `TYPE_LONG_DOUBLE` | Extended precision floating-point number. |
 | `Char` | `TYPE_CHAR` | Unicode code point. |
-| `String` | `TYPE_STRING` | Dynamic-length or fixed-length string. |
+| `String`, `AnsiString` | `TYPE_STRING` | Dynamic-length or fixed-length string. `AnsiString` is another name for `String`, unless the program declares its own type of that name. |
 | `Boolean` | `TYPE_BOOLEAN` | `True` or `False`. |
 | `Text`, `File` | `TYPE_FILE` | Represents a file handle. |
 | `Thread` | `TYPE_THREAD` | A handle identifying a VM thread. |
@@ -136,6 +136,28 @@ This is not standard Pascal syntax, but it is accepted by the current front
 end. The condition is evaluated first, followed by either the `then` or `else`
 expression.
 
+#### Value typecasts
+
+`TypeName(value)` converts one value to a standard type, as in Free Pascal:
+
+```pascal
+i := Integer('A');     // 65: any ordinal value to an integer type
+c := Char(66);         // 'B'
+b := Byte(300);        // 44: a narrower integer type wraps
+ok := Boolean(1);      // True for any value other than 0
+r := Double(3) / 2;    // 1.5: a number to a real type
+d := TDay(1);          // an enumerated type takes an ordinal
+```
+
+The target is an integer type (`ShortInt`, `SmallInt`, `Integer`, `LongInt`,
+`Int64`, `Byte`, `Word`, `Cardinal` and their other spellings), `Char`,
+`Boolean`, a real type or one of the program's enumerated types. The value is
+an ordinal (integer, `Char`, `Boolean` or enumerated); a real type also takes
+any number. A real does not cast to an ordinal type: `Integer(3.7)` is a
+compile error, and `Trunc` or `Round` says which way to round. A string is not
+cast either: `StrToInt` and `IntToStr` convert it. A typecast takes exactly one
+value and is a value itself, not something to assign to.
+
 ### **Statements**
 
 * **Assignment Statement:** `variable := expression;`
@@ -197,6 +219,29 @@ expression.
     chained selectors are rejected. The selected field is treated as the loop
     control variable and is read-only within the loop body, just like a normal
     Pascal `for` variable.
+* **`for` ... `in` Loops:**
+    ```pascal
+    for element in collection do
+      statement;
+    ```
+    The loop variable takes each element of an array (fixed, dynamic or open,
+    from its first index to its last), each character of a string, or each
+    member of a set in ascending order. `break` and `continue` work as in any
+    loop, and an empty collection runs the body no times.
+    ```pascal
+    for n in numbers do total := total + n;
+    for c in 'pascal' do write(UpCase(c));
+    for day in [Mon, Wed] do writeln(Ord(day));
+    ```
+    The loop variable is a declared variable of the element type (`for var` is
+    not accepted here). An array is read in place, so it must be a variable, a
+    field or an element (`grid[2]` goes through one row); only one dimension
+    is walked. A string expression is evaluated once. For a set, the loop
+    variable is of an enumerated type, `Char`, `Boolean` or an integer type
+    (integer members from 0 to 255). The loop reads the collection as it runs:
+    a change made to the collection inside the body is seen by later rounds.
+    Anything other than an array, a set or a string after `in` is a compile
+    error.
 * **`repeat` Loops:**
     ```pascal
     repeat
@@ -294,6 +339,9 @@ Current semantics:
   with its message.
 * `try` handlers catch exceptions raised with Pascal `raise` in the same routine
   or in callees reached from the protected block.
+  That includes a routine of a unit: `raise`, `try`, `with` and `for` ... `in`
+  work in a unit's routines as they do in a program's (SysUtils' `StrToInt`
+  raises this way).
 * The current syntax supports both `try ... except ... end;` and a single
   handler form `try ... except on E: Exception do ... end;`.
 * In a typed handler, `E.Message` is the string that was raised. Full
@@ -366,6 +414,24 @@ begin
   ParseOrDefault := 42;
 end;
 ```
+
+A parameter may have a default value, and a call may then leave it off:
+
+```pascal
+procedure Greet(const Name: string; Times: Integer = 1; Mark: Char = '!');
+...
+Greet('Ada');            // Greet('Ada', 1, '!')
+Greet('Ada', 3);         // Greet('Ada', 3, '!')
+```
+
+The default is a constant expression. It belongs to one value or `const`
+parameter declared on its own (`A, B: Integer = 0` is an error, and so is a
+default on a `var` or `out` parameter), and every parameter after the first
+one with a default needs one too. Only trailing arguments can be left off.
+When a routine has a `forward` declaration or a unit interface declaration,
+write the defaults there; the body's header may repeat them or leave them out.
+A call through a procedure or function variable takes every argument, because
+the variable's type carries no defaults.
 
 A routine is declared once in its scope; there is no overloading. A second
 procedure or function of the same name in the same scope is a compile error
@@ -579,6 +645,8 @@ The Pascal front end exposes the PSCAL VM's built-ins, including:
 
 - File I/O: `Assign`, `Reset`, `Rewrite`, `Read`, `ReadLn`, `Write`, `WriteLn`, `Close`, `EOF`, `IOResult`, etc.
 - String operations: `Length`, `Copy`, `Pos`, `StringOfChar`, `Concat`, `UpCase`, `ReadKey`, conversions (`IntToStr`, `RealToStr`).
+- Ordinals: `Ord`, `Chr`, `Succ`, `Pred`, `Low`, `High`, `Inc`, `Dec`. `Succ` and `Pred` give the next and the previous value of an integer, `Char`, `Boolean` or enumerated value, of the same type; stepping past the type's last or first value is a run-time error. They always take an argument, so a program may still name its own variables or fields `pred` and `succ`.
+- With `uses SysUtils`: `StrToInt`, `StrToInt64`, `StrToFloat` (they `raise` on text that is not a number, for a `try`..`except` to catch), `StrToIntDef`, `StrToInt64Def`, `StrToFloatDef` (a fallback value instead), `TryStrToInt`, `TryStrToInt64`, `TryStrToFloat` (a `Boolean` result and a `var` parameter), `FloatToStr`, and `UpperCase`, `LowerCase`, `Trim`. Blanks around a number are allowed and `'$FF'` is hexadecimal.
 - Math: `Sin`, `Cos`, `Tan`, `Sqrt`, `Ln`, `Exp`, `Abs`, `Odd`, `Round`, `Trunc`, `Random`.
 - Memory: `New`, `Dispose`.
 - Console/text: `GotoXY`, `TextColor`, `TextBackground`, `ClrScr`, `WhereX`, `WhereY`.
@@ -685,7 +753,16 @@ begin
 end.
 ```
 
-Currently `@` is intended for taking routine addresses. Using `@` with non-routine identifiers is not supported.
+`@` also takes the address of a variable, an array element or a record field,
+giving a pointer that reads and writes it:
+
+```pascal
+var x: Integer; p: ^Integer; a: array[1..3] of Integer;
+begin
+  p := @x;    p^ := 5;        // x is 5
+  p := @a[2]; p^ := p^ + 1;   // a[2] is one more
+end.
+```
 
 Procedure and function pointers
 

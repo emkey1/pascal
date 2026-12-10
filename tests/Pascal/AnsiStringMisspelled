@@ -1,0 +1,8 @@
+program AnsiStringMisspelled;
+{ Only AnsiString itself is the standard name. }
+var
+  a: AnsiStrings;
+begin
+  a := 'text';
+  writeln(a);
+end.

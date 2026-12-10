@@ -1,0 +1,8 @@
+program ForInSetLoopVariable;
+{ A set's members are ordinal values, so the loop variable is ordinal too. }
+var
+  r: Real;
+begin
+  for r in [1, 2, 3] do
+    writeln(r);
+end.

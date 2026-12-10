@@ -680,6 +680,8 @@ static AST *desugarThrowNode(AST *node, VarType currentFunctionType, ThrowDesuga
     return result;
 }
 
+static AST *desugarForInNode(AST *node);
+
 static AST *desugarNode(AST *node, VarType currentFunctionType, ThrowDesugarMode throwMode) {
     if (!node) {
         return NULL;
@@ -770,11 +772,243 @@ static AST *desugarNode(AST *node, VarType currentFunctionType, ThrowDesugarMode
         return desugarWithNode(node);
     }
 
+    if (node->type == AST_FOR_IN) {
+        return desugarForInNode(node);
+    }
+
     return node;
 }
 
+/* ---- for x in c do ----
+ *
+ * Lowered here, where c's type is known, to a counted loop the compiler
+ * already has:
+ *   array   for i := Low(c) to High(c) do begin x := c[i]; body end
+ *   string  for i := 1 to Length(c) do begin x := c[i]; body end
+ *   set     for x := <first> to <last> of x's type do if x in c then body
+ * i is a hidden variable of the enclosing routine (or of the program). An
+ * array is read in place, so it must be something that can be indexed; a
+ * string that is not a plain variable is evaluated once into a hidden
+ * variable. */
+static PSCAL_THREAD_LOCAL AST *gDesugarRoot = NULL;
+static PSCAL_THREAD_LOCAL int gForInCounter = 0;
+
+static AST *createCall(const char *name, AST *arg, VarType type, int line) {
+    Token *tok = newToken(TOKEN_IDENTIFIER, name, line, 0);
+    AST *call = newASTNode(AST_PROCEDURE_CALL, tok);
+    freeToken(tok);
+    if (arg) {
+        addChild(call, arg);
+    }
+    setTypeAST(call, type);
+    return call;
+}
+
+static AST *forInScopeDecls(AST *node) {
+    for (AST *curr = node ? node->parent : NULL; curr; curr = curr->parent) {
+        if (curr->type == AST_FUNCTION_DECL || curr->type == AST_PROCEDURE_DECL) {
+            AST *block = (curr->type == AST_FUNCTION_DECL) ? curr->extra : curr->right;
+            return getDeclsCompound(block);
+        }
+    }
+    return getDeclsCompound(gDesugarRoot);
+}
+
+static bool forInDeclareHidden(AST *decls, const char *name, VarType type, int line) {
+    AST *typeNode = cloneTypeForVar(type, NULL, line);
+    if (!decls || !typeNode) {
+        if (typeNode) freeAST(typeNode);
+        return false;
+    }
+    AST *decl = newASTNode(AST_VAR_DECL, NULL);
+    Token *tok = newToken(TOKEN_IDENTIFIER, name, line, 0);
+    AST *var = newASTNode(AST_VARIABLE, tok);
+    freeToken(tok);
+    setTypeAST(var, type);
+    addChild(decl, var);
+    setRight(decl, typeNode);
+    decl->type_def = typeNode;
+    setTypeAST(decl, type);
+    addChild(decls, decl);
+    return true;
+}
+
+static AST *forInError(AST *node, const char *msg) {
+    fprintf(stderr, "L%d: Type error: %s\n", nodeLine(node), msg);
+    pascal_semantic_error_count++;
+    freeAST(node);
+    return newASTNode(AST_NOOP, NULL);
+}
+
+static bool forInSetBounds(AST *loopVar, AST *collection, int line, AST **first, AST **last) {
+    VarType vt = loopVar->var_type;
+    if (vt == TYPE_ENUM) {
+        AST *enumType = resolveTypeAliasLocal(loopVar->type_def);
+        if (enumType && enumType->type == AST_TYPE_DECL && enumType->left) {
+            enumType = resolveTypeAliasLocal(enumType->left);
+        }
+        if (!enumType || enumType->type != AST_ENUM_TYPE || enumType->child_count < 1) {
+            return false;
+        }
+        AST *lo = enumType->children[0];
+        AST *hi = enumType->children[enumType->child_count - 1];
+        if (!lo || !hi || !lo->token || !hi->token) {
+            return false;
+        }
+        *first = createVarRef(lo->token->value, TYPE_ENUM, enumType, line);
+        *last = createVarRef(hi->token->value, TYPE_ENUM, enumType, line);
+        return true;
+    }
+    if (vt == TYPE_CHAR) {
+        *first = createCall("chr", createNumberLiteral(0, TYPE_INTEGER, line), TYPE_CHAR, line);
+        *last = createCall("chr", createNumberLiteral(255, TYPE_INTEGER, line), TYPE_CHAR, line);
+        return true;
+    }
+    if (vt == TYPE_BOOLEAN) {
+        *first = createBooleanLiteral(false, line);
+        *last = createBooleanLiteral(true, line);
+        return true;
+    }
+    if (isIntegerFamilyType(vt)) {
+        /* `set of 10..2000` is walked over its own range; a set whose type
+         * names no range (a constructor such as [3, 1, 2]) over 0..255. */
+        AST *setType = resolveTypeAliasLocal(collection ? collection->type_def : NULL);
+        if (setType && setType->type == AST_TYPE_DECL && setType->left) {
+            setType = resolveTypeAliasLocal(setType->left);
+        }
+        AST *base = (setType && setType->var_type == TYPE_SET) ? resolveTypeAliasLocal(setType->right) : NULL;
+        if (base && base->type == AST_TYPE_DECL && base->left) {
+            base = resolveTypeAliasLocal(base->left);
+        }
+        if (base && base->type == AST_SUBRANGE && base->left && base->right) {
+            *first = copyAST(base->left);
+            *last = copyAST(base->right);
+            return *first && *last;
+        }
+        *first = createNumberLiteral(0, TYPE_INTEGER, line);
+        *last = createNumberLiteral(255, TYPE_INTEGER, line);
+        return true;
+    }
+    return false;
+}
+
+static AST *desugarForInNode(AST *node) {
+    int line = nodeLine(node);
+    AST *loopVar = (node->child_count > 0) ? node->children[0] : NULL;
+    AST *collection = node->left;
+    AST *body = node->extra;
+    if (!loopVar || !collection || !body) {
+        return forInError(node, "FOR ... IN is incomplete.");
+    }
+
+    VarType ct = collection->var_type;
+    bool isString = (ct == TYPE_STRING || ct == TYPE_UNICODE_STRING);
+    if (ct != TYPE_ARRAY && ct != TYPE_SET && !isString) {
+        return forInError(node, "FOR ... IN needs an array, a set or a string to go through.");
+    }
+
+    if (ct == TYPE_SET) {
+        AST *first = NULL, *last = NULL;
+        if (!forInSetBounds(loopVar, collection, line, &first, &last)) {
+            return forInError(node, "FOR ... IN over a set needs a loop variable of an enumerated type, Char, Boolean or an integer type.");
+        }
+        Token *inTok = newToken(TOKEN_IN, "in", line, 0);
+        AST *test = newASTNode(AST_BINARY_OP, inTok);
+        freeToken(inTok);
+        setLeft(test, copyAST(loopVar));
+        setRight(test, collection);
+        setTypeAST(test, TYPE_BOOLEAN);
+        AST *ifNode = newASTNode(AST_IF, NULL);
+        setLeft(ifNode, test);
+        setRight(ifNode, body);
+        AST *loop = newASTNode(AST_FOR_TO, NULL);
+        setLeft(loop, first);
+        setRight(loop, last);
+        setExtra(loop, ifNode);
+        addChild(loop, loopVar);
+        node->left = NULL; node->extra = NULL; node->children[0] = NULL; node->child_count = 0;
+        freeAST(node);
+        return loop;
+    }
+
+    bool indexable = (collection->type == AST_VARIABLE || collection->type == AST_FIELD_ACCESS ||
+                      collection->type == AST_ARRAY_ACCESS || collection->type == AST_DEREFERENCE);
+    if (ct == TYPE_ARRAY && !indexable) {
+        return forInError(node, "FOR ... IN over an array needs a variable, a field or an element, not a computed value.");
+    }
+    if (ct == TYPE_ARRAY) {
+        AST *arrType = resolveTypeAliasLocal(collection->type_def);
+        if (arrType && arrType->type == AST_TYPE_DECL && arrType->left) {
+            arrType = resolveTypeAliasLocal(arrType->left);
+        }
+        if (arrType && arrType->type == AST_ARRAY_TYPE && arrType->child_count > 1) {
+            return forInError(node, "FOR ... IN goes through one dimension; index the array down to one first.");
+        }
+    }
+
+    AST *decls = forInScopeDecls(node);
+    char indexName[48];
+    int id = ++gForInCounter;
+    snprintf(indexName, sizeof(indexName), "__forin_index_%d", id);
+    if (!forInDeclareHidden(decls, indexName, TYPE_INTEGER, line)) {
+        return forInError(node, "FOR ... IN is not supported here.");
+    }
+
+    AST *prelude = NULL;
+    if (isString && !indexable) {
+        char holdName[48];
+        snprintf(holdName, sizeof(holdName), "__forin_string_%d", id);
+        if (!forInDeclareHidden(decls, holdName, ct, line)) {
+            return forInError(node, "FOR ... IN is not supported here.");
+        }
+        prelude = createAssignment(createVarRef(holdName, ct, NULL, line), collection, line);
+        collection = createVarRef(holdName, ct, NULL, line);
+    }
+    node->left = NULL;
+
+    AST *first = NULL, *last = NULL;
+    if (isString) {
+        first = createNumberLiteral(1, TYPE_INTEGER, line);
+        last = createCall("length", copyAST(collection), TYPE_INTEGER, line);
+    } else {
+        first = createCall("low", copyAST(collection), TYPE_INTEGER, line);
+        last = createCall("high", copyAST(collection), TYPE_INTEGER, line);
+    }
+
+    AST *element = newASTNode(AST_ARRAY_ACCESS, NULL);
+    setLeft(element, collection);
+    addChild(element, createVarRef(indexName, TYPE_INTEGER, NULL, line));
+    setTypeAST(element, loopVar->var_type);
+
+    AST *loopBody = newASTNode(AST_COMPOUND, NULL);
+    addChild(loopBody, createAssignment(loopVar, element, line));
+    addChild(loopBody, body);
+
+    AST *loop = newASTNode(AST_FOR_TO, NULL);
+    setLeft(loop, first);
+    setRight(loop, last);
+    setExtra(loop, loopBody);
+    addChild(loop, createVarRef(indexName, TYPE_INTEGER, NULL, line));
+
+    node->extra = NULL; node->children[0] = NULL; node->child_count = 0;
+    freeAST(node);
+
+    if (prelude) {
+        AST *both = newASTNode(AST_COMPOUND, NULL);
+        addChild(both, prelude);
+        addChild(both, loop);
+        return both;
+    }
+    return loop;
+}
+
+/* Set when a unit this program uses raises or handles an exception: the
+ * program then declares the two exception globals even if its own text has
+ * no try or raise. */
+static PSCAL_THREAD_LOCAL bool gUnitUsesExceptions = false;
+
 static void ensureExceptionGlobals(AST *root) {
-    if (!root || !astContainsExceptions(root)) {
+    if (!root || !(astContainsExceptions(root) || gUnitUsesExceptions)) {
         return;
     }
 
@@ -783,8 +1017,10 @@ static void ensureExceptionGlobals(AST *root) {
         return;
     }
 
-    bool hasPending = false;
-    bool hasMessage = false;
+    /* A unit that raises was compiled first and already has the globals
+     * (pascalLowerUnit); a second declaration here would redefine them. */
+    bool hasPending = gUnitUsesExceptions && lookupGlobalSymbol("__pas_exc_pending") != NULL;
+    bool hasMessage = gUnitUsesExceptions && lookupGlobalSymbol("__pas_exc_message") != NULL;
     for (int i = 0; i < decls->child_count; i++) {
         AST *child = decls->children[i];
         if (!child || child->type != AST_VAR_DECL) {
@@ -1296,6 +1532,33 @@ static void checkClosureEscapes(AST *node) {
     }
 }
 
+/* A unit is compiled as soon as it is parsed, before the program's own
+ * analysis, so its try, raise, with and for-in statements are lowered here.
+ * They used to reach the compiler as they were: a raise in a unit was
+ * reported as an unhandled node and did nothing. The caller annotates the
+ * unit again afterwards. */
+void pascalLowerUnit(AST *unitRoot) {
+    if (!unitRoot) {
+        return;
+    }
+    if (astContainsExceptions(unitRoot)) {
+        /* The unit's code names the two exception globals before the program
+         * that declares them has been analysed. */
+        gUnitUsesExceptions = true;
+        if (!lookupGlobalSymbol("__pas_exc_pending")) {
+            insertGlobalSymbol("__pas_exc_pending", TYPE_BOOLEAN, NULL);
+        }
+        if (!lookupGlobalSymbol("__pas_exc_message")) {
+            insertGlobalSymbol("__pas_exc_message", TYPE_STRING, NULL);
+        }
+    }
+    AST *savedRoot = gDesugarRoot;
+    gDesugarRoot = unitRoot;
+    AST *lowered = desugarNode(unitRoot, TYPE_VOID, THROW_MODE_RETURN);
+    (void)lowered; /* a unit's root is never replaced */
+    gDesugarRoot = savedRoot;
+}
+
 void pascalPerformSemanticAnalysis(AST *root) {
     if (!root) {
         return;
@@ -1303,7 +1566,10 @@ void pascalPerformSemanticAnalysis(AST *root) {
 
     ensureRegistry();
     ensureExceptionGlobals(root);
+    gDesugarRoot = root;
     gProgramRoot = desugarNode(root, TYPE_VOID, THROW_MODE_RETURN);
+    gDesugarRoot = NULL;
+    gUnitUsesExceptions = false;
     pascal_semantic_pass_active = 1;
     annotateTypes(gProgramRoot, NULL, gProgramRoot);
     pascal_semantic_pass_active = 0;

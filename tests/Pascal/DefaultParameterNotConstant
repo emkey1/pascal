@@ -1,0 +1,12 @@
+program DefaultParameterNotConstant;
+{ A default value is a constant. }
+var
+  g: Integer;
+procedure P(A: Integer = g + 1);
+begin
+  writeln(A);
+end;
+begin
+  g := 1;
+  P;
+end.

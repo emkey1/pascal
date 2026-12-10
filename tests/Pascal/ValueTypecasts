@@ -1,0 +1,34 @@
+program ValueTypecasts;
+{ TypeName(value) converts between ordinal types, and a number to a real. }
+type
+  TDay = (Mon, Tue, Wed);
+var
+  c: Char;
+  i: Integer;
+  b: Byte;
+  w: Word;
+  d: TDay;
+  ok: Boolean;
+  r: Double;
+  big: Int64;
+begin
+  c := 'A';
+  i := Integer(c);
+  writeln(i, ' ', Integer('a'), ' ', Integer(True), ' ', Integer(Wed), ' ', Integer(7));
+  c := Char(66);
+  writeln(c, Char(i), Char(Ord('a') + 2), Char('q'));
+  b := Byte(300);
+  w := Word(65537);
+  writeln(b, ' ', w, ' ', Byte('0'), ' ', ShortInt(255), ' ', SmallInt(65535));
+  ok := Boolean(1);
+  writeln(ok, ' ', Boolean(0), ' ', Boolean(i), ' ', Boolean(False));
+  big := Int64(i) * 100000000;
+  writeln(big, ' ', LongInt(c), ' ', Cardinal(3));
+  r := Double(3) / 2;
+  writeln(r:0:2, ' ', Double(i):0:1, ' ', Single(1.5):0:1, ' ', Real(2):0:1);
+  d := TDay(1);
+  writeln(Ord(d), ' ', TDay(2) = Wed);
+  if Char(Integer('x') + 1) = 'y' then
+    writeln('round trip');
+  writeln(Integer(c) + Integer(Char(1)), ' ', Chr(Integer('A') + 1));
+end.

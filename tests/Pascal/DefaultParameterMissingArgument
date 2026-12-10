@@ -1,0 +1,9 @@
+program DefaultParameterMissingArgument;
+{ Only trailing parameters with a default may be left off. }
+procedure P(A: Integer; B: Integer; C: Integer = 3);
+begin
+  writeln(A, B, C);
+end;
+begin
+  P(1);
+end.

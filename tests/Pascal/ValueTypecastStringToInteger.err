@@ -1,0 +1,2 @@
+L7: Compiler Error: Type cast 'integer' needs an ordinal value, got STRING.
+Compilation failed with errors.

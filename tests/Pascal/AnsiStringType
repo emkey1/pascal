@@ -1,0 +1,29 @@
+program AnsiStringType;
+{ AnsiString is another name for string. }
+type
+  TName = AnsiString;
+  TRec = record
+    title: AnsiString;
+  end;
+var
+  a: AnsiString;
+  b: string;
+  n: TName;
+  r: TRec;
+  list: array[1..2] of AnsiString;
+
+function Twice(const s: AnsiString): AnsiString;
+begin
+  Twice := s + s;
+end;
+
+begin
+  a := 'ansi';
+  b := a;
+  n := Twice(b);
+  r.title := n + '!';
+  list[1] := a; list[2] := r.title;
+  writeln(a, ' ', b, ' ', n, ' ', r.title, ' ', Length(list[2]));
+  a[1] := 'A';
+  writeln(a, ' ', Copy(a, 2, 2), ' ', Pos('si', a), ' ', a = 'Ansi');
+end.

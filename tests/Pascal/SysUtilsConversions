@@ -1,0 +1,22 @@
+program SysUtilsConversions;
+{ SysUtils' conversions between strings and numbers. }
+uses SysUtils;
+var
+  n: Integer;
+  big: Int64;
+  r: Real;
+begin
+  writeln(StrToInt('42') + 1, ' ', StrToInt('-17'), ' ', StrToInt('  8 '), ' ', StrToInt('$FF'));
+  writeln(StrToIntDef('12', 5), ' ', StrToIntDef('twelve', 5), ' ', StrToIntDef('', -1), ' ', StrToIntDef('99999999999', 7));
+  writeln(StrToInt64('99999999999'), ' ', StrToInt64Def('x', 3));
+  n := 0;
+  writeln(TryStrToInt('123', n), ' ', n, ' ', TryStrToInt('12x', n), ' ', n);
+  big := 0;
+  writeln(TryStrToInt64('-5000000000', big), ' ', big);
+  writeln(StrToFloat('2.5') * 2:0:2, ' ', StrToFloat('-1e3'):0:1, ' ', StrToFloatDef('nope', 1.25):0:2);
+  r := 0;
+  writeln(TryStrToFloat('3.125', r), ' ', r:0:3, ' ', TryStrToFloat('', r));
+  writeln(FloatToStr(2.5), ' ', FloatToStr(3.0), ' ', FloatToStr(-0.125), ' ', FloatToStr(0.1), ' ', FloatToStr(1234567.875));
+  writeln(StrToFloat(FloatToStr(0.1)) = 0.1);
+  writeln(LowerCase('MiXed'), ' ', UpperCase('MiXed'), ' ', IntToStr(StrToInt('7') * 6));
+end.

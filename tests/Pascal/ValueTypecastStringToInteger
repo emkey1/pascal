@@ -1,0 +1,8 @@
+program ValueTypecastStringToInteger;
+{ A string is not an ordinal value. }
+var
+  s: string;
+begin
+  s := '12';
+  writeln(Integer(s));
+end.

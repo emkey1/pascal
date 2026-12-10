@@ -1,0 +1,12 @@
+program AnsiStringOwnType;
+{ A program's own type named AnsiString wins over the standard one. }
+type
+  AnsiString = record
+    n: Integer;
+  end;
+var
+  a: AnsiString;
+begin
+  a.n := 5;
+  writeln(a.n + 1);
+end.

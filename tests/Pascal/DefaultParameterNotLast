@@ -1,0 +1,9 @@
+program DefaultParameterNotLast;
+{ After a parameter with a default, every parameter needs one. }
+procedure P(A: Integer = 1; B: Integer);
+begin
+  writeln(A, B);
+end;
+begin
+  P(1, 2);
+end.

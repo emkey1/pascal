@@ -1,0 +1,5 @@
+program ValueTypecastArgumentCount;
+{ A typecast takes one value. }
+begin
+  writeln(Integer(1, 2));
+end.

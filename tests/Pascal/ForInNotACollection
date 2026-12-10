@@ -1,0 +1,9 @@
+program ForInNotACollection;
+{ for-in goes through an array, a set or a string, nothing else. }
+var
+  i, n: Integer;
+begin
+  n := 5;
+  for i in n do
+    writeln(i);
+end.

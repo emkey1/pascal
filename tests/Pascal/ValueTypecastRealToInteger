@@ -1,0 +1,10 @@
+program ValueTypecastRealToInteger;
+{ A real does not cast to an integer: Trunc and Round say how to round. }
+var
+  r: Real;
+  i: Integer;
+begin
+  r := 3.7;
+  i := Integer(r);
+  writeln(i);
+end.

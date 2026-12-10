@@ -1,0 +1,9 @@
+[12] is 12
+error: '12abc' is not a valid integer value
+error: '' is not a valid integer value
+error: '99999999999' is not a valid integer value
+error: '$1G' is not a valid integer value
+[ -3 ] is -3
+error: '1.2.3' is not a valid floating point value
+error: 'nine' is not a valid integer value
+done
