@@ -338,7 +338,12 @@ Current semantics:
 * A bare `raise;` inside a handler raises the exception being handled again,
   with its message.
 * `try` handlers catch exceptions raised with Pascal `raise` in the same routine
-  or in callees reached from the protected block.
+  or in callees reached from the protected block. A raise leaves at once:
+  nothing after it runs, in the routine that raised or in any caller on the
+  way, until the handler (the rest of `writeln('v ', F(x))` is not printed
+  when `F` raises).
+* `break`, `continue` and `exit` inside a `try` body act on the loop or the
+  routine the `try` is in.
   That includes a routine of a unit: `raise`, `try`, `with` and `for` ... `in`
   work in a unit's routines as they do in a program's (SysUtils' `StrToInt`
   raises this way).
@@ -348,6 +353,9 @@ Current semantics:
   exception-object semantics are not implemented.
 * `try ... finally ... end;` runs its second part whether or not the first
   raised, and does not catch: the exception goes on to the next `try` out.
+  The second part may assign, call and use a `try` of its own while the
+  exception passes, and it also runs when `exit`, `break` or `continue`
+  leaves the first part.
   Multi-handler typed dispatch is not implemented.
 * A `raise` that no open `try` catches ends the program where it is raised:
   `Unhandled exception: <message>` and the line go to standard error and the

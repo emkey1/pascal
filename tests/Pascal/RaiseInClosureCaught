@@ -1,0 +1,35 @@
+program RaiseInClosureCaught;
+{ A closure that raises: the caller's try catches it, nothing after the call
+  runs, and the closure's captured state keeps what it had. }
+type
+  TStep = function: Integer;
+
+function MakeCounter(limit: Integer): TStep;
+var current: Integer;
+
+  function Next: Integer;
+  begin
+    if current >= limit then raise 'counter is at its limit';
+    current := current + 1;
+    Next := current;
+  end;
+begin
+  current := 0;
+  MakeCounter := @Next;
+end;
+
+var
+  step: TStep;
+  i: Integer;
+begin
+  step := MakeCounter(2);
+  for i := 1 to 4 do
+  begin
+    try
+      writeln('step ', step());
+    except
+      on E: Exception do writeln('caught: ', E.Message);
+    end;
+  end;
+  writeln('done');
+end.

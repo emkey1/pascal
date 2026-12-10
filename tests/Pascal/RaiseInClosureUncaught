@@ -1,0 +1,26 @@
+program RaiseInClosureUncaught;
+{ A closure that raises with no try open in its caller ends the program. }
+type
+  TStep = function: Integer;
+
+function MakeCounter(limit: Integer): TStep;
+var current: Integer;
+
+  function Next: Integer;
+  begin
+    if current >= limit then raise 'counter is at its limit';
+    current := current + 1;
+    Next := current;
+  end;
+begin
+  current := 0;
+  MakeCounter := @Next;
+end;
+
+var step: TStep;
+begin
+  step := MakeCounter(1);
+  writeln('step ', step());
+  writeln('step ', step());
+  writeln('never printed');
+end.

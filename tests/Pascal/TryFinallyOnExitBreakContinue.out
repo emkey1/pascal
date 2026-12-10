@@ -1,0 +1,12 @@
+inner finally at 3
+outer finally at 3
+found 3
+plain body
+plain finally
+body 1
+finally 1
+after 1
+finally 2
+finally 3
+ended at 3
+still caught

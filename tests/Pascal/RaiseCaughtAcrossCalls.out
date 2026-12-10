@@ -1,14 +1,10 @@
 value 1
-value 0
 caught too big
-value 0
 finally in the middle
 caught after finally: too big
-value 0
 inner saw too big
 outer saw too big
 unit raise caught
 early 4
-value 0
 caught after an exit inside a try
 done

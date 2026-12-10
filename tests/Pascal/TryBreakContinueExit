@@ -1,0 +1,88 @@
+program TryBreakContinueExit;
+{ break, continue and exit inside a try body act on the loop or routine the
+  try is in, and close the try on the way: a raise afterwards goes to the
+  right handler. }
+var i, n: Integer;
+
+function Check(x: Integer): Integer;
+begin
+  if x > 2 then raise 'over two';
+  Check := x;
+end;
+
+function FirstOver(limit: Integer): Integer;
+var k: Integer;
+begin
+  FirstOver := -1;
+  for k := 1 to 10 do
+  begin
+    try
+      try
+        if k > limit then
+        begin
+          FirstOver := k;
+          exit;
+        end;
+      except
+        writeln('not reached');
+      end;
+    except
+      writeln('not reached');
+    end;
+  end;
+end;
+
+begin
+  for i := 1 to 5 do
+  begin
+    try
+      if i = 2 then continue;
+      if i = 4 then break;
+      writeln('body ', i);
+    except
+      writeln('not reached');
+    end;
+    writeln('after try ', i);
+  end;
+  writeln('loop ended at ', i);
+
+  n := 0;
+  while n < 10 do
+  begin
+    n := n + 1;
+    try
+      try
+        if n = 3 then break;
+      except
+        writeln('not reached');
+      end;
+    except
+      writeln('not reached');
+    end;
+  end;
+  writeln('while ended at ', n);
+
+  writeln('first over 3: ', FirstOver(3));
+
+  try
+    for i := 1 to 5 do
+    begin
+      try
+        if i = 1 then continue;
+        writeln('check ', Check(i));
+      except
+        on E: Exception do
+        begin
+          writeln('inner caught ', E.Message, ' at ', i);
+          break;
+        end;
+      end;
+    end;
+    writeln('raising to the outer try');
+    n := Check(9);
+    writeln('not printed');
+  except
+    on E: Exception do writeln('outer caught ', E.Message);
+  end;
+  writeln('done');
+end.

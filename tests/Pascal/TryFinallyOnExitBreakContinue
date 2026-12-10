@@ -1,0 +1,62 @@
+program TryFinallyOnExitBreakContinue;
+{ A finally part runs when exit, break or continue leaves the try body,
+  innermost first, and the try blocks left are closed. }
+var i: Integer;
+
+function Find(limit: Integer): Integer;
+var k: Integer;
+begin
+  Find := -1;
+  for k := 1 to 10 do
+  begin
+    try
+      try
+        if k > limit then
+        begin
+          Find := k;
+          exit;
+        end;
+      finally
+        if k > limit then writeln('inner finally at ', k);
+      end;
+    finally
+      if k > limit then writeln('outer finally at ', k);
+    end;
+  end;
+end;
+
+procedure Plain;
+begin
+  try
+    writeln('plain body');
+    exit;
+  finally
+    writeln('plain finally');
+  end;
+  writeln('not printed');
+end;
+
+begin
+  writeln('found ', Find(2));
+  Plain;
+
+  for i := 1 to 4 do
+  begin
+    try
+      if i = 2 then continue;
+      if i = 3 then break;
+      writeln('body ', i);
+    finally
+      writeln('finally ', i);
+    end;
+    writeln('after ', i);
+  end;
+  writeln('ended at ', i);
+
+  { the try blocks left above are closed: this raise is caught here }
+  try
+    raise 'still caught';
+  except
+    on E: Exception do writeln(E.Message);
+  end;
+end.

@@ -1,0 +1,47 @@
+program TryInsideHandlerKeepsOuterException;
+{ A try entered while another exception is being dealt with does not lose
+  it: in a handler that raises again afterwards, and in a finally part. }
+procedure Fail(const what: string);
+begin
+  raise what;
+end;
+
+procedure Inner;
+begin
+  try
+    Fail('first');
+  finally
+    try
+      Fail('second');
+    except
+      on E: Exception do writeln('finally dealt with ', E.Message);
+    end;
+  end;
+end;
+
+begin
+  try
+    Inner;
+    writeln('not printed');
+  except
+    on E: Exception do writeln('outer got ', E.Message);
+  end;
+
+  try
+    try
+      Fail('third');
+    except
+      on E: Exception do
+      begin
+        try
+          Fail('fourth');
+        except
+          writeln('handler dealt with another');
+        end;
+        raise 'fifth';
+      end;
+    end;
+  except
+    on E: Exception do writeln('outer got ', E.Message);
+  end;
+end.

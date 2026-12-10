@@ -160,26 +160,17 @@ static AST *createAssignment(AST *lhs, AST *rhs, int line) {
     return assign;
 }
 
-static AST *createPendingBreakNode(int line) {
-    AST *ifBody = newASTNode(AST_COMPOUND, NULL);
-    addChild(ifBody, newASTNode(AST_BREAK, NULL));
-
-    AST *ifNode = newASTNode(AST_IF, NULL);
-    setLeft(ifNode, createVarRef("__pas_exc_pending", TYPE_BOOLEAN, NULL, line));
-    setRight(ifNode, ifBody);
-    return ifNode;
-}
-
-static AST *createThrowBreakBlock(AST *messageExpr, int line) {
-    AST *block = newASTNode(AST_COMPOUND, NULL);
-    addChild(block, createAssignment(createVarRef("__pas_exc_message", TYPE_STRING, NULL, line),
-                                     messageExpr ? messageExpr : createStringLiteral("", TYPE_STRING, line),
-                                     line));
-    addChild(block, createAssignment(createVarRef("__pas_exc_pending", TYPE_BOOLEAN, NULL, line),
-                                     createBooleanLiteral(true, line),
-                                     line));
-    addChild(block, newASTNode(AST_BREAK, NULL));
-    return block;
+/* Leaves for the innermost open try, in this routine or a caller: the VM
+ * drops the frames in between and resumes at that try's __pas_try_enter,
+ * which answers false this time. Whatever follows the call in the lowered
+ * code (a break, a return) is only the fallback for a try whose record the
+ * VM no longer has. */
+static AST *createUnwindCall(int line) {
+    Token *tok = newToken(TOKEN_IDENTIFIER, "__pas_raise_unwind", line, 0);
+    AST *call = newASTNode(AST_PROCEDURE_CALL, tok);
+    freeToken(tok);
+    setTypeAST(call, TYPE_VOID);
+    return call;
 }
 
 static AST *createThrowPendingBlock(AST *messageExpr, int line) {
@@ -190,6 +181,7 @@ static AST *createThrowPendingBlock(AST *messageExpr, int line) {
     addChild(block, createAssignment(createVarRef("__pas_exc_pending", TYPE_BOOLEAN, NULL, line),
                                      createBooleanLiteral(true, line),
                                      line));
+    addChild(block, createUnwindCall(line));
     return block;
 }
 
@@ -320,30 +312,6 @@ static AST *createDefaultReturnValue(VarType type, AST *typeDef, int line) {
         default:
             return createNilLiteral(typeDef ? typeDef->var_type : type, line);
     }
-}
-
-static void appendGuardedTryStatements(AST *target, AST *block) {
-    if (!target || !block) {
-        return;
-    }
-
-    if (block->type == AST_COMPOUND) {
-        for (int i = 0; i < block->child_count; i++) {
-            AST *child = block->children[i];
-            if (!child) {
-                continue;
-            }
-            block->children[i] = NULL;
-            addChild(target, child);
-            addChild(target, createPendingBreakNode(nodeLine(child)));
-        }
-        block->child_count = 0;
-        freeAST(block);
-        return;
-    }
-
-    addChild(target, block);
-    addChild(target, createPendingBreakNode(nodeLine(block)));
 }
 
 static AST *resolveRecordTypeForWithTarget(AST *target) {
@@ -523,17 +491,35 @@ static AST *desugarWithNode(AST *node) {
     return body ? body : newASTNode(AST_NOOP, NULL);
 }
 
-/* An uncaught raise ends the program. A raise only sets the pending flag and
- * returns, and the try around the call (in this routine or a caller) tests
- * the flag after the statement; with no try open nothing ever tested it and
- * the program ran on with its stores skipped. So each try body is bracketed
- * by __pas_try_enter and __pas_try_leave, which count the open try blocks in
- * the VM, and __pas_raise_check(message) is called where an exception leaves
- * a routine: with none open it ends the program with the message.
+/* How try and raise are lowered.
+ *
+ *   try B except H end      pending := false; message := '';
+ *                           if __pas_try_enter() then B;
+ *                           __pas_try_leave();
+ *                           if pending then begin pending := false; H end
+ *
+ *   raise m                 message := m; [__pas_raise_check(message);]
+ *                           pending := true; __pas_raise_unwind()
+ *
+ * __pas_try_enter records where it was called and answers true.
+ * __pas_raise_unwind leaves every routine above the innermost open try and
+ * returns from that try's __pas_try_enter again, with false, so the body is
+ * skipped and the handler runs: nothing after the raise runs, in any routine
+ * on the way. __pas_raise_check ends the program when no try is open; it is
+ * called where none of this routine's is, before the flag is set (the flag
+ * is the program's, and a try in another thread tests it too).
+ *
+ * A raise used to set the flag and return. The rest of the calling statement
+ * then ran with its stores skipped by the VM, as far as a test of the flag
+ * after a statement of a try body; with no try open the program ran on like
+ * that to its end.
  *
  * gTryNesting is how many try bodies of the current routine enclose the
  * statement being lowered; an `exit` there leaves them all first. */
 static PSCAL_THREAD_LOCAL int gTryNesting = 0;
+/* The same count since the innermost loop around the statement: a break or
+ * continue leaves that many. */
+static PSCAL_THREAD_LOCAL int gTryNestingInLoop = 0;
 
 static AST *createCallStatement(const char *name, AST *arg, int line) {
     Token *tok = newToken(TOKEN_IDENTIFIER, name, line, 0);
@@ -546,13 +532,54 @@ static AST *createCallStatement(const char *name, AST *arg, int line) {
     return call;
 }
 
+/* The try bodies around the statement being lowered, outermost first, and
+ * for a try..finally its finally part. */
+#define TRY_SCOPE_MAX 64
+typedef struct {
+    AST *finallyBody;
+    ThrowDesugarMode mode;
+} TryScope;
+static PSCAL_THREAD_LOCAL TryScope gTryScopes[TRY_SCOPE_MAX];
+
+/* An exit, break or continue leaves `count` try bodies, innermost first:
+ * each is closed, and a finally part runs on the way out, as it does when
+ * the body ends or raises. */
+static void appendTryLeaves(AST *leaving, int count, AST *at, VarType currentFunctionType) {
+    int line = nodeLine(at);
+    int nesting = gTryNesting;
+    int inLoop = gTryNestingInLoop;
+    for (int k = 0; k < count && k < nesting; k++) {
+        int idx = nesting - 1 - k;
+        addChild(leaving, createCallStatement("__pas_try_leave", NULL, line));
+        if (idx >= TRY_SCOPE_MAX || !gTryScopes[idx].finallyBody) {
+            continue;
+        }
+        AST *copy = copyAST(gTryScopes[idx].finallyBody);
+        if (!copy) {
+            continue;
+        }
+        copy->parent = at->parent; /* hidden variables are declared by walking up */
+        gTryNesting = idx;
+        gTryNestingInLoop = (inLoop > k + 1) ? inLoop - (k + 1) : 0;
+        copy = desugarNode(copy, currentFunctionType, gTryScopes[idx].mode);
+        gTryNesting = nesting;
+        gTryNestingInLoop = inLoop;
+        addChild(leaving, copy);
+    }
+}
+
 static AST *createRaiseCheck(int line) {
     return createCallStatement("__pas_raise_check",
                                createVarRef("__pas_exc_message", TYPE_STRING, NULL, line), line);
 }
 
+static AST *forInScopeDecls(AST *node);
+static bool forInDeclareHidden(AST *decls, const char *name, VarType type, int line);
+static PSCAL_THREAD_LOCAL int gFinallyCounter = 0;
+
 static AST *desugarTryNode(AST *node, VarType currentFunctionType, ThrowDesugarMode throwMode) {
     AST *tryBlock = node->left;
+    AST *hiddenDecls = forInScopeDecls(node);
     AST *handlerNode = node->right;
     AST *handlerBody = NULL;
     AST *handlerVar = NULL;
@@ -561,13 +588,6 @@ static AST *desugarTryNode(AST *node, VarType currentFunctionType, ThrowDesugarM
 
     node->left = NULL;
     node->right = NULL;
-
-    if (tryBlock) {
-        labelLine = nodeLine(tryBlock);
-        gTryNesting++;
-        tryBlock = desugarNode(tryBlock, currentFunctionType, THROW_MODE_TRY_BREAK);
-        gTryNesting--;
-    }
 
     if (handlerNode) {
         isFinally = handlerNode->type == AST_FINALLY;
@@ -580,6 +600,21 @@ static AST *desugarTryNode(AST *node, VarType currentFunctionType, ThrowDesugarM
 
     ThrowDesugarMode handlerThrowMode =
         (throwMode == THROW_MODE_RETURN) ? THROW_MODE_RETURN : THROW_MODE_PROPAGATE_PENDING;
+
+    if (tryBlock) {
+        labelLine = nodeLine(tryBlock);
+        if (gTryNesting < TRY_SCOPE_MAX) {
+            /* Still as written: an exit, break or continue in the body
+             * lowers its own copy (appendTryLeaves). */
+            gTryScopes[gTryNesting].finallyBody = isFinally ? handlerBody : NULL;
+            gTryScopes[gTryNesting].mode = handlerThrowMode;
+        }
+        gTryNesting++;
+        gTryNestingInLoop++;
+        tryBlock = desugarNode(tryBlock, currentFunctionType, THROW_MODE_TRY_BREAK);
+        gTryNestingInLoop--;
+        gTryNesting--;
+    }
 
     if (handlerBody) {
         handlerBody = desugarNode(handlerBody, currentFunctionType, handlerThrowMode);
@@ -599,23 +634,71 @@ static AST *desugarTryNode(AST *node, VarType currentFunctionType, ThrowDesugarM
                                       createStringLiteral("", TYPE_STRING, labelLine),
                                       labelLine));
 
-    AST *loopBody = newASTNode(AST_COMPOUND, NULL);
-    appendGuardedTryStatements(loopBody, tryBlock);
-    AST *repeatNode = newASTNode(AST_REPEAT, NULL);
-    setLeft(repeatNode, loopBody);
-    setRight(repeatNode, createBooleanLiteral(true, labelLine));
-    addChild(result, createCallStatement("__pas_try_enter", NULL, labelLine));
-    addChild(result, repeatNode);
+    AST *guarded = newASTNode(AST_COMPOUND, NULL);
+    appendStatementsFromBlock(guarded, tryBlock);
+    /* True on entry; false when a raise in the body, or in anything it
+     * calls, comes back here (see createUnwindCall). */
+    AST *enter = createCallStatement("__pas_try_enter", NULL, labelLine);
+    setTypeAST(enter, TYPE_BOOLEAN);
+    AST *enterIf = newASTNode(AST_IF, NULL);
+    setLeft(enterIf, enter);
+    setRight(enterIf, guarded);
+    /* The body used to sit in a `repeat ... until true` with a test of the
+     * pending flag after each statement and a break at each raise. A break
+     * or continue the program wrote in a try body then left only that
+     * wrapper, not the loop the try was in. */
+    addChild(result, enterIf);
     addChild(result, createCallStatement("__pas_try_leave", NULL, labelLine));
 
     if (isFinally) {
+        /* The finally part runs with no exception pending, so its own
+         * statements, and a try inside it, work as anywhere else (the VM
+         * skips every store while the flag is set); the exception is put
+         * back afterwards unless the finally part raised one of its own. */
+        char heldName[48], heldMessage[48];
+        int id = ++gFinallyCounter;
+        snprintf(heldName, sizeof(heldName), "__finally_pending_%d", id);
+        snprintf(heldMessage, sizeof(heldMessage), "__finally_message_%d", id);
+        bool held = forInDeclareHidden(hiddenDecls, heldName, TYPE_BOOLEAN, labelLine) &&
+                    forInDeclareHidden(hiddenDecls, heldMessage, TYPE_STRING, labelLine);
+        if (held) {
+            AST *wasPending = newASTNode(AST_COMPOUND, NULL);
+            addChild(wasPending, createAssignment(createVarRef("__pas_exc_pending", TYPE_BOOLEAN, NULL, labelLine),
+                                                  createBooleanLiteral(false, labelLine), labelLine));
+            addChild(wasPending, createAssignment(createVarRef(heldName, TYPE_BOOLEAN, NULL, labelLine),
+                                                  createBooleanLiteral(true, labelLine), labelLine));
+            addChild(wasPending, createAssignment(createVarRef(heldMessage, TYPE_STRING, NULL, labelLine),
+                                                  createVarRef("__pas_exc_message", TYPE_STRING, NULL, labelLine),
+                                                  labelLine));
+            AST *holdIf = newASTNode(AST_IF, NULL);
+            setLeft(holdIf, createVarRef("__pas_exc_pending", TYPE_BOOLEAN, NULL, labelLine));
+            setRight(holdIf, wasPending);
+            setExtra(holdIf, createAssignment(createVarRef(heldName, TYPE_BOOLEAN, NULL, labelLine),
+                                              createBooleanLiteral(false, labelLine), labelLine));
+            addChild(result, holdIf);
+        }
         appendStatementsFromBlock(result, handlerBody);
+        if (held) {
+            AST *putBack = newASTNode(AST_COMPOUND, NULL);
+            addChild(putBack, createAssignment(createVarRef("__pas_exc_message", TYPE_STRING, NULL, labelLine),
+                                               createVarRef(heldMessage, TYPE_STRING, NULL, labelLine),
+                                               labelLine));
+            addChild(putBack, createAssignment(createVarRef("__pas_exc_pending", TYPE_BOOLEAN, NULL, labelLine),
+                                               createBooleanLiteral(true, labelLine), labelLine));
+            AST *putBackIf = newASTNode(AST_IF, NULL);
+            setLeft(putBackIf, createVarRef(heldName, TYPE_BOOLEAN, NULL, labelLine));
+            setRight(putBackIf, putBack);
+            addChild(result, putBackIf);
+        }
 
         /* The finally part has run; an exception still pending goes on to
          * the next try out, and ends the program if there is none. */
+        AST *onward = newASTNode(AST_COMPOUND, NULL);
+        addChild(onward, createRaiseCheck(labelLine));
+        addChild(onward, createUnwindCall(labelLine));
         AST *uncaughtIf = newASTNode(AST_IF, NULL);
         setLeft(uncaughtIf, createVarRef("__pas_exc_pending", TYPE_BOOLEAN, NULL, labelLine));
-        setRight(uncaughtIf, createRaiseCheck(labelLine));
+        setRight(uncaughtIf, onward);
         addChild(result, uncaughtIf);
 
         if (throwMode == THROW_MODE_RETURN) {
@@ -688,13 +771,9 @@ static AST *desugarThrowNode(AST *node, VarType currentFunctionType, ThrowDesuga
         messageExpr = createStringLiteral("", TYPE_STRING, line);
     }
 
-    if (throwMode == THROW_MODE_TRY_BREAK) {
-        AST *result = createThrowBreakBlock(messageExpr, line);
-        free(node);
-        return result;
-    }
-
-    if (throwMode == THROW_MODE_PROPAGATE_PENDING) {
+    /* Inside a try body of this routine, or in a handler that is itself
+     * inside one: a try is open, so there is nothing to ask. */
+    if (throwMode == THROW_MODE_TRY_BREAK || throwMode == THROW_MODE_PROPAGATE_PENDING) {
         AST *result = createThrowPendingBlock(messageExpr, line);
         free(node);
         return result;
@@ -711,6 +790,7 @@ static AST *desugarThrowNode(AST *node, VarType currentFunctionType, ThrowDesuga
     addChild(result, createAssignment(createVarRef("__pas_exc_pending", TYPE_BOOLEAN, NULL, line),
                                       createBooleanLiteral(true, line),
                                       line));
+    addChild(result, createUnwindCall(line));
 
     Token *retTok = newToken(TOKEN_RETURN, "return", line, 0);
     AST *ret = newASTNode(AST_RETURN, retTok);
@@ -725,11 +805,24 @@ static AST *desugarThrowNode(AST *node, VarType currentFunctionType, ThrowDesuga
 
 static AST *desugarForInNode(AST *node);
 
+static AST *desugarNodeInner(AST *node, VarType currentFunctionType, ThrowDesugarMode throwMode);
+
 static AST *desugarNode(AST *node, VarType currentFunctionType, ThrowDesugarMode throwMode) {
     if (!node) {
         return NULL;
     }
+    bool isLoop = node->type == AST_FOR_TO || node->type == AST_FOR_DOWNTO ||
+                  node->type == AST_FOR_IN || node->type == AST_WHILE || node->type == AST_REPEAT;
+    int savedInLoop = gTryNestingInLoop;
+    if (isLoop) {
+        gTryNestingInLoop = 0;
+    }
+    AST *result = desugarNodeInner(node, currentFunctionType, throwMode);
+    gTryNestingInLoop = savedInLoop;
+    return result;
+}
 
+static AST *desugarNodeInner(AST *node, VarType currentFunctionType, ThrowDesugarMode throwMode) {
     if (node->type == AST_TRY) {
         return desugarTryNode(node, currentFunctionType, throwMode);
     }
@@ -821,11 +914,15 @@ static AST *desugarNode(AST *node, VarType currentFunctionType, ThrowDesugarMode
 
     if (gTryNesting > 0 && node->type == AST_PROCEDURE_CALL && node->child_count == 0 &&
         node->token && node->token->value && strcasecmp(node->token->value, "exit") == 0) {
-        int line = nodeLine(node);
         AST *leaving = newASTNode(AST_COMPOUND, NULL);
-        for (int i = 0; i < gTryNesting; i++) {
-            addChild(leaving, createCallStatement("__pas_try_leave", NULL, line));
-        }
+        appendTryLeaves(leaving, gTryNesting, node, currentFunctionType);
+        addChild(leaving, node);
+        return leaving;
+    }
+
+    if (gTryNestingInLoop > 0 && (node->type == AST_BREAK || node->type == AST_CONTINUE)) {
+        AST *leaving = newASTNode(AST_COMPOUND, NULL);
+        appendTryLeaves(leaving, gTryNestingInLoop, node, currentFunctionType);
         addChild(leaving, node);
         return leaving;
     }

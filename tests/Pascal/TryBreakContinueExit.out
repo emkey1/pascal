@@ -1,0 +1,12 @@
+body 1
+after try 1
+body 3
+after try 3
+loop ended at 4
+while ended at 3
+first over 3: 4
+check 2
+inner caught over two at 3
+raising to the outer try
+outer caught over two
+done
