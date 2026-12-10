@@ -676,8 +676,8 @@ also has (the unit's stays reachable as `Unit.Name`).
 Names available with no declaration and no `uses` clause: `MaxInt` and
 `MaxLongint` (2147483647), `ErrOutput` (standard error, as `StdErr`), and
 `ExitCode`, the program's status when its main block ends or `Halt` is called
-with no status. The SysUtils conversions listed below, `SameText`, `IsNaN` and
-`IsInfinite` also need no `uses` line: the unit is loaded when a program names
+with no status. The SysUtils conversions listed below, `SameText`, `IsNaN`,
+`IsInfinite`, `BoolToStr` and `StrToBool` also need no `uses` line: the unit is loaded when a program names
 one of them.
 
 ### **Built-in Functions and Procedures**

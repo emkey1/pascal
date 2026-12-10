@@ -1,0 +1,2 @@
+L15: Compiler Error: argument 1 to 'take' expects record type ta but got tb.
+Compilation failed with errors.

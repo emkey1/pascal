@@ -1,0 +1,14 @@
+program BoolToStrTest;
+var b: Boolean;
+begin
+  writeln(BoolToStr(True), ' ', BoolToStr(False));
+  writeln(BoolToStr(True, True), ' ', BoolToStr(False, True));
+  writeln(BoolToStr(1 < 2, False));
+  writeln(StrToBool('true'), ' ', StrToBool(' NO '), ' ', StrToBool('-1'), ' ', StrToBool('0'));
+  try
+    b := StrToBool('maybe');
+    writeln('not reached ', b);
+  except
+    on E: EConvertError do writeln(E.ClassName, ': ', E.Message);
+  end;
+end.

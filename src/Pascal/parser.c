@@ -2049,7 +2049,7 @@ static bool pascalSourceNeedsSysUtils(Parser *parser, List *unit_list) {
     static const char *const names[] = {
         "strtoint", "strtoint64", "strtointdef", "strtoint64def", "strtofloat", "strtofloatdef",
         "trystrtoint", "trystrtoint64", "trystrtofloat", "floattostr",
-        "sametext", "isnan", "isinfinite"
+        "sametext", "isnan", "isinfinite", "booltostr", "strtobool"
     };
     if (!parser || !parser->lexer || !parser->lexer->text) return false;
     if (unit_list) {

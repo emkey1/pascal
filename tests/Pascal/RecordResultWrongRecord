@@ -1,0 +1,16 @@
+program RecordResultWrongRecord;
+{ A different record type is still refused. }
+type
+  TA = record x: Integer; end;
+  TB = record y: string; end;
+function MakeB: TB;
+begin
+  MakeB.y := 'b';
+end;
+procedure Take(const a: TA);
+begin
+  writeln(a.x);
+end;
+begin
+  Take(MakeB);
+end.

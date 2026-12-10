@@ -1,0 +1,11 @@
+Buffer state: count=4/4, head=2, tail=2, overwrite=True
+  [0] slot=2 seq=300 tag="tick-3"
+  [1] slot=3 seq=400 tag="tick-4"
+  [2] slot=0 seq=500 tag="tick-5"
+  [3] slot=1 seq=600 tag="tick-6"
+Oldest pending event (peek): seq=300 tag="tick-3"
+Popped: seq=300 tag="tick-3"
+Popped: seq=400 tag="tick-4"
+Popped: seq=500 tag="tick-5"
+Popped: seq=600 tag="tick-6"
+Empty after drain: True

@@ -1,0 +1,55 @@
+program RecordResultAsArgument;
+{ A function's record result passed straight to a record parameter, in a
+  call statement and in an expression; by value, const and through an alias. }
+type
+  TItem = record id: Int64; tag: string; end;
+  TAlias = TItem;
+  TPair = record a, b: TItem; end;
+
+function Make(n: Int64; const t: string): TItem;
+begin
+  Make.id := n;
+  Make.tag := t;
+end;
+
+function MakeAlias(n: Int64): TAlias;
+begin
+  MakeAlias.id := n;
+  MakeAlias.tag := 'alias';
+end;
+
+procedure Show(const it: TItem);
+begin
+  writeln('show ', it.id, ' ', it.tag);
+end;
+
+procedure ShowCopy(it: TItem);
+begin
+  it.tag := it.tag + '!';
+  writeln('copy ', it.id, ' ', it.tag);
+end;
+
+function Id(const it: TItem): Int64;
+begin
+  Id := it.id;
+end;
+
+procedure ShowPair(const p: TPair);
+begin
+  writeln('pair ', p.a.id, ' ', p.b.tag);
+end;
+
+function MakePair: TPair;
+begin
+  MakePair.a := Make(1, 'one');
+  MakePair.b := Make(2, 'two');
+end;
+
+begin
+  Show(Make(10, 'ten'));
+  ShowCopy(Make(20, 'twenty'));
+  Show(MakeAlias(30));
+  writeln('id ', Id(Make(40, 'x')));
+  ShowPair(MakePair);
+  ShowPair(MakePair());
+end.

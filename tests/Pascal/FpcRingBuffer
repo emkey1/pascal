@@ -1,0 +1,138 @@
+program ProceduralRingBuffer;
+{$mode objfpc}{$H+}
+
+uses
+  SysUtils;
+
+type
+  TEventItem = record
+    SeqId: Int64;
+    Tag: string;
+  end;
+
+  PEventItem = ^TEventItem;
+  TEventBuffer = array of TEventItem;
+
+  TRingBuffer = record
+    Items: TEventBuffer;
+    Capacity: Integer;
+    Head: Integer;     // Index of oldest item
+    Tail: Integer;     // Index of next write slot
+    Count: Integer;    // Current number of stored items
+    Overwrite: Boolean;// True drops oldest when full; False rejects new writes
+  end;
+
+procedure InitRingBuffer(out ABuf: TRingBuffer; ACapacity: Integer; AOverwrite: Boolean = True);
+begin
+  if ACapacity <= 0 then
+    raise EArgumentException.Create('Ring buffer capacity must be greater than zero');
+
+  SetLength(ABuf.Items, ACapacity);
+  ABuf.Capacity := ACapacity;
+  ABuf.Head := 0;
+  ABuf.Tail := 0;
+  ABuf.Count := 0;
+  ABuf.Overwrite := AOverwrite;
+end;
+
+procedure ClearRingBuffer(var ABuf: TRingBuffer);
+begin
+  ABuf.Head := 0;
+  ABuf.Tail := 0;
+  ABuf.Count := 0;
+end;
+
+function IsRingBufferEmpty(const ABuf: TRingBuffer): Boolean;
+begin
+  Result := ABuf.Count = 0;
+end;
+
+function IsRingBufferFull(const ABuf: TRingBuffer): Boolean;
+begin
+  Result := ABuf.Count >= ABuf.Capacity;
+end;
+
+function PushRingBuffer(var ABuf: TRingBuffer; const AItem: TEventItem): Boolean;
+begin
+  if IsRingBufferFull(ABuf) then
+  begin
+    if not ABuf.Overwrite then
+      Exit(False);
+
+    // Advance Head to evict the oldest element
+    ABuf.Head := (ABuf.Head + 1) mod ABuf.Capacity;
+    Dec(ABuf.Count);
+  end;
+
+  ABuf.Items[ABuf.Tail] := AItem;
+  ABuf.Tail := (ABuf.Tail + 1) mod ABuf.Capacity;
+  Inc(ABuf.Count);
+  Result := True;
+end;
+
+function PopRingBuffer(var ABuf: TRingBuffer; out AItem: TEventItem): Boolean;
+begin
+  if IsRingBufferEmpty(ABuf) then
+    Exit(False);
+
+  AItem := ABuf.Items[ABuf.Head];
+  ABuf.Head := (ABuf.Head + 1) mod ABuf.Capacity;
+  Dec(ABuf.Count);
+  Result := True;
+end;
+
+function PeekOldestPtr(var ABuf: TRingBuffer): PEventItem;
+begin
+  if IsRingBufferEmpty(ABuf) then
+    Exit(nil);
+
+  Result := @ABuf.Items[ABuf.Head];
+end;
+
+procedure DumpRingBuffer(const ABuf: TRingBuffer);
+var
+  i, SlotIdx: Integer;
+  Item: TEventItem;
+begin
+  WriteLn(Format('Buffer state: count=%d/%d, head=%d, tail=%d, overwrite=%s',
+    [ABuf.Count, ABuf.Capacity, ABuf.Head, ABuf.Tail, BoolToStr(ABuf.Overwrite, True)]));
+
+  for i := 0 to ABuf.Count - 1 do
+  begin
+    SlotIdx := (ABuf.Head + i) mod ABuf.Capacity;
+    Item := ABuf.Items[SlotIdx];
+    WriteLn(Format('  [%d] slot=%d seq=%d tag="%s"',
+      [i, SlotIdx, Item.SeqId, Item.Tag]));
+  end;
+end;
+
+function MakeEvent(ASeqId: Int64; const ATag: string): TEventItem;
+begin
+  Result.SeqId := ASeqId;
+  Result.Tag := ATag;
+end;
+
+var
+  Buf: TRingBuffer;
+  Event: TEventItem;
+  PeekPtr: PEventItem;
+  i: Integer;
+begin
+  InitRingBuffer(Buf, 4, True);
+
+  for i := 1 to 6 do
+    PushRingBuffer(Buf, MakeEvent(i * 100, 'tick-' + IntToStr(i)));
+
+  // Items 100 and 200 were overwritten; 300..600 remain
+  DumpRingBuffer(Buf);
+
+  PeekPtr := PeekOldestPtr(Buf);
+  if PeekPtr <> nil then
+    WriteLn(Format('Oldest pending event (peek): seq=%d tag="%s"',
+      [PeekPtr^.SeqId, PeekPtr^.Tag]));
+
+  while PopRingBuffer(Buf, Event) do
+    WriteLn(Format('Popped: seq=%d tag="%s"', [Event.SeqId, Event.Tag]));
+
+  WriteLn('Empty after drain: ', BoolToStr(IsRingBufferEmpty(Buf), True));
+end.
