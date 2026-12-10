@@ -1,0 +1,20 @@
+program RaiseUncaughtFromHandler;
+{ A raise in an except handler is not inside that try any more; a bare
+  raise; passes the same message on. }
+procedure Step;
+begin
+  try
+    raise 'first';
+  except
+    on E: Exception do
+    begin
+      writeln('handling ', E.Message);
+      raise;
+    end;
+  end;
+end;
+
+begin
+  Step;
+  writeln('never printed');
+end.

@@ -1,0 +1,7 @@
+program RaiseUncaughtMain;
+{ No try is open: the raise ends the program there, with the message. }
+begin
+  writeln('before');
+  raise 'nobody catches this';
+  writeln('never printed');
+end.

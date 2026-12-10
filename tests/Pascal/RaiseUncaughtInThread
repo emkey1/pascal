@@ -1,0 +1,19 @@
+program RaiseUncaughtInThread;
+{ A thread has its own count of open try blocks: the main program's try does
+  not cover a raise in the thread. }
+procedure Worker;
+begin
+  writeln('worker');
+  raise 'raised in a thread';
+end;
+
+var t: integer;
+begin
+  try
+    t := CreateThread(@Worker);
+    WaitForThread(t);
+  except
+    writeln('not the thread''s try');
+  end;
+  writeln('main goes on');
+end.

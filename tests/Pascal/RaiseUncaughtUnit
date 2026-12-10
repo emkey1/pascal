@@ -1,0 +1,8 @@
+program RaiseUncaughtUnit;
+{ A unit's routine raises (SysUtils StrToInt) and the program has no try. }
+uses SysUtils;
+begin
+  writeln(StrToInt('12'));
+  writeln(StrToInt('twelve'));
+  writeln('never printed');
+end.

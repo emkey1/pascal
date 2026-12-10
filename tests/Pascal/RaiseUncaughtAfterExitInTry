@@ -1,0 +1,26 @@
+program RaiseUncaughtAfterExitInTry;
+{ exit from inside a try body closes that try: a later raise is uncaught. }
+function Early(x: Integer): Integer;
+begin
+  Early := 0;
+  try
+    try
+      if x > 0 then
+      begin
+        Early := x;
+        exit;
+      end;
+    finally
+      writeln('inner finally');
+    end;
+  except
+    writeln('not reached');
+  end;
+  Early := -1;
+end;
+
+begin
+  writeln(Early(3));
+  raise 'after the exit';
+  writeln('never printed');
+end.

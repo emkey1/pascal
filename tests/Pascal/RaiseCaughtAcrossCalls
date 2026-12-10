@@ -1,0 +1,88 @@
+program RaiseCaughtAcrossCalls;
+{ Every raise here has a try open somewhere, so the program runs to its end. }
+uses SysUtils;
+
+function Checked(x: Integer): Integer;
+begin
+  if x > 1 then raise 'too big';
+  Checked := x;
+end;
+
+procedure Middle(x: Integer);
+begin
+  writeln('value ', Checked(x));
+end;
+
+procedure WithFinally;
+begin
+  try
+    Middle(7);
+  finally
+    writeln('finally in the middle');
+  end;
+end;
+
+procedure Rethrow;
+begin
+  try
+    Middle(9);
+  except
+    on E: Exception do
+    begin
+      writeln('inner saw ', E.Message);
+      raise;
+    end;
+  end;
+end;
+
+function Early(x: Integer): Integer;
+begin
+  Early := -1;
+  try
+    if x > 0 then
+    begin
+      Early := x;
+      exit;
+    end;
+  except
+    writeln('not reached');
+  end;
+end;
+
+var n: Integer;
+begin
+  try
+    Middle(1);
+    Middle(5);
+    writeln('skipped');
+  except
+    on E: Exception do writeln('caught ', E.Message);
+  end;
+
+  try
+    WithFinally;
+  except
+    on E: Exception do writeln('caught after finally: ', E.Message);
+  end;
+
+  try
+    Rethrow;
+  except
+    on E: Exception do writeln('outer saw ', E.Message);
+  end;
+
+  try
+    n := StrToInt('nope');
+    writeln('skipped ', n);
+  except
+    on E: Exception do writeln('unit raise caught');
+  end;
+
+  writeln('early ', Early(4));
+  try
+    Middle(8);
+  except
+    writeln('caught after an exit inside a try');
+  end;
+  writeln('done');
+end.

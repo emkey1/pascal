@@ -1,0 +1,18 @@
+program RaiseUncaughtNestedCall;
+{ The raise is two calls down and no caller has a try. }
+function Checked(x: Integer): Integer;
+begin
+  if x > 1 then raise 'too big';
+  Checked := x;
+end;
+
+procedure Show(x: Integer);
+begin
+  writeln('value ', Checked(x));
+end;
+
+begin
+  Show(1);
+  Show(5);
+  writeln('never printed');
+end.

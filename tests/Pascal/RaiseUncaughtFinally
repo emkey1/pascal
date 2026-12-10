@@ -1,0 +1,18 @@
+program RaiseUncaughtFinally;
+{ try..finally does not catch: the finally part runs, then the program ends.
+  A raise inside an except handler with no try further out ends it too. }
+procedure Cleanup;
+begin
+  try
+    writeln('working');
+    raise 'failed while working';
+  finally
+    writeln('cleanup runs');
+  end;
+  writeln('never printed');
+end;
+
+begin
+  Cleanup;
+  writeln('never printed either');
+end.

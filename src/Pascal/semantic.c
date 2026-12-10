@@ -523,6 +523,34 @@ static AST *desugarWithNode(AST *node) {
     return body ? body : newASTNode(AST_NOOP, NULL);
 }
 
+/* An uncaught raise ends the program. A raise only sets the pending flag and
+ * returns, and the try around the call (in this routine or a caller) tests
+ * the flag after the statement; with no try open nothing ever tested it and
+ * the program ran on with its stores skipped. So each try body is bracketed
+ * by __pas_try_enter and __pas_try_leave, which count the open try blocks in
+ * the VM, and __pas_raise_check(message) is called where an exception leaves
+ * a routine: with none open it ends the program with the message.
+ *
+ * gTryNesting is how many try bodies of the current routine enclose the
+ * statement being lowered; an `exit` there leaves them all first. */
+static PSCAL_THREAD_LOCAL int gTryNesting = 0;
+
+static AST *createCallStatement(const char *name, AST *arg, int line) {
+    Token *tok = newToken(TOKEN_IDENTIFIER, name, line, 0);
+    AST *call = newASTNode(AST_PROCEDURE_CALL, tok);
+    freeToken(tok);
+    if (arg) {
+        addChild(call, arg);
+    }
+    setTypeAST(call, TYPE_VOID);
+    return call;
+}
+
+static AST *createRaiseCheck(int line) {
+    return createCallStatement("__pas_raise_check",
+                               createVarRef("__pas_exc_message", TYPE_STRING, NULL, line), line);
+}
+
 static AST *desugarTryNode(AST *node, VarType currentFunctionType, ThrowDesugarMode throwMode) {
     AST *tryBlock = node->left;
     AST *handlerNode = node->right;
@@ -536,7 +564,9 @@ static AST *desugarTryNode(AST *node, VarType currentFunctionType, ThrowDesugarM
 
     if (tryBlock) {
         labelLine = nodeLine(tryBlock);
+        gTryNesting++;
         tryBlock = desugarNode(tryBlock, currentFunctionType, THROW_MODE_TRY_BREAK);
+        gTryNesting--;
     }
 
     if (handlerNode) {
@@ -574,10 +604,19 @@ static AST *desugarTryNode(AST *node, VarType currentFunctionType, ThrowDesugarM
     AST *repeatNode = newASTNode(AST_REPEAT, NULL);
     setLeft(repeatNode, loopBody);
     setRight(repeatNode, createBooleanLiteral(true, labelLine));
+    addChild(result, createCallStatement("__pas_try_enter", NULL, labelLine));
     addChild(result, repeatNode);
+    addChild(result, createCallStatement("__pas_try_leave", NULL, labelLine));
 
     if (isFinally) {
         appendStatementsFromBlock(result, handlerBody);
+
+        /* The finally part has run; an exception still pending goes on to
+         * the next try out, and ends the program if there is none. */
+        AST *uncaughtIf = newASTNode(AST_IF, NULL);
+        setLeft(uncaughtIf, createVarRef("__pas_exc_pending", TYPE_BOOLEAN, NULL, labelLine));
+        setRight(uncaughtIf, createRaiseCheck(labelLine));
+        addChild(result, uncaughtIf);
 
         if (throwMode == THROW_MODE_RETURN) {
             AST *propagateIfBody = newASTNode(AST_COMPOUND, NULL);
@@ -665,6 +704,10 @@ static AST *desugarThrowNode(AST *node, VarType currentFunctionType, ThrowDesuga
     addChild(result, createAssignment(createVarRef("__pas_exc_message", TYPE_STRING, NULL, line),
                                       messageExpr,
                                       line));
+    /* No try of this routine is around the raise; one of a caller's may be.
+     * Asked before the flag is set: the flag is the program's, and a try
+     * open in another thread would take an exception that is not its own. */
+    addChild(result, createRaiseCheck(line));
     addChild(result, createAssignment(createVarRef("__pas_exc_pending", TYPE_BOOLEAN, NULL, line),
                                       createBooleanLiteral(true, line),
                                       line));
@@ -774,6 +817,17 @@ static AST *desugarNode(AST *node, VarType currentFunctionType, ThrowDesugarMode
 
     if (node->type == AST_FOR_IN) {
         return desugarForInNode(node);
+    }
+
+    if (gTryNesting > 0 && node->type == AST_PROCEDURE_CALL && node->child_count == 0 &&
+        node->token && node->token->value && strcasecmp(node->token->value, "exit") == 0) {
+        int line = nodeLine(node);
+        AST *leaving = newASTNode(AST_COMPOUND, NULL);
+        for (int i = 0; i < gTryNesting; i++) {
+            addChild(leaving, createCallStatement("__pas_try_leave", NULL, line));
+        }
+        addChild(leaving, node);
+        return leaving;
     }
 
     return node;

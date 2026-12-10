@@ -278,7 +278,7 @@ value and is a value itself, not something to assign to.
       ...
     end;
     ```
-* **`raise`:** Signals an exception for the innermost enclosing `try` block.
+* **`raise`:** Signals an exception for the innermost enclosing `try` block. With none open, the program ends with the message.
 * **`break`:** Exits the current loop.
 * **`continue`:** Skips the remainder of the current iteration and proceeds to the next loop iteration.
 * **Anonymous procedures in `spawn`:** As an extension, `spawn` may wrap a
@@ -346,7 +346,16 @@ Current semantics:
   handler form `try ... except on E: Exception do ... end;`.
 * In a typed handler, `E.Message` is the string that was raised. Full
   exception-object semantics are not implemented.
-* `finally` blocks and multi-handler typed dispatch are not implemented.
+* `try ... finally ... end;` runs its second part whether or not the first
+  raised, and does not catch: the exception goes on to the next `try` out.
+  Multi-handler typed dispatch is not implemented.
+* A `raise` that no open `try` catches ends the program where it is raised:
+  `Unhandled exception: <message>` and the line go to standard error and the
+  exit status is not zero. A `finally` part on the way out runs first. A
+  `raise` in an `except` handler is outside that `try`, so it needs another
+  one further out. A thread started with `CreateThread` is not covered by a
+  `try` of the thread that started it: an exception its own code does not
+  catch ends the whole program.
 * `try` / `except` is language-level control flow. It should not be treated as a
   general catch-all for arbitrary VM/runtime faults such as every nil dereference
   or host-side runtime error.
