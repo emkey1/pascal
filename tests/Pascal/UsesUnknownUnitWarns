@@ -1,0 +1,6 @@
+program UsesUnknownUnitWarns;
+uses SysUtils, NoSuchUnitAnywhere;
+begin
+  writeln('ran');
+  Halt(1); { the warning is on standard error, which only a failing fixture may use }
+end.

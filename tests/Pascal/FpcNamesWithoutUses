@@ -1,0 +1,21 @@
+program FpcNamesWithoutUses;
+{ The same names with no uses clause at all, and a program's own routine
+  taking the name of one SysUtils has. }
+
+function StrToInt(const s: string): Integer;
+begin
+  StrToInt := 7;
+end;
+
+begin
+  writeln(StrToInt('123'));
+  writeln(StrToIntDef('41', 0) + 1);
+  writeln(SameText('Yes', 'YES'));
+  writeln(IsNaN(2.0));
+  writeln(FloatToStr(2.5));
+  try
+    writeln(StrToFloat('abc'));
+  except
+    on E: EConvertError do writeln(E.ClassName, ': ', E.Message);
+  end;
+end.

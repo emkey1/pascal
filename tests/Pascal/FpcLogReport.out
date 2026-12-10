@@ -1,0 +1,31 @@
+Wrote report (4 samples for "ALL").
+Latency Summary Report
+Endpoint Filter : ALL
+Sample Count    : 4
+Min (ms)        : 7.250
+Mean (ms)       : 37.438
+P50 (ms)        : 12.500
+P95 (ms)        : 100.000
+P99 (ms)        : 100.000
+Max (ms)        : 100.000
+Wrote report (3 samples for "/API/A").
+Latency Summary Report
+Endpoint Filter : /API/A
+Sample Count    : 3
+Min (ms)        : 7.250
+Mean (ms)       : 39.917
+P50 (ms)        : 12.500
+P95 (ms)        : 100.000
+P99 (ms)        : 100.000
+Max (ms)        : 100.000
+Error: Input file does not exist: FpcLogReport.nosuch.tmp [EInOutError]
+# sample
+/api/a,12.5
+/api/b,30
+/api/a,7.25
+bad line
+/api/a,abc
+/api/b,-4
+/api/a,100
+range: Cannot compute percentile of an empty array
+ExitCode 1

@@ -331,10 +331,24 @@ end;
 Current semantics:
 
 * `raise <expr>;` takes a string or char expression (a literal, a variable, a
-  concatenation, a function result), and a matching `except on E: Exception
-  do ...` handler reads it back as `E.Message`. Any other value, or an
-  undeclared name, is a compile error. There are no exception classes, so
-  `raise Exception.Create('x')` is a compile error too; write `raise 'x'`.
+  concatenation, a function result). Any other value, or an undeclared name,
+  is a compile error.
+* `raise EName.Create('text');` and `raise EName.CreateFmt('%d of %d', [a, b]);`
+  raise with a name as well. PSCAL has no classes: `EName` is one of the
+  standard Free Pascal names (`Exception`, `EConvertError`, `EInOutError`,
+  `ERangeError`, `EDivByZero`, `EIntError`, `EMathError`, `EOverflow`,
+  `EInvalidCast`, `EArgumentException`, `ENotSupportedException`, `EAbort`
+  and the like), and only the name and the message travel with the
+  exception. A program cannot declare a name of its own; any other name is a
+  compile error. A plain `raise 'text'` goes by `Exception`.
+* `on E: EName do ...` takes the exception when `EName` is its name or a name
+  above it, as in Free Pascal (`EIntError` takes `ERangeError` and
+  `EDivByZero`, `EMathError` takes `EOverflow`, `Exception` takes all). An
+  except part may have several handlers, tried in order, and an `else` part
+  for what none of them names; `on EName do` without a variable is allowed.
+  An exception no handler names goes on to the next `try` out, and ends the
+  program if there is none.
+* In a handler, `E.Message` is the message and `E.ClassName` the name.
 * A bare `raise;` inside a handler raises the exception being handled again,
   with its message.
 * `try` handlers catch exceptions raised with Pascal `raise` in the same routine
@@ -347,10 +361,7 @@ Current semantics:
   That includes a routine of a unit: `raise`, `try`, `with` and `for` ... `in`
   work in a unit's routines as they do in a program's (SysUtils' `StrToInt`
   raises this way).
-* The current syntax supports both `try ... except ... end;` and a single
-  handler form `try ... except on E: Exception do ... end;`.
-* In a typed handler, `E.Message` is the string that was raised. Full
-  exception-object semantics are not implemented.
+* A bare `try ... except ... end;` with no `on` takes every exception.
 * `try ... finally ... end;` runs its second part whether or not the first
   raised, and does not catch: the exception goes on to the next `try` out.
   The second part may assign, call and use a `try` of its own while the
@@ -656,6 +667,19 @@ The language supports modular programming through **units**. A unit is a separat
 * **`implementation`:** The private part of the unit, where the code for the interface's procedures and functions is written.
 * **`uses`:** A clause to import other units.
 
+A unit named in `uses` that has no file is skipped rather than refused, since
+most of what a Free Pascal program takes from `SysUtils`, `StrUtils` or `Math`
+is built in. Those names, and the other well-known ones, are skipped silently;
+any other name gets a warning. A program's own routine takes a name a unit
+also has (the unit's stays reachable as `Unit.Name`).
+
+Names available with no declaration and no `uses` clause: `MaxInt` and
+`MaxLongint` (2147483647), `ErrOutput` (standard error, as `StdErr`), and
+`ExitCode`, the program's status when its main block ends or `Halt` is called
+with no status. The SysUtils conversions listed below, `SameText`, `IsNaN` and
+`IsInfinite` also need no `uses` line: the unit is loaded when a program names
+one of them.
+
 ### **Built-in Functions and Procedures**
 
 The Pascal front end exposes the PSCAL VM's built-ins, including:
@@ -663,7 +687,7 @@ The Pascal front end exposes the PSCAL VM's built-ins, including:
 - File I/O: `Assign`, `Reset`, `Rewrite`, `Read`, `ReadLn`, `Write`, `WriteLn`, `Close`, `EOF`, `IOResult`, etc.
 - String operations: `Length`, `Copy`, `Pos`, `StringOfChar`, `Concat`, `UpCase`, `ReadKey`, conversions (`IntToStr`, `RealToStr`).
 - Ordinals: `Ord`, `Chr`, `Succ`, `Pred`, `Low`, `High`, `Inc`, `Dec`. `Succ` and `Pred` give the next and the previous value of an integer, `Char`, `Boolean` or enumerated value, of the same type; stepping past the type's last or first value is a run-time error. They always take an argument, so a program may still name its own variables or fields `pred` and `succ`.
-- With `uses SysUtils`: `StrToInt`, `StrToInt64`, `StrToFloat` (they `raise` on text that is not a number, for a `try`..`except` to catch), `StrToIntDef`, `StrToInt64Def`, `StrToFloatDef` (a fallback value instead), `TryStrToInt`, `TryStrToInt64`, `TryStrToFloat` (a `Boolean` result and a `var` parameter), `FloatToStr`, and `UpperCase`, `LowerCase`, `Trim`. Blanks around a number are allowed and `'$FF'` is hexadecimal.
+- From SysUtils, with or without `uses SysUtils`: `StrToInt`, `StrToInt64`, `StrToFloat` (they raise `EConvertError` on text that is not a number, for a `try`..`except` to catch), `StrToIntDef`, `StrToInt64Def`, `StrToFloatDef` (a fallback value instead), `TryStrToInt`, `TryStrToInt64`, `TryStrToFloat` (a `Boolean` result and a `var` parameter), `FloatToStr`, and `UpperCase`, `LowerCase`, `Trim`. Blanks around a number are allowed and `'$FF'` is hexadecimal.
 - Math: `Sin`, `Cos`, `Tan`, `Sqrt`, `Ln`, `Exp`, `Abs`, `Odd`, `Round`, `Trunc`, `Random`.
 - Memory: `New`, `Dispose`.
 - Console/text: `GotoXY`, `TextColor`, `TextBackground`, `ClrScr`, `WhereX`, `WhereY`.

@@ -1,0 +1,6 @@
+Line 5 skipped: expected "<endpoint>,<ms>"
+Line 6 skipped (/api/a,abc): 'abc' is not a valid floating point value
+Line 7 skipped (/api/b,-4): Latency must be a non-negative finite number
+Line 5 skipped: expected "<endpoint>,<ms>"
+Line 6 skipped (/api/a,abc): 'abc' is not a valid floating point value
+Line 7 skipped (/api/b,-4): Latency must be a non-negative finite number

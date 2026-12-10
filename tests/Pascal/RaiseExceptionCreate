@@ -1,7 +1,7 @@
 program RaiseExceptionCreate;
 begin
   try
-    raise Exception.Create('x'); { PSCAL has no classes: raise takes a string }
+    raise Exception.Create('x'); { no classes: the name and the message are what is raised }
   except
     on E: Exception do writeln(E.Message);
   end;

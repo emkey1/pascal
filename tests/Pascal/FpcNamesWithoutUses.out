@@ -1,0 +1,6 @@
+7
+42
+TRUE
+FALSE
+2.5
+EConvertError: 'abc' is not a valid floating point value

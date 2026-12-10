@@ -1,0 +1,16 @@
+program FpcSystemNames;
+{ Names a Free Pascal program has without declaring them, and a uses clause
+  naming units whose routines are built in. }
+uses SysUtils, StrUtils, Math;
+
+var x, zero: Double;
+begin
+  writeln(MaxInt);
+  writeln(MaxLongint div 2);
+  writeln(Copy('abcdef', 3, MaxInt));
+  writeln(SameText('Hello', 'hELLO'), ' ', SameText('a', 'b'));
+  x := 1.5;
+  writeln(IsNaN(x), ' ', IsInfinite(x));
+  zero := 0.0;
+  writeln(StrToFloat('2.5') + zero:0:2);
+end.

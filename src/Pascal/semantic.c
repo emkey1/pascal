@@ -160,6 +160,111 @@ static AST *createAssignment(AST *lhs, AST *rhs, int line) {
     return assign;
 }
 
+/* ---- exception names ----
+ *
+ * PSCAL has no classes. An exception is a name from this list and a message:
+ * `raise EConvertError.Create('x')` records the name, and `on E: T do` takes
+ * the exception when T is its name or one of the names above it here. */
+static const struct { const char *name; const char *parent; } kPasExceptions[] = {
+    { "Exception", NULL },
+    { "EAbort", "Exception" },
+    { "EConvertError", "Exception" },
+    { "EFormatError", "Exception" },
+    { "EInOutError", "Exception" },
+    { "EFileNotFoundException", "Exception" },
+    { "EDirectoryNotFoundException", "Exception" },
+    { "EOSError", "Exception" },
+    { "EHeapMemoryError", "Exception" },
+    { "EOutOfMemory", "EHeapMemoryError" },
+    { "EInvalidPointer", "EHeapMemoryError" },
+    { "EExternal", "Exception" },
+    { "EIntError", "EExternal" },
+    { "EDivByZero", "EIntError" },
+    { "ERangeError", "EIntError" },
+    { "EIntOverflow", "EIntError" },
+    { "EMathError", "EExternal" },
+    { "EInvalidOp", "EMathError" },
+    { "EZeroDivide", "EMathError" },
+    { "EOverflow", "EMathError" },
+    { "EUnderflow", "EMathError" },
+    { "EAccessViolation", "EExternal" },
+    { "EStackOverflow", "EExternal" },
+    { "EControlC", "EExternal" },
+    { "EInvalidCast", "Exception" },
+    { "EVariantError", "Exception" },
+    { "EAssertionFailed", "Exception" },
+    { "EAbstractError", "Exception" },
+    { "EArgumentException", "Exception" },
+    { "EArgumentOutOfRangeException", "EArgumentException" },
+    { "EArgumentNilException", "EArgumentException" },
+    { "ENotSupportedException", "Exception" },
+    { "ENotImplemented", "Exception" },
+    { "EInvalidOperation", "Exception" },
+    { "EListError", "Exception" },
+    { "EStringListError", "EListError" },
+    { "EStreamError", "Exception" },
+    { "EFCreateError", "EStreamError" },
+    { "EFOpenError", "EStreamError" },
+    { "EReadError", "EStreamError" },
+    { "EWriteError", "EStreamError" },
+};
+#define PAS_EXCEPTION_COUNT (sizeof(kPasExceptions) / sizeof(kPasExceptions[0]))
+
+static int pasExceptionIndex(const char *name) {
+    if (!name) return -1;
+    for (size_t i = 0; i < PAS_EXCEPTION_COUNT; i++) {
+        if (strcasecmp(kPasExceptions[i].name, name) == 0) return (int)i;
+    }
+    return -1;
+}
+
+const char *pascalExceptionCanonicalName(const char *name) {
+    int i = pasExceptionIndex(name);
+    return i < 0 ? NULL : kPasExceptions[i].name;
+}
+
+static bool pasExceptionIsA(int index, int ancestor) {
+    while (index >= 0) {
+        if (index == ancestor) return true;
+        index = pasExceptionIndex(kPasExceptions[index].parent);
+    }
+    return false;
+}
+
+static AST *createBinary(TokenType op, const char *text, AST *lhs, AST *rhs, int line) {
+    Token *tok = newToken(op, text, line, 0);
+    AST *node = newASTNode(AST_BINARY_OP, tok);
+    freeToken(tok);
+    setLeft(node, lhs);
+    setRight(node, rhs);
+    setTypeAST(node, TYPE_BOOLEAN);
+    return node;
+}
+
+/* The test a handler for `typeName` makes of the pending exception's name;
+ * NULL when it takes every exception. */
+static AST *createExceptionMatch(const char *typeName, int line) {
+    int wanted = pasExceptionIndex(typeName);
+    if (wanted < 0) {
+        fprintf(stderr, "L%d: Unknown exception type '%s' (PSCAL has no classes; use a standard name such as Exception or EConvertError).\n",
+                line, typeName ? typeName : "?");
+        pascal_semantic_error_count++;
+        return NULL;
+    }
+    if (wanted == 0) {
+        return NULL;
+    }
+    AST *test = NULL;
+    for (size_t i = 0; i < PAS_EXCEPTION_COUNT; i++) {
+        if (!pasExceptionIsA((int)i, wanted)) continue;
+        AST *one = createBinary(TOKEN_EQUAL, "=",
+                                createVarRef("__pas_exc_class", TYPE_STRING, NULL, line),
+                                createStringLiteral(kPasExceptions[i].name, TYPE_STRING, line), line);
+        test = test ? createBinary(TOKEN_OR, "or", test, one, line) : one;
+    }
+    return test;
+}
+
 /* Leaves for the innermost open try, in this routine or a caller: the VM
  * drops the frames in between and resumes at that try's __pas_try_enter,
  * which answers false this time. Whatever follows the call in the lowered
@@ -173,8 +278,12 @@ static AST *createUnwindCall(int line) {
     return call;
 }
 
-static AST *createThrowPendingBlock(AST *messageExpr, int line) {
+static AST *createThrowPendingBlock(AST *messageExpr, const char *className, int line) {
     AST *block = newASTNode(AST_COMPOUND, NULL);
+    if (className) {
+        addChild(block, createAssignment(createVarRef("__pas_exc_class", TYPE_STRING, NULL, line),
+                                         createStringLiteral(className, TYPE_STRING, line), line));
+    }
     addChild(block, createAssignment(createVarRef("__pas_exc_message", TYPE_STRING, NULL, line),
                                      messageExpr ? messageExpr : createStringLiteral("", TYPE_STRING, line),
                                      line));
@@ -190,15 +299,18 @@ static AST *rewriteExceptionMessageReferences(AST *node, const char *handlerName
         return node;
     }
 
-    if (node->type == AST_FIELD_ACCESS &&
-        node->token && node->token->value &&
-        strcasecmp(node->token->value, "Message") == 0 &&
+    bool wantsMessage = node->type == AST_FIELD_ACCESS && node->token && node->token->value &&
+                        strcasecmp(node->token->value, "Message") == 0;
+    bool wantsClass = node->type == AST_FIELD_ACCESS && node->token && node->token->value &&
+                      strcasecmp(node->token->value, "ClassName") == 0;
+    if ((wantsMessage || wantsClass) &&
         node->left &&
         node->left->type == AST_VARIABLE &&
         node->left->token && node->left->token->value &&
         strcasecmp(node->left->token->value, handlerName) == 0) {
         int line = nodeLine(node);
-        AST *replacement = createVarRef("__pas_exc_message", TYPE_STRING, NULL, line);
+        AST *replacement = createVarRef(wantsClass ? "__pas_exc_class" : "__pas_exc_message",
+                                        TYPE_STRING, NULL, line);
         freeAST(node);
         return replacement;
     }
@@ -585,17 +697,41 @@ static AST *desugarTryNode(AST *node, VarType currentFunctionType, ThrowDesugarM
     AST *handlerVar = NULL;
     int labelLine = 0;
     bool isFinally = false;
+    /* The handlers of an except part, in order (the parser chains them). */
+    enum { CATCH_CLAUSE_MAX = 32 };
+    struct { char *typeName; AST *var; AST *body; bool isElse; } clauses[CATCH_CLAUSE_MAX];
+    int clauseCount = 0;
 
     node->left = NULL;
     node->right = NULL;
 
-    if (handlerNode) {
-        isFinally = handlerNode->type == AST_FINALLY;
+    if (handlerNode && handlerNode->type == AST_FINALLY) {
+        isFinally = true;
         handlerVar = handlerNode->left;
         handlerNode->left = NULL;
         handlerBody = handlerNode->right;
         handlerNode->right = NULL;
         freeAST(handlerNode);
+    } else {
+        while (handlerNode) {
+            AST *next = handlerNode->extra;
+            handlerNode->extra = NULL;
+            if (clauseCount < CATCH_CLAUSE_MAX) {
+                clauses[clauseCount].typeName =
+                    (handlerNode->token && handlerNode->token->value) ? strdup(handlerNode->token->value) : NULL;
+                clauses[clauseCount].var = handlerNode->left;
+                clauses[clauseCount].body = handlerNode->right;
+                clauses[clauseCount].isElse = handlerNode->i_val == 1;
+                handlerNode->left = NULL;
+                handlerNode->right = NULL;
+                clauseCount++;
+            } else {
+                fprintf(stderr, "L%d: Too many handlers in one except part.\n", nodeLine(handlerNode));
+                pascal_semantic_error_count++;
+            }
+            freeAST(handlerNode);
+            handlerNode = next;
+        }
     }
 
     ThrowDesugarMode handlerThrowMode =
@@ -619,11 +755,20 @@ static AST *desugarTryNode(AST *node, VarType currentFunctionType, ThrowDesugarM
     if (handlerBody) {
         handlerBody = desugarNode(handlerBody, currentFunctionType, handlerThrowMode);
     }
-    if (!isFinally && handlerVar && handlerVar->token && handlerVar->token->value && handlerBody) {
-        handlerBody = rewriteExceptionMessageReferences(handlerBody, handlerVar->token->value);
-    }
     if (handlerVar) {
         freeAST(handlerVar);
+    }
+    for (int c = 0; c < clauseCount; c++) {
+        if (clauses[c].body) {
+            clauses[c].body = desugarNode(clauses[c].body, currentFunctionType, handlerThrowMode);
+        }
+        if (clauses[c].var && clauses[c].var->token && clauses[c].var->token->value && clauses[c].body) {
+            clauses[c].body = rewriteExceptionMessageReferences(clauses[c].body, clauses[c].var->token->value);
+        }
+        if (clauses[c].var) {
+            freeAST(clauses[c].var);
+            clauses[c].var = NULL;
+        }
     }
 
     AST *result = newASTNode(AST_COMPOUND, NULL);
@@ -655,12 +800,14 @@ static AST *desugarTryNode(AST *node, VarType currentFunctionType, ThrowDesugarM
          * statements, and a try inside it, work as anywhere else (the VM
          * skips every store while the flag is set); the exception is put
          * back afterwards unless the finally part raised one of its own. */
-        char heldName[48], heldMessage[48];
+        char heldName[48], heldMessage[48], heldClass[48];
         int id = ++gFinallyCounter;
         snprintf(heldName, sizeof(heldName), "__finally_pending_%d", id);
         snprintf(heldMessage, sizeof(heldMessage), "__finally_message_%d", id);
+        snprintf(heldClass, sizeof(heldClass), "__finally_class_%d", id);
         bool held = forInDeclareHidden(hiddenDecls, heldName, TYPE_BOOLEAN, labelLine) &&
-                    forInDeclareHidden(hiddenDecls, heldMessage, TYPE_STRING, labelLine);
+                    forInDeclareHidden(hiddenDecls, heldMessage, TYPE_STRING, labelLine) &&
+                    forInDeclareHidden(hiddenDecls, heldClass, TYPE_STRING, labelLine);
         if (held) {
             AST *wasPending = newASTNode(AST_COMPOUND, NULL);
             addChild(wasPending, createAssignment(createVarRef("__pas_exc_pending", TYPE_BOOLEAN, NULL, labelLine),
@@ -669,6 +816,9 @@ static AST *desugarTryNode(AST *node, VarType currentFunctionType, ThrowDesugarM
                                                   createBooleanLiteral(true, labelLine), labelLine));
             addChild(wasPending, createAssignment(createVarRef(heldMessage, TYPE_STRING, NULL, labelLine),
                                                   createVarRef("__pas_exc_message", TYPE_STRING, NULL, labelLine),
+                                                  labelLine));
+            addChild(wasPending, createAssignment(createVarRef(heldClass, TYPE_STRING, NULL, labelLine),
+                                                  createVarRef("__pas_exc_class", TYPE_STRING, NULL, labelLine),
                                                   labelLine));
             AST *holdIf = newASTNode(AST_IF, NULL);
             setLeft(holdIf, createVarRef("__pas_exc_pending", TYPE_BOOLEAN, NULL, labelLine));
@@ -682,6 +832,9 @@ static AST *desugarTryNode(AST *node, VarType currentFunctionType, ThrowDesugarM
             AST *putBack = newASTNode(AST_COMPOUND, NULL);
             addChild(putBack, createAssignment(createVarRef("__pas_exc_message", TYPE_STRING, NULL, labelLine),
                                                createVarRef(heldMessage, TYPE_STRING, NULL, labelLine),
+                                               labelLine));
+            addChild(putBack, createAssignment(createVarRef("__pas_exc_class", TYPE_STRING, NULL, labelLine),
+                                               createVarRef(heldClass, TYPE_STRING, NULL, labelLine),
                                                labelLine));
             addChild(putBack, createAssignment(createVarRef("__pas_exc_pending", TYPE_BOOLEAN, NULL, labelLine),
                                                createBooleanLiteral(true, labelLine), labelLine));
@@ -716,16 +869,64 @@ static AST *desugarTryNode(AST *node, VarType currentFunctionType, ThrowDesugarM
             addChild(result, propagateIf);
         }
     } else {
+        /* if pending then
+         *   if <name is T1's> then begin pending := false; H1 end
+         *   else if <name is T2's> then ...
+         *   else <the else part, or on to the next try out>
+         * A handler for Exception, a bare except part and an else part take
+         * whatever reaches them; handlers after one can never run. */
         AST *ifBody = newASTNode(AST_COMPOUND, NULL);
-        addChild(ifBody, createAssignment(createVarRef("__pas_exc_pending", TYPE_BOOLEAN, NULL, labelLine),
-                                          createBooleanLiteral(false, labelLine),
-                                          labelLine));
-        appendStatementsFromBlock(ifBody, handlerBody);
+        AST *lastIf = NULL;
+        bool caughtAll = false;
+        for (int c = 0; c < clauseCount; c++) {
+            AST *body = newASTNode(AST_COMPOUND, NULL);
+            addChild(body, createAssignment(createVarRef("__pas_exc_pending", TYPE_BOOLEAN, NULL, labelLine),
+                                            createBooleanLiteral(false, labelLine),
+                                            labelLine));
+            appendStatementsFromBlock(body, clauses[c].body);
+            AST *test = NULL;
+            if (!caughtAll && clauses[c].typeName && !clauses[c].isElse) {
+                test = createExceptionMatch(clauses[c].typeName, labelLine);
+            }
+            free(clauses[c].typeName);
+            if (caughtAll) {
+                freeAST(body);
+                continue;
+            }
+            AST *piece = body;
+            if (test) {
+                piece = newASTNode(AST_IF, NULL);
+                setLeft(piece, test);
+                setRight(piece, body);
+            } else {
+                caughtAll = true;
+            }
+            if (lastIf) setExtra(lastIf, piece); else addChild(ifBody, piece);
+            lastIf = test ? piece : lastIf;
+        }
+        if (!caughtAll) {
+            /* None of the handlers is for this exception: it goes on. */
+            AST *onward = newASTNode(AST_COMPOUND, NULL);
+            addChild(onward, createRaiseCheck(labelLine));
+            addChild(onward, createUnwindCall(labelLine));
+            if (lastIf) setExtra(lastIf, onward); else addChild(ifBody, onward);
+        }
 
         AST *catchIf = newASTNode(AST_IF, NULL);
         setLeft(catchIf, createVarRef("__pas_exc_pending", TYPE_BOOLEAN, NULL, labelLine));
         setRight(catchIf, ifBody);
         addChild(result, catchIf);
+
+        if (!caughtAll && throwMode == THROW_MODE_RETURN) {
+            Token *retTok = newToken(TOKEN_RETURN, "return", labelLine, 0);
+            AST *ret = newASTNode(AST_RETURN, retTok);
+            setLeft(ret, createDefaultReturnValue(currentFunctionType, NULL, labelLine));
+            setTypeAST(ret, currentFunctionType);
+            AST *propagateIf = newASTNode(AST_IF, NULL);
+            setLeft(propagateIf, createVarRef("__pas_exc_pending", TYPE_BOOLEAN, NULL, labelLine));
+            setRight(propagateIf, ret);
+            addChild(result, propagateIf);
+        }
     }
 
     free(node);
@@ -741,10 +942,24 @@ static AST *desugarThrowNode(AST *node, VarType currentFunctionType, ThrowDesuga
     AST *expr = node->left;
     AST *messageExpr = NULL;
     node->left = NULL;
+    /* The name the exception goes by: the one written (the parser checked
+     * it), Exception for a plain message, and unchanged for a bare raise. */
+    const char *className = "Exception";
+    /* EName.Create(msg): the message was built by the parser (a Format call
+     * for CreateFmt) and has no type yet. */
+    bool namedClass = node->right != NULL;
+    if (node->right) {
+        const char *written = (node->right->token) ? node->right->token->value : NULL;
+        const char *canonical = pascalExceptionCanonicalName(written);
+        if (canonical) className = canonical;
+        freeAST(node->right);
+        node->right = NULL;
+    }
     if (!expr) {
+        className = NULL;
         /* A bare `raise;` re-raises: the pending message is kept. */
         messageExpr = createVarRef("__pas_exc_message", TYPE_STRING, NULL, line);
-    } else if (expr->type == AST_STRING || expr->var_type == TYPE_STRING ||
+    } else if (namedClass || expr->type == AST_STRING || expr->var_type == TYPE_STRING ||
                expr->var_type == TYPE_CHAR) {
         /* Any string or char expression is the message. Only a literal used
          * to be kept: `raise s`, `raise 'a' + s` or a function's result was
@@ -760,8 +975,13 @@ static AST *desugarThrowNode(AST *node, VarType currentFunctionType, ThrowDesuga
             AST *head = expr;
             while (head->left) head = head->left;
             const char *name = (head->token && head->token->value) ? head->token->value : "?";
-            fprintf(stderr, "L%d: raise needs a string message; '%s' is undeclared or has no value.\n",
-                    line, name);
+            if (name[0] == 'e' || name[0] == 'E') {
+                fprintf(stderr, "L%d: raise needs a string message or a standard exception name; '%s' is neither (PSCAL has no classes: write raise Exception.Create('...') or raise '...').\n",
+                        line, name);
+            } else {
+                fprintf(stderr, "L%d: raise needs a string message; '%s' is undeclared or has no value.\n",
+                        line, name);
+            }
         } else {
             fprintf(stderr, "L%d: raise needs a string message, not %s.\n", line,
                     varTypeToString(expr->var_type));
@@ -774,12 +994,16 @@ static AST *desugarThrowNode(AST *node, VarType currentFunctionType, ThrowDesuga
     /* Inside a try body of this routine, or in a handler that is itself
      * inside one: a try is open, so there is nothing to ask. */
     if (throwMode == THROW_MODE_TRY_BREAK || throwMode == THROW_MODE_PROPAGATE_PENDING) {
-        AST *result = createThrowPendingBlock(messageExpr, line);
+        AST *result = createThrowPendingBlock(messageExpr, className, line);
         free(node);
         return result;
     }
 
     AST *result = newASTNode(AST_COMPOUND, NULL);
+    if (className) {
+        addChild(result, createAssignment(createVarRef("__pas_exc_class", TYPE_STRING, NULL, line),
+                                          createStringLiteral(className, TYPE_STRING, line), line));
+    }
     addChild(result, createAssignment(createVarRef("__pas_exc_message", TYPE_STRING, NULL, line),
                                       messageExpr,
                                       line));
@@ -805,6 +1029,27 @@ static AST *desugarThrowNode(AST *node, VarType currentFunctionType, ThrowDesuga
 
 static AST *desugarForInNode(AST *node);
 
+/* The program names ExitCode without declaring it: it is declared for it,
+ * and is the program's status when the main block ends or Halt is called
+ * with no status. */
+static PSCAL_THREAD_LOCAL bool gExitCodeDeclared = false;
+
+static bool astNamesVariable(AST *node, const char *name) {
+    if (!node) return false;
+    if (node->type == AST_VARIABLE && node->token && node->token->value &&
+        strcasecmp(node->token->value, name) == 0) {
+        return true;
+    }
+    if (astNamesVariable(node->left, name) || astNamesVariable(node->right, name) ||
+        astNamesVariable(node->extra, name)) {
+        return true;
+    }
+    for (int i = 0; i < node->child_count; i++) {
+        if (astNamesVariable(node->children[i], name)) return true;
+    }
+    return false;
+}
+
 static AST *desugarNodeInner(AST *node, VarType currentFunctionType, ThrowDesugarMode throwMode);
 
 static AST *desugarNode(AST *node, VarType currentFunctionType, ThrowDesugarMode throwMode) {
@@ -829,6 +1074,29 @@ static AST *desugarNodeInner(AST *node, VarType currentFunctionType, ThrowDesuga
 
     if (node->type == AST_THROW) {
         return desugarThrowNode(node, currentFunctionType, throwMode);
+    }
+
+    /* Names Free Pascal's system unit has and the program did not declare
+     * (a declared one has its type by now). */
+    if (node->type == AST_VARIABLE && node->token && node->token->value &&
+        (node->var_type == TYPE_UNKNOWN || node->var_type == TYPE_VOID) &&
+        !node->left && !node->right && node->child_count == 0) {
+        const char *name = node->token->value;
+        if (strcasecmp(name, "MaxInt") == 0 || strcasecmp(name, "MaxLongint") == 0) {
+            AST *literal = createNumberLiteral(2147483647LL, TYPE_INTEGER, nodeLine(node));
+            freeAST(node);
+            return literal;
+        }
+        if (strcasecmp(name, "ErrOutput") == 0) {
+            AST *err = createVarRef("stderr", TYPE_FILE, NULL, nodeLine(node));
+            freeAST(node);
+            return err;
+        }
+    }
+    if (gExitCodeDeclared && node->type == AST_PROCEDURE_CALL && node->child_count == 0 &&
+        node->token && node->token->value && strcasecmp(node->token->value, "halt") == 0) {
+        /* Halt with no status ends the program with ExitCode. */
+        addChild(node, createVarRef("exitcode", TYPE_INTEGER, NULL, nodeLine(node)));
     }
 
     if (node->type == AST_FUNCTION_DECL) {
@@ -1170,48 +1438,39 @@ static void ensureExceptionGlobals(AST *root) {
 
     /* A unit that raises was compiled first and already has the globals
      * (pascalLowerUnit); a second declaration here would redefine them. */
-    bool hasPending = gUnitUsesExceptions && lookupGlobalSymbol("__pas_exc_pending") != NULL;
-    bool hasMessage = gUnitUsesExceptions && lookupGlobalSymbol("__pas_exc_message") != NULL;
-    for (int i = 0; i < decls->child_count; i++) {
-        AST *child = decls->children[i];
-        if (!child || child->type != AST_VAR_DECL) {
-            continue;
-        }
-        for (int j = 0; j < child->child_count; j++) {
-            AST *varNode = child->children[j];
-            if (!varNode || !varNode->token || !varNode->token->value) {
+    static const struct { const char *name; VarType type; } globals[] = {
+        { "__pas_exc_pending", TYPE_BOOLEAN },
+        { "__pas_exc_message", TYPE_STRING },
+        { "__pas_exc_class", TYPE_STRING },
+    };
+    for (size_t g = 0; g < sizeof(globals) / sizeof(globals[0]); g++) {
+        bool has = gUnitUsesExceptions && lookupGlobalSymbol(globals[g].name) != NULL;
+        for (int i = 0; !has && i < decls->child_count; i++) {
+            AST *child = decls->children[i];
+            if (!child || child->type != AST_VAR_DECL) {
                 continue;
             }
-            if (strcasecmp(varNode->token->value, "__pas_exc_pending") == 0) {
-                hasPending = true;
-            } else if (strcasecmp(varNode->token->value, "__pas_exc_message") == 0) {
-                hasMessage = true;
+            for (int j = 0; j < child->child_count; j++) {
+                AST *varNode = child->children[j];
+                if (varNode && varNode->token && varNode->token->value &&
+                    strcasecmp(varNode->token->value, globals[g].name) == 0) {
+                    has = true;
+                }
             }
         }
-    }
-
-    if (!hasPending) {
-        AST *pendingDecl = newASTNode(AST_VAR_DECL, NULL);
-        Token *pendingTok = newToken(TOKEN_IDENTIFIER, "__pas_exc_pending", 0, 0);
-        AST *pendingVar = newASTNode(AST_VARIABLE, pendingTok);
-        setTypeAST(pendingVar, TYPE_BOOLEAN);
-        addChild(pendingDecl, pendingVar);
-        setRight(pendingDecl, cloneTypeForVar(TYPE_BOOLEAN, NULL, 0));
-        setTypeAST(pendingDecl, TYPE_BOOLEAN);
-        setLeft(pendingDecl, createBooleanLiteral(false, 0));
-        addChild(decls, pendingDecl);
-    }
-
-    if (!hasMessage) {
-        AST *messageDecl = newASTNode(AST_VAR_DECL, NULL);
-        Token *messageTok = newToken(TOKEN_IDENTIFIER, "__pas_exc_message", 0, 0);
-        AST *messageVar = newASTNode(AST_VARIABLE, messageTok);
-        setTypeAST(messageVar, TYPE_STRING);
-        addChild(messageDecl, messageVar);
-        setRight(messageDecl, cloneTypeForVar(TYPE_STRING, NULL, 0));
-        setTypeAST(messageDecl, TYPE_STRING);
-        setLeft(messageDecl, createStringLiteral("", TYPE_STRING, 0));
-        addChild(decls, messageDecl);
+        if (has) {
+            continue;
+        }
+        AST *decl = newASTNode(AST_VAR_DECL, NULL);
+        Token *tok = newToken(TOKEN_IDENTIFIER, globals[g].name, 0, 0);
+        AST *var = newASTNode(AST_VARIABLE, tok);
+        setTypeAST(var, globals[g].type);
+        addChild(decl, var);
+        setRight(decl, cloneTypeForVar(globals[g].type, NULL, 0));
+        setTypeAST(decl, globals[g].type);
+        setLeft(decl, globals[g].type == TYPE_BOOLEAN ? createBooleanLiteral(false, 0)
+                                                      : createStringLiteral("", TYPE_STRING, 0));
+        addChild(decls, decl);
     }
 }
 
@@ -1702,6 +1961,9 @@ void pascalLowerUnit(AST *unitRoot) {
         if (!lookupGlobalSymbol("__pas_exc_message")) {
             insertGlobalSymbol("__pas_exc_message", TYPE_STRING, NULL);
         }
+        if (!lookupGlobalSymbol("__pas_exc_class")) {
+            insertGlobalSymbol("__pas_exc_class", TYPE_STRING, NULL);
+        }
     }
     AST *savedRoot = gDesugarRoot;
     gDesugarRoot = unitRoot;
@@ -1718,7 +1980,44 @@ void pascalPerformSemanticAnalysis(AST *root) {
     ensureRegistry();
     ensureExceptionGlobals(root);
     gDesugarRoot = root;
+    gExitCodeDeclared = false;
+    AST *mainBlock = (root->type == AST_PROGRAM) ? root->right : NULL;
+    AST *mainBody = (mainBlock && mainBlock->child_count > 1) ? mainBlock->children[1] : NULL;
+    if (mainBody && mainBody->type == AST_COMPOUND && !lookupGlobalSymbol("exitcode") &&
+        astNamesVariable(mainBlock, "ExitCode")) {
+        AST *decls = getDeclsCompound(root);
+        bool declared = false;
+        for (int i = 0; decls && !declared && i < decls->child_count; i++) {
+            AST *child = decls->children[i];
+            if (!child || (child->type != AST_VAR_DECL && child->type != AST_CONST_DECL)) continue;
+            if (child->type == AST_CONST_DECL) {
+                declared = child->token && child->token->value && strcasecmp(child->token->value, "ExitCode") == 0;
+                continue;
+            }
+            for (int j = 0; j < child->child_count; j++) {
+                AST *varNode = child->children[j];
+                if (varNode && varNode->token && varNode->token->value &&
+                    strcasecmp(varNode->token->value, "ExitCode") == 0) {
+                    declared = true;
+                }
+            }
+        }
+        if (!declared && forInDeclareHidden(decls, "exitcode", TYPE_INTEGER, 0)) {
+            gExitCodeDeclared = true;
+        }
+    }
     gProgramRoot = desugarNode(root, TYPE_VOID, THROW_MODE_RETURN);
+    if (gExitCodeDeclared && mainBody) {
+        int line = nodeLine(mainBody);
+        AST *halt = createCallStatement("halt", createVarRef("exitcode", TYPE_INTEGER, NULL, line), line);
+        AST *test = createBinary(TOKEN_NOT_EQUAL, "<>", createVarRef("exitcode", TYPE_INTEGER, NULL, line),
+                                 createNumberLiteral(0, TYPE_INTEGER, line), line);
+        AST *atEnd = newASTNode(AST_IF, NULL);
+        setLeft(atEnd, test);
+        setRight(atEnd, halt);
+        addChild(mainBody, atEnd);
+    }
+    gExitCodeDeclared = false;
     gDesugarRoot = NULL;
     gUnitUsesExceptions = false;
     pascal_semantic_pass_active = 1;

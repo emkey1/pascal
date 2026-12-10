@@ -1,0 +1,96 @@
+program ExceptionNamedHandlers;
+{ raise EName.Create and on E: EName do, by name: PSCAL has no classes. }
+
+function Parse(const s: string): Integer;
+begin
+  Parse := StrToInt(s);          { SysUtils' own, with no uses clause }
+end;
+
+procedure Check(n: Integer);
+begin
+  if n < 0 then
+    raise ERangeError.CreateFmt('%d is below %d', [n, 0]);
+  if n = 0 then
+    raise EDivByZero.Create('zero');
+  if n > 100 then
+    raise 'plain message';
+  writeln('ok ', n);
+end;
+
+{ A handler that is not for this exception lets it through, also out of a
+  function. }
+function Guarded(n: Integer): Integer;
+begin
+  Guarded := 1;
+  try
+    Check(n);
+  except
+    on E: EConvertError do
+    begin
+      writeln('wrong handler');
+      Guarded := 2;
+    end;
+  end;
+  writeln('Guarded finished ', n);
+end;
+
+procedure Try1(n: Integer);
+begin
+  try
+    writeln('result ', Guarded(n));
+  except
+    on E: EConvertError do writeln('convert: ', E.Message);
+    on E: ERangeError do writeln('range: ', E.Message, ' [', E.ClassName, ']');
+    on E: EIntError do writeln('int error: ', E.Message, ' [', E.ClassName, ']');
+    on Exception do writeln('something else');
+  end;
+end;
+
+var v: Integer;
+begin
+  Try1(5);
+  Try1(-3);
+  Try1(0);
+  Try1(500);
+
+  try
+    v := Parse('12x');
+    writeln('not reached ', v);
+  except
+    on E: ERangeError do writeln('wrong');
+    on E: EConvertError do writeln('convert: ', E.Message);
+  end;
+
+  { else takes what no handler names }
+  try
+    raise EInOutError.Create('disk');
+  except
+    on E: EConvertError do writeln('wrong');
+    else
+      writeln('else part');
+  end;
+
+  { a bare raise keeps the name; finally keeps it too }
+  try
+    try
+      try
+        raise EOverflow.Create('big');
+      except
+        on E: EMathError do
+        begin
+          writeln('inner: ', E.ClassName);
+          raise;
+        end;
+      end;
+    finally
+      try
+        raise EAbort.Create('inside finally');
+      except
+        on E: EAbort do writeln('finally saw ', E.ClassName);
+      end;
+    end;
+  except
+    on E: EConvertError do writeln('wrong');
+    on E: EOverflow do writeln('outer: ', E.ClassName, ' ', E.Message);
+  end;
+end.

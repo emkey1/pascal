@@ -1,0 +1,11 @@
+ok 5
+Guarded finished 5
+result 1
+range: -3 is below 0 [ERangeError]
+int error: zero [EDivByZero]
+something else
+convert: '12x' is not a valid integer value
+else part
+inner: EOverflow
+finally saw EAbort
+outer: EOverflow big

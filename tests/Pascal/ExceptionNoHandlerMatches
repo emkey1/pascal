@@ -1,0 +1,24 @@
+program ExceptionNoHandlerMatches;
+{ No handler names this exception, so it ends the program, after the finally
+  part on its way. }
+type TRec = record msg: string; end;
+var r: TRec;
+begin
+  r.msg := 'from a record field';
+  try
+    raise r.msg;
+  except
+    on E: Exception do writeln('caught: ', E.Message, ' [', E.ClassName, ']');
+  end;
+  try
+    try
+      raise EInvalidCast.Create('nobody wants this');
+    except
+      on E: EConvertError do writeln('wrong');
+      on E: EIntError do writeln('wrong');
+    end;
+  finally
+    writeln('finally runs');
+  end;
+  writeln('not reached');
+end.

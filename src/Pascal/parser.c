@@ -1849,6 +1849,17 @@ void addProcedure(Parser *parser, AST *proc_decl_ast_original, const char* unit_
     }
 
     Symbol* existing_sym = proc_table_param ? hashTableLookup(proc_table_param, name_for_table) : NULL;
+    if (existing_sym && existing_sym->is_alias && !existing_sym->type_def &&
+        !(unit_context_name_param_for_addproc && unit_context_name_param_for_addproc[0] != '\0')) {
+        /* The name so far meant a unit's routine (linkUnit's alias). The
+         * program's own routine of that name takes it, as in Free Pascal;
+         * the unit's stays reachable as Unit.Name. */
+        existing_sym->is_alias = false;
+        existing_sym->real_symbol = NULL;
+        existing_sym->is_defined = false;
+        existing_sym->bytecode_address = 0;
+        existing_sym->locals_count = 0;
+    }
     if (existing_sym && existing_sym->is_defined) {
         /* A second routine of this name in the same scope. Only a forward or
          * interface declaration may come first (it is not yet defined); a
@@ -2022,6 +2033,126 @@ void addProcedure(Parser *parser, AST *proc_decl_ast_original, const char* unit_
 // #define DEBUG_PRINT(fmt, ...)
 // #endif
 
+static bool pascalWordInSource(const char *text, const char *word) {
+    size_t n = strlen(word);
+    for (const char *p = text; *p; p++) {
+        if (tolower((unsigned char)*p) != word[0]) continue;
+        if (p != text && (isalnum((unsigned char)p[-1]) || p[-1] == '_')) continue;
+        if (strncasecmp(p, word, n) != 0) continue;
+        if (isalnum((unsigned char)p[n]) || p[n] == '_') continue;
+        return true;
+    }
+    return false;
+}
+
+static bool pascalSourceNeedsSysUtils(Parser *parser, List *unit_list) {
+    static const char *const names[] = {
+        "strtoint", "strtoint64", "strtointdef", "strtoint64def", "strtofloat", "strtofloatdef",
+        "trystrtoint", "trystrtoint64", "trystrtofloat", "floattostr",
+        "sametext", "isnan", "isinfinite"
+    };
+    if (!parser || !parser->lexer || !parser->lexer->text) return false;
+    if (unit_list) {
+        for (int i = 0; i < listSize(unit_list); i++) {
+            const char *used = listGet(unit_list, i);
+            if (used && strcasecmp(used, "sysutils") == 0) return false;
+        }
+    }
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+        if (pascalWordInSource(parser->lexer->text, names[i])) return true;
+    }
+    return false;
+}
+
+/* Loads one unit a program uses: finds its file, parses it, compiles it and
+ * links its names in. `implicit` is for SysUtils loaded because the program
+ * names one of its routines without a uses clause. */
+static void pascalLoadProgramUnit(Parser *main_parser, const char *unit_name, BytecodeChunk *chunk, bool implicit) {
+    
+    char lower_used_unit_name[MAX_SYMBOL_LENGTH];
+    strncpy(lower_used_unit_name, unit_name, MAX_SYMBOL_LENGTH - 1);
+    lower_used_unit_name[MAX_SYMBOL_LENGTH - 1] = '\0';
+    for(int k=0; lower_used_unit_name[k]; k++) {
+        lower_used_unit_name[k] = tolower((unsigned char)lower_used_unit_name[k]);
+    }
+
+    char *unit_file_path = findUnitFile(lower_used_unit_name);
+    if (!unit_file_path) {
+        /* A unit there is no file for is not an error: most of what a
+         * Free Pascal program takes from SysUtils, StrUtils or Math is built
+         * in. Say so once, unless the unit is one known to be built in. */
+        static const char *const builtInUnits[] = { "strutils", "math", "dateutils", "types", "system", "classes" };
+        bool builtIn = isUnitDocumented(lower_used_unit_name);
+        for (size_t b = 0; !builtIn && b < sizeof(builtInUnits) / sizeof(builtInUnits[0]); b++) {
+            builtIn = strcmp(lower_used_unit_name, builtInUnits[b]) == 0;
+        }
+        if (!implicit && !builtIn) {
+            fprintf(stderr, "Warning: unit '%s' not found; skipped (its routines may be built in).\n", unit_name);
+        }
+        return;
+    }
+
+    appendDependencyPath(main_parser, unit_file_path);
+
+    char* unit_source_buffer = NULL;
+    FILE *unit_file = fopen(unit_file_path, "r");
+    if(unit_file) {
+        fseek(unit_file, 0, SEEK_END);
+        long fsize = ftell(unit_file);
+        rewind(unit_file);
+        unit_source_buffer = malloc(fsize + 1);
+        if (!unit_source_buffer) { fclose(unit_file); free(unit_file_path); EXIT_FAILURE_HANDLER(); }
+        size_t bytes_read = fread(unit_source_buffer, 1, fsize, unit_file);
+        if (bytes_read != (size_t)fsize) {
+            fprintf(stderr, "Error reading unit file '%s'.\n", unit_file_path);
+            free(unit_source_buffer);
+            fclose(unit_file);
+            free(unit_file_path);
+            EXIT_FAILURE_HANDLER();
+        }
+        unit_source_buffer[fsize] = '\0';
+        fclose(unit_file);
+    } else {
+        fprintf(stderr, "Error opening unit file '%s'.\n", unit_file_path);
+        free(unit_file_path);
+        EXIT_FAILURE_HANDLER();
+    }
+    free(unit_file_path);
+
+    Lexer nested_lexer;
+    initLexer(&nested_lexer, unit_source_buffer);
+    Parser nested_parser_instance;
+    nested_parser_instance.lexer = &nested_lexer;
+    nested_parser_instance.current_token = getNextToken(&nested_lexer);
+    nested_parser_instance.dependency_paths = main_parser->dependency_paths;
+    nested_parser_instance.current_unit_name_context = NULL;
+    nested_parser_instance.routine_depth = 0;
+    nested_parser_instance.current_routine = NULL;
+    nested_parser_instance.prev_token_type = TOKEN_UNKNOWN;
+    nested_parser_instance.prev_token_line = 0;
+    nested_parser_instance.prev_token_column = 0;
+
+    // --- MODIFICATION: Pass the chunk recursively ---
+    AST *parsed_unit_ast = unitParser(&nested_parser_instance, 1, lower_used_unit_name, chunk);
+    
+    if (nested_parser_instance.current_token) freeToken(nested_parser_instance.current_token);
+    if (unit_source_buffer) free(unit_source_buffer);
+
+    if (parsed_unit_ast) {
+        // Perform type annotation so the compiler knows symbol types
+        annotateTypes(parsed_unit_ast, NULL, parsed_unit_ast);
+        pascalLowerUnit(parsed_unit_ast);
+        annotateTypes(parsed_unit_ast, NULL, parsed_unit_ast);
+        // Compile the unit's implementation to assign bytecode addresses
+        // to its routines before we create aliases via linkUnit.
+        compileUnitImplementation(parsed_unit_ast, chunk);
+        // Link afterwards to pull in globals and set up aliases.
+        linkUnit(parsed_unit_ast, 1);
+        // The temporary AST is no longer needed once linked.
+        freeAST(parsed_unit_ast);
+    }
+}
+
 AST *buildProgramAST(Parser *main_parser, BytecodeChunk* chunk) {
     main_parser->current_unit_name_context = NULL;
     main_parser->current_routine = NULL;
@@ -2134,85 +2265,17 @@ AST *buildProgramAST(Parser *main_parser, BytecodeChunk* chunk) {
 
             if (unit_list) {
                 for (int i = 0; i < listSize(unit_list); i++) {
-                char *used_unit_name_str_from_list = listGet(unit_list, i);
-                
-                char lower_used_unit_name[MAX_SYMBOL_LENGTH];
-                strncpy(lower_used_unit_name, used_unit_name_str_from_list, MAX_SYMBOL_LENGTH - 1);
-                lower_used_unit_name[MAX_SYMBOL_LENGTH - 1] = '\0';
-                for(int k=0; lower_used_unit_name[k]; k++) {
-                    lower_used_unit_name[k] = tolower((unsigned char)lower_used_unit_name[k]);
-                }
-
-                char *unit_file_path = findUnitFile(lower_used_unit_name);
-                if (!unit_file_path) {
-                    if (!isUnitDocumented(lower_used_unit_name)) {
-                        fprintf(stderr, "Warning: unit '%s' not found. Skipping.\n", used_unit_name_str_from_list);
-                    }
-                    continue; // skip missing unit regardless
-                }
-
-                appendDependencyPath(main_parser, unit_file_path);
-
-                char* unit_source_buffer = NULL;
-                FILE *unit_file = fopen(unit_file_path, "r");
-                if(unit_file) {
-                    fseek(unit_file, 0, SEEK_END);
-                    long fsize = ftell(unit_file);
-                    rewind(unit_file);
-                    unit_source_buffer = malloc(fsize + 1);
-                    if (!unit_source_buffer) { fclose(unit_file); free(unit_file_path); EXIT_FAILURE_HANDLER(); }
-                    size_t bytes_read = fread(unit_source_buffer, 1, fsize, unit_file);
-                    if (bytes_read != (size_t)fsize) {
-                        fprintf(stderr, "Error reading unit file '%s'.\n", unit_file_path);
-                        free(unit_source_buffer);
-                        fclose(unit_file);
-                        free(unit_file_path);
-                        EXIT_FAILURE_HANDLER();
-                    }
-                    unit_source_buffer[fsize] = '\0';
-                    fclose(unit_file);
-                } else {
-                    fprintf(stderr, "Error opening unit file '%s'.\n", unit_file_path);
-                    free(unit_file_path);
-                    EXIT_FAILURE_HANDLER();
-                }
-                free(unit_file_path);
-
-                Lexer nested_lexer;
-                initLexer(&nested_lexer, unit_source_buffer);
-                Parser nested_parser_instance;
-                nested_parser_instance.lexer = &nested_lexer;
-                nested_parser_instance.current_token = getNextToken(&nested_lexer);
-                nested_parser_instance.dependency_paths = main_parser->dependency_paths;
-                nested_parser_instance.current_unit_name_context = NULL;
-                nested_parser_instance.routine_depth = 0;
-                nested_parser_instance.current_routine = NULL;
-                nested_parser_instance.prev_token_type = TOKEN_UNKNOWN;
-                nested_parser_instance.prev_token_line = 0;
-                nested_parser_instance.prev_token_column = 0;
-
-                // --- MODIFICATION: Pass the chunk recursively ---
-                AST *parsed_unit_ast = unitParser(&nested_parser_instance, 1, lower_used_unit_name, chunk);
-                
-                if (nested_parser_instance.current_token) freeToken(nested_parser_instance.current_token);
-                if (unit_source_buffer) free(unit_source_buffer);
-
-                if (parsed_unit_ast) {
-                    // Perform type annotation so the compiler knows symbol types
-                    annotateTypes(parsed_unit_ast, NULL, parsed_unit_ast);
-                    pascalLowerUnit(parsed_unit_ast);
-                    annotateTypes(parsed_unit_ast, NULL, parsed_unit_ast);
-                    // Compile the unit's implementation to assign bytecode addresses
-                    // to its routines before we create aliases via linkUnit.
-                    compileUnitImplementation(parsed_unit_ast, chunk);
-                    // Link afterwards to pull in globals and set up aliases.
-                    linkUnit(parsed_unit_ast, 1);
-                    // The temporary AST is no longer needed once linked.
-                    freeAST(parsed_unit_ast);
-                }
+                pascalLoadProgramUnit(main_parser, listGet(unit_list, i), chunk, false);
             }
             }
         }
+    }
+
+    /* PSCAL has most of SysUtils built in, so programs leave the uses clause
+     * out. The conversions that raise are written in Pascal, in the unit:
+     * load it when the program names one and did not ask for it. */
+    if (pascalSourceNeedsSysUtils(main_parser, unit_list)) {
+        pascalLoadProgramUnit(main_parser, "SysUtils", chunk, true);
     }
 
     AST *block_node = block(main_parser);
@@ -3612,77 +3675,84 @@ static AST *tryStatement(Parser *parser) {
 
     eat(parser, TOKEN_EXCEPT);
 
-    AST *catchNode = newASTNode(AST_CATCH, NULL);
-    AST *exceptBlock = NULL;
+    /* One AST_CATCH per handler, chained through `extra`:
+     *   on E: T do s;   token T, left E      on T do s;   token T
+     *   else s...       i_val 1              a bare except part: no token */
+    AST *catchNode = NULL;
+    AST *catchTail = NULL;
+    bool handlerError = false;
 
     if (parser->current_token && parser->current_token->type == TOKEN_ON) {
-        eat(parser, TOKEN_ON);
-
-        Token *handlerVarTok = copyToken(parser->current_token);
-        if (!handlerVarTok || parser->current_token->type != TOKEN_IDENTIFIER) {
-            errorParser(parser, "Expected exception variable name after ON");
-            if (handlerVarTok) {
-                freeToken(handlerVarTok);
+        while (!handlerError && parser->current_token && parser->current_token->type == TOKEN_ON) {
+            eat(parser, TOKEN_ON);
+            Token *firstTok = (parser->current_token && parser->current_token->type == TOKEN_IDENTIFIER)
+                                  ? copyToken(parser->current_token) : NULL;
+            Token *typeTok = NULL;
+            Token *varTok = NULL;
+            if (!firstTok) {
+                errorParser(parser, "Expected exception variable or type name after ON");
+                handlerError = true;
+                break;
             }
-            freeAST(tryBlock);
-            freeAST(catchNode);
-            return newASTNode(AST_NOOP, NULL);
-        }
-        eat(parser, TOKEN_IDENTIFIER);
-
-        if (!parser->current_token || parser->current_token->type != TOKEN_COLON) {
-            errorParser(parser, "Expected ':' after exception variable name");
-            freeToken(handlerVarTok);
-            freeAST(tryBlock);
-            freeAST(catchNode);
-            return newASTNode(AST_NOOP, NULL);
-        }
-        eat(parser, TOKEN_COLON);
-
-        Token *handlerTypeTok = copyToken(parser->current_token);
-        if (!handlerTypeTok || parser->current_token->type != TOKEN_IDENTIFIER) {
-            errorParser(parser, "Expected exception type name after ':' in handler");
-            if (handlerTypeTok) {
-                freeToken(handlerTypeTok);
+            eat(parser, TOKEN_IDENTIFIER);
+            if (parser->current_token && parser->current_token->type == TOKEN_COLON) {
+                eat(parser, TOKEN_COLON);
+                varTok = firstTok;
+                if (!parser->current_token || parser->current_token->type != TOKEN_IDENTIFIER) {
+                    errorParser(parser, "Expected exception type name after ':' in handler");
+                    freeToken(varTok);
+                    handlerError = true;
+                    break;
+                }
+                typeTok = copyToken(parser->current_token);
+                eat(parser, TOKEN_IDENTIFIER);
+            } else {
+                typeTok = firstTok;
             }
-            freeToken(handlerVarTok);
-            freeAST(tryBlock);
-            freeAST(catchNode);
-            return newASTNode(AST_NOOP, NULL);
-        }
-        eat(parser, TOKEN_IDENTIFIER);
+            if (!parser->current_token || parser->current_token->type != TOKEN_DO) {
+                errorParser(parser, "Expected DO in exception handler");
+                if (varTok) freeToken(varTok);
+                freeToken(typeTok);
+                handlerError = true;
+                break;
+            }
+            eat(parser, TOKEN_DO);
 
-        if (!parser->current_token || parser->current_token->type != TOKEN_DO) {
-            errorParser(parser, "Expected DO in exception handler");
-            freeToken(handlerTypeTok);
-            freeToken(handlerVarTok);
-            freeAST(tryBlock);
-            freeAST(catchNode);
-            return newASTNode(AST_NOOP, NULL);
+            AST *clause = newASTNode(AST_CATCH, typeTok);
+            freeToken(typeTok);
+            if (varTok) {
+                setLeft(clause, newASTNode(AST_VARIABLE, varTok));
+                freeToken(varTok);
+            }
+            AST *body = NULL;
+            if (parser->current_token && parser->current_token->type != TOKEN_SEMICOLON &&
+                parser->current_token->type != TOKEN_END && parser->current_token->type != TOKEN_ELSE) {
+                body = statement(parser);
+            }
+            if (parser->current_token && parser->current_token->type == TOKEN_SEMICOLON) {
+                eat(parser, TOKEN_SEMICOLON);
+            }
+            setRight(clause, body);
+            if (catchTail) setExtra(catchTail, clause); else catchNode = clause;
+            catchTail = clause;
         }
-        eat(parser, TOKEN_DO);
-
-        AST *handlerVar = newASTNode(AST_VARIABLE, handlerVarTok);
-        setLeft(catchNode, handlerVar);
-        if (handlerVarTok) {
-            freeToken(handlerVarTok);
-        }
-
-        if (catchNode->token) {
-            freeToken(catchNode->token);
-            catchNode->token = NULL;
-        }
-        if (handlerTypeTok) {
-            catchNode->token = copyToken(handlerTypeTok);
-            freeToken(handlerTypeTok);
-        }
-
-        exceptBlock = statement(parser);
-        if (parser->current_token && parser->current_token->type == TOKEN_SEMICOLON) {
-            eat(parser, TOKEN_SEMICOLON);
+        if (!handlerError && parser->current_token && parser->current_token->type == TOKEN_ELSE) {
+            eat(parser, TOKEN_ELSE);
+            AST *clause = newASTNode(AST_CATCH, NULL);
+            clause->i_val = 1;
+            setRight(clause, parseStatementListUntil(parser, TOKEN_END, "EXCEPT"));
+            if (catchTail) setExtra(catchTail, clause); else catchNode = clause;
+            catchTail = clause;
         }
     } else {
-        exceptBlock = parseStatementListUntil(parser, TOKEN_END, "EXCEPT");
+        catchNode = newASTNode(AST_CATCH, NULL);
+        setRight(catchNode, parseStatementListUntil(parser, TOKEN_END, "EXCEPT"));
+    }
+
+    if (handlerError) {
+        freeAST(tryBlock);
+        if (catchNode) freeAST(catchNode);
+        return newASTNode(AST_NOOP, NULL);
     }
 
     if (!parser->current_token || parser->current_token->type != TOKEN_END) {
@@ -3690,14 +3760,12 @@ static AST *tryStatement(Parser *parser) {
         if (tryBlock) {
             freeAST(tryBlock);
         }
-        if (exceptBlock) {
-            freeAST(exceptBlock);
+        if (catchNode) {
+            freeAST(catchNode);
         }
         return newASTNode(AST_NOOP, NULL);
     }
     eat(parser, TOKEN_END);
-
-    setRight(catchNode, exceptBlock);
 
     AST *tryNode = newASTNode(AST_TRY, NULL);
     setLeft(tryNode, tryBlock);
@@ -3711,7 +3779,51 @@ static AST *raiseStatement(Parser *parser) {
     eat(parser, TOKEN_RAISE);
 
     AST *raiseExpr = NULL;
-    if (parser->current_token && !tokenTerminatesStatement(parser->current_token->type)) {
+    const char *className = NULL;
+    if (parser->current_token && parser->current_token->type == TOKEN_IDENTIFIER &&
+        parser->current_token->value) {
+        /* raise EName.Create(msg) and raise EName.CreateFmt(fmt, [args]):
+         * PSCAL has no classes, so the name is one of a fixed list and only
+         * the name and the message travel with the exception. */
+        Token *next = peekToken(parser);
+        bool dotted = next && next->type == TOKEN_PERIOD;
+        if (next) freeToken(next);
+        if (dotted) {
+            /* Any other dotted name (a record's field, say) is an ordinary
+             * expression. */
+            className = pascalExceptionCanonicalName(parser->current_token->value);
+        }
+        if (className) {
+            eat(parser, TOKEN_IDENTIFIER);
+            eat(parser, TOKEN_PERIOD);
+            bool fmt = parser->current_token && parser->current_token->value &&
+                       strcasecmp(parser->current_token->value, "CreateFmt") == 0;
+            if (!fmt && !(parser->current_token && parser->current_token->value &&
+                          strcasecmp(parser->current_token->value, "Create") == 0)) {
+                errorParser(parser, "Expected Create or CreateFmt after the exception type");
+            }
+            eat(parser, TOKEN_IDENTIFIER);
+            if (parser->current_token && parser->current_token->type == TOKEN_LPAREN) {
+                eat(parser, TOKEN_LPAREN);
+                raiseExpr = expression(parser);
+                if (fmt) {
+                    Token *fmtTok = newToken(TOKEN_IDENTIFIER, "Format", line, 0);
+                    AST *call = newASTNode(AST_PROCEDURE_CALL, fmtTok);
+                    freeToken(fmtTok);
+                    addChild(call, raiseExpr);
+                    eat(parser, TOKEN_COMMA);
+                    addChild(call, expression(parser));
+                    raiseExpr = call;
+                }
+                eat(parser, TOKEN_RPAREN);
+            } else {
+                Token *emptyTok = newToken(TOKEN_STRING_CONST, "", line, 0);
+                raiseExpr = newASTNode(AST_STRING, emptyTok);
+                freeToken(emptyTok);
+            }
+        }
+    }
+    if (!className && parser->current_token && !tokenTerminatesStatement(parser->current_token->type)) {
         raiseExpr = expression(parser);
     }
 
@@ -3721,6 +3833,11 @@ static AST *raiseStatement(Parser *parser) {
     }
     node->i_val = line;
     setLeft(node, raiseExpr);
+    if (className) {
+        Token *classTok = newToken(TOKEN_STRING_CONST, className, line, 0);
+        setRight(node, newASTNode(AST_STRING, classTok));
+        freeToken(classTok);
+    }
     return node;
 }
 

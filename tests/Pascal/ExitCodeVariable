@@ -1,0 +1,11 @@
+program ExitCodeVariable;
+{ ExitCode is the program's status when the main block ends; ErrOutput is
+  standard error. (A fixture that writes to standard error has to end with a
+  status other than 0.) }
+begin
+  writeln('before ', ExitCode);
+  ExitCode := 3;
+  writeln('after ', ExitCode);
+  writeln(ErrOutput, 'to stderr');
+  writeln(StdErr, 'also stderr');
+end.
