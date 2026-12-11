@@ -1,0 +1,7 @@
+program FpcNoPrecisionWarning;
+{ Assigning a wider integer to a narrower one compiles quietly, as in fpc. }
+var b: byte; i: integer; s: smallint; l: longint;
+begin
+  i := 200; b := i; l := 1000; s := l;
+  WriteLn(b, ' ', s);
+end.

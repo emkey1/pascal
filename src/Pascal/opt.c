@@ -96,7 +96,7 @@ static AST* foldBinary(AST* node) {
         newNode->i_val = (res != 0) ? 1 : 0;
     } else if (result_is_float) {
         char buf[64];
-        snprintf(buf, sizeof(buf), "%g", res);
+        snprintf(buf, sizeof(buf), "%.17g", (double)res); /* round-trips a double */
         t = newToken(TOKEN_REAL_CONST, buf, line, col);
         newNode = newASTNode(AST_NUMBER, t);
         freeToken(t);
@@ -181,7 +181,7 @@ static AST* foldUnary(AST* node) {
         newNode->i_val = (res != 0) ? 1 : 0;
     } else if (is_float) {
         char buf[64];
-        snprintf(buf, sizeof(buf), "%g", res);
+        snprintf(buf, sizeof(buf), "%.17g", (double)res); /* round-trips a double */
         t = newToken(TOKEN_REAL_CONST, buf, line, col);
         newNode = newASTNode(AST_NUMBER, t);
         freeToken(t);

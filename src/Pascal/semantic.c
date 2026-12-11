@@ -1093,6 +1093,34 @@ static AST *desugarNodeInner(AST *node, VarType currentFunctionType, ThrowDesuga
             return err;
         }
     }
+    /* Inc(Byte(c)) / Dec(Word(x)): Free Pascal steps the variable through an
+     * ordinal cast of it; the step is the variable's own. */
+    if (node->type == AST_PROCEDURE_CALL && !node->left && node->token && node->token->value &&
+        (strcasecmp(node->token->value, "inc") == 0 || strcasecmp(node->token->value, "dec") == 0) &&
+        node->child_count >= 1 && node->children[0]) {
+        AST *cast = node->children[0];
+        static const char *const kOrdinalCasts[] = {
+            "byte", "shortint", "smallint", "word", "integer", "longint", "longword",
+            "cardinal", "dword", "int64", "qword", "uint64", "int8", "uint8", "int16",
+            "uint16", "int32", "uint32", "char", "ansichar", NULL
+        };
+        bool isCast = false;
+        if (cast->type == AST_PROCEDURE_CALL && !cast->left && cast->child_count == 1 &&
+            cast->token && cast->token->value) {
+            for (int k = 0; kOrdinalCasts[k]; k++) {
+                if (strcasecmp(cast->token->value, kOrdinalCasts[k]) == 0) { isCast = true; break; }
+            }
+        }
+        AST *inner = isCast ? cast->children[0] : NULL;
+        if (inner && (inner->type == AST_VARIABLE || inner->type == AST_ARRAY_ACCESS ||
+                      inner->type == AST_FIELD_ACCESS || inner->type == AST_DEREFERENCE)) {
+            cast->children[0] = NULL;
+            cast->child_count = 0;
+            inner->parent = node;
+            node->children[0] = inner;
+            freeAST(cast);
+        }
+    }
     if (gExitCodeDeclared && node->type == AST_PROCEDURE_CALL && node->child_count == 0 &&
         node->token && node->token->value && strcasecmp(node->token->value, "halt") == 0) {
         /* Halt with no status ends the program with ExitCode. */

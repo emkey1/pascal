@@ -1,0 +1,21 @@
+program FpcRealFormatWide;
+{ Real output as Free Pascal writes it: the digits past a double's 17
+  significant ones are zeros, widths and decimals may be expressions, and a
+  fixed form past 255 characters is written in scientific form. }
+var
+  d: double; s: single; w, k: integer;
+begin
+  d := 1 / 3;
+  WriteLn(d:0:20);
+  s := 1 / 3;
+  WriteLn(s:0:12);
+  d := 2.5; WriteLn(d:0:0, ' ', 3.5:0:0, ' ', -2.5:0:0);
+  d := 1e22; WriteLn(d:0:2);
+  d := 123456789.123456789; WriteLn(d:0:9);
+  w := 12; k := 3;
+  WriteLn('[', d:w:k, ']', '[', d:w + 3:k - 1, ']');
+  d := 1;
+  for k := 1 to 300 do d := d * 10;
+  WriteLn(d:1:2);
+  d := 0.1; WriteLn(d:0:30);
+end.

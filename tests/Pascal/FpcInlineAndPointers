@@ -1,0 +1,33 @@
+program FpcInlineAndPointers;
+{ An inline routine called at the top level and a recursive inline function;
+  Inc and Dec on a pointer step through an array; Inc through a typecast. }
+type PInt = ^integer;
+var
+  a: array[0..4] of integer;
+  p: PInt;
+  b: byte;
+  i: integer;
+
+function Sq(x: integer): integer; inline;
+begin
+  Sq := x * x;
+end;
+
+function Fib(n: integer): integer; inline;
+begin
+  if n < 2 then Fib := 1 else Fib := Fib(n - 1) + Fib(n - 2);
+end;
+
+begin
+  WriteLn(Sq(9), ' ', Fib(15));
+  for i := 0 to 4 do a[i] := (i + 1) * 10;
+  p := @a[0];
+  Inc(p);
+  Inc(p, 2);
+  WriteLn(p^);
+  Dec(p);
+  WriteLn(p^);
+  b := 250;
+  Inc(byte(b), 3);
+  WriteLn(b);
+end.

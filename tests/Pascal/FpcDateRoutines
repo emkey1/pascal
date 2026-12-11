@@ -1,0 +1,12 @@
+program FpcDateRoutines;
+{ SysUtils date and time routines (lib/pascal/sysutils.pl). }
+uses sysutils;
+var y,m,d,h,mi,s,ms: word; st: TSystemTime; t: TDateTime;
+begin
+  DecodeDate(EncodeDate(2026,12,11), y,m,d); writeln(y,' ',m,' ',d,' ',DayOfWeek(EncodeDate(2026,12,11)));
+  DecodeTime(EncodeTime(13,45,7,250), h,mi,s,ms); writeln(h,' ',mi,' ',s,' ',ms);
+  writeln(EncodeDate(2000,1,1):0:1, ' ', EncodeDate(1899,12,30):0:1);
+  DecodeDate(EncodeDate(1999,2,28)+1, y,m,d); writeln(y,' ',m,' ',d);
+  GetLocalTime(st); writeln(st.Year > 2000, ' ', st.Month >= 1);
+  t := Now; writeln(t > 46000.0, ' ', Time < 1.0, ' ', Date > 46000.0);
+end.

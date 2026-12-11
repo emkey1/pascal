@@ -208,6 +208,19 @@ void initSymbolSystem(void) {
 #endif
 }
 
+/* Files the program's {$I file} directives read, for the bytecode cache key
+ * (per run; per thread on iOS). */
+static PSCAL_THREAD_LOCAL List *s_included_files = NULL;
+
+static void noteProgramInclude(const char *path, void *ctx) {
+    (void)ctx;
+    if (!s_included_files) s_included_files = createList();
+    if (!s_included_files) return;
+    char *canonical = realpath(path, NULL);
+    listAppend(s_included_files, canonical ? canonical : path);
+    free(canonical);
+}
+
 int runProgram(const char *source, const char *programName, const char *displayName,
                const char *frontend_path,
                int dump_ast_json_flag, int dump_bytecode_flag, int dump_bytecode_only_flag,
@@ -247,6 +260,11 @@ int runProgram(const char *source, const char *programName, const char *displayN
     parser.current_token = getNextToken(&lexer);
     parser.current_unit_name_context = NULL;
     parser.dependency_paths = createList();
+    if (s_included_files && parser.dependency_paths) {
+        for (ListNode *node = s_included_files->head; node; node = node->next) {
+            listAppend(parser.dependency_paths, node->value);
+        }
+    }
     parser.routine_depth = 0;
     parser.current_routine = NULL;
     parser.prev_token_type = TOKEN_UNKNOWN;
@@ -684,6 +702,28 @@ int PSCAL_PASCAL_ENTRY_SYMBOL(int argc, char *argv[]) {
     defines[define_count++] = "SDL_ENABLED";
 #endif
     char *preprocessed_source = preprocessConditionals(source_buffer, defines, define_count);
+    {
+        /* The program's own units and {$I file} includes are found beside it. */
+        char program_dir[PATH_MAX];
+        const char *slash = strrchr(sourceFile, '/');
+        if (slash && (size_t)(slash - sourceFile) < sizeof(program_dir)) {
+            memcpy(program_dir, sourceFile, (size_t)(slash - sourceFile));
+            program_dir[slash - sourceFile] = '\0';
+        } else {
+            snprintf(program_dir, sizeof(program_dir), ".");
+        }
+        pscalSetPascalProgramDir(program_dir);
+        if (s_included_files) {
+            freeList(s_included_files);
+            s_included_files = NULL;
+        }
+        char *included = expandPascalIncludes(preprocessed_source ? preprocessed_source : source_buffer,
+                                              program_dir, noteProgramInclude, NULL);
+        if (included) {
+            free(preprocessed_source);
+            preprocessed_source = included;
+        }
+    }
     {
         /* Free Pascal's {$IFDEF}/{$IF} conditionals, after PSCAL's #ifdef lines. */
         char *conditioned = preprocessPascalDirectives(preprocessed_source ? preprocessed_source : source_buffer);

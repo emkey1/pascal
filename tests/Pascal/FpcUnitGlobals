@@ -1,0 +1,15 @@
+program FpcUnitGlobals;
+{ A unit beside the program: initialized interface variables, private
+  implementation variables, the unit's enum members and its init block. }
+uses FpcUnitHelper;
+var c: TColour; p: TPair;
+begin
+  WriteLn(Total);
+  Bump;
+  Bump;
+  WriteLn(Total, ' ', PubCount);
+  WriteLn(Ord(Favourite), ' ', Favourite = cGreen);
+  for c := cRed to cBlue do Write(Ord(c), ' ');
+  WriteLn;
+  p.a := 1; p.b := 2; WriteLn(p.a + p.b);
+end.

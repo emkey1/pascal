@@ -1,0 +1,6 @@
+program FpcIncludeFile;
+{ $I pulls a file in beside the program. }
+{$I FpcInclude.inc}
+begin
+  WriteLn(IncGreeting, ' ', IncSquare(7));
+end.

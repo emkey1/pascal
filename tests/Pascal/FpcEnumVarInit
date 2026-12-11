@@ -1,0 +1,13 @@
+program FpcEnumVarInit;
+{ An initialized enum variable assigned from another enum variable: this
+  crashed in updateSymbol, which freed the enum before writing it. }
+type TMode = (mA, mB, mC);
+var
+  Cur: TMode = mB;
+  Other: TMode = mC;
+begin
+  Cur := Other;
+  WriteLn(Ord(Cur));
+  Other := mA;
+  WriteLn(Ord(Cur), ' ', Ord(Other));
+end.

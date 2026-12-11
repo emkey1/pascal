@@ -1,0 +1,21 @@
+program FpcTypedRecordConst;
+{ Typed constants of record type, and arrays of records, are initialized
+  variables in Free Pascal. }
+type
+  TPoint = record x, y: integer; end;
+  TNamed = record name: string; value: double; end;
+const
+  Origin: TPoint = (x: 0; y: 0);
+  Corner: TPoint = (x: 3; y: 4);
+  Table: array[1..3] of TNamed = (
+    (name: 'one'; value: 1.5),
+    (name: 'two'; value: 2.25),
+    (name: 'three'; value: 3.125));
+  Small: array[0..2] of integer = (10, 20, 30);
+var i: integer;
+begin
+  WriteLn(Origin.x, ' ', Origin.y, ' ', Corner.x * Corner.x + Corner.y * Corner.y);
+  for i := 1 to 3 do WriteLn(Table[i].name, ' ', Table[i].value:0:3);
+  Corner.x := 7;
+  WriteLn(Corner.x, ' ', Small[0] + Small[2]);
+end.

@@ -1,0 +1,19 @@
+program FpcValPrefixes;
+{ Val reads Free Pascal's $ & % 0x prefixes; a hex number may fill the
+  variable's unsigned range; on error the variable is 0; Val(S, V) has no
+  code argument. }
+const
+  T: array[1..10] of string = ('$1F', '-$1F', '&17', '%101', '0x1F', '$FFFFFFFF',
+    '$', '$1G', '12a', '.');
+var li: longint; code: word; i: integer; r: double;
+begin
+  for i := 1 to 9 do
+  begin
+    li := 99;
+    Val(T[i], li, code);
+    WriteLn(T[i], ' ', li, ' ', code);
+  end;
+  Val(T[10], r, code); WriteLn(r:0:1, ' ', code);
+  Val('42', li); WriteLn(li);
+  Val('4x', li); WriteLn(li);
+end.

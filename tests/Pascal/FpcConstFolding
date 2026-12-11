@@ -1,0 +1,21 @@
+program FpcConstFolding;
+{ Constant expressions with Pi, Sqrt, Sqr, mixed integer and real operands,
+  and folded reals keep every digit. }
+const
+  TwoPi = 2 * Pi;
+  Root2 = Sqrt(2);
+  Area = Sqr(3) * Pi;
+  Half = 1 / 2;
+  Mixed = 3 + 0.25;
+  Third = 1 / 3;
+  Seven = 7 / 2;
+  Big = 1e15 + 0.5;
+begin
+  WriteLn(TwoPi:0:10);
+  WriteLn(Root2:0:12);
+  WriteLn(Area:0:8);
+  WriteLn(Half:0:3, ' ', Mixed:0:3, ' ', Seven:0:2);
+  WriteLn(Third:0:16);
+  WriteLn(Big:0:1);
+  WriteLn(Pi:0:15, ' ', Pi() :0:5);
+end.

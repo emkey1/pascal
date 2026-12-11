@@ -117,6 +117,28 @@ static void appendDependencyPath(Parser *parser, const char *path) {
     if (canonical) free(canonical);
 }
 
+static void noteIncludedFile(const char *path, void *ctx) {
+    appendDependencyPath((Parser *)ctx, path);
+}
+
+/* A unit's {$I file} includes, found beside the unit; each file read joins the
+ * dependency list so the bytecode cache sees a change to it. Returns the text
+ * to parse (buf itself when there was nothing to include). */
+static char *expandUnitIncludes(char *buf, const char *unit_path, Parser *deps) {
+    char dir[PATH_MAX];
+    const char *slash = unit_path ? strrchr(unit_path, '/') : NULL;
+    if (slash && (size_t)(slash - unit_path) < sizeof(dir)) {
+        memcpy(dir, unit_path, (size_t)(slash - unit_path));
+        dir[slash - unit_path] = '\0';
+    } else {
+        snprintf(dir, sizeof(dir), ".");
+    }
+    char *expanded = expandPascalIncludes(buf, dir, noteIncludedFile, deps);
+    if (!expanded) return buf;
+    free(buf);
+    return expanded;
+}
+
 static AST *cloneBuiltinTypeNode(VarType type, int line) {
     const char *type_name = NULL;
 
@@ -461,6 +483,22 @@ static void pascalApplyDefaultArguments(Parser *parser, AST *call) {
     AST *decl = sym ? sym->type_def : NULL;
     if (!decl || (decl->type != AST_PROCEDURE_DECL && decl->type != AST_FUNCTION_DECL)) {
         return;
+    }
+    /* [a, b, c] for an open-array parameter (`array of T`) is an array
+     * constructor, not a set. */
+    for (int i = 0; i < call->child_count && i < decl->child_count; i++) {
+        AST *arg = call->children[i];
+        AST *param = decl->children[i];
+        if (!arg || arg->type != AST_SET || !param || param->type != AST_VAR_DECL) continue;
+        AST *ptype = param->right;
+        if (!ptype || ptype->type != AST_ARRAY_TYPE || ptype->child_count != 0) continue;
+        bool has_range = false;
+        for (int k = 0; k < arg->child_count; k++) {
+            if (arg->children[k] && arg->children[k]->type == AST_SUBRANGE) has_range = true;
+        }
+        if (has_range) continue;
+        arg->type = AST_ARRAY_LITERAL;
+        setTypeAST(arg, TYPE_ARRAY);
     }
     for (int i = call->child_count; i < decl->child_count; i++) {
         AST *param = decl->children[i];
@@ -1541,28 +1579,11 @@ static AST *parseInterfaceType(Parser *parser) {
 
     return node;
 }
-AST *unitParser(Parser *parser_for_this_unit, int recursion_depth, const char* unit_name_being_parsed, BytecodeChunk* chunk) {
-    if (recursion_depth > MAX_RECURSION_DEPTH) { /* error */ EXIT_FAILURE_HANDLER(); }
-    parser_for_this_unit->current_routine = NULL;
-
-    Token* unit_keyword_token_copy = copyToken(parser_for_this_unit->current_token);
-    eat(parser_for_this_unit, TOKEN_UNIT);
-    
-    Token *unit_name_token_original = parser_for_this_unit->current_token;
-    if (!tokenIsIdentifierLike(unit_name_token_original)) { /* error */ }
-    
-    Token *unit_name_token_copy_for_ast = copyToken(unit_name_token_original);
-    AST *unit_node = newASTNode(AST_UNIT, unit_name_token_copy_for_ast);
-    freeToken(unit_name_token_copy_for_ast);
-    freeToken(unit_keyword_token_copy);
-
-    char *lower_unit_name_ctx = strdup(unit_name_token_original->value);
-    toLowerString(lower_unit_name_ctx);
-    parser_for_this_unit->current_unit_name_context = lower_unit_name_ctx;
-
-    eat(parser_for_this_unit, TOKEN_IDENTIFIER);
-    eat(parser_for_this_unit, TOKEN_SEMICOLON);
-
+/* A unit's uses clause: before its interface (PSCAL's own units), or right
+ * after `interface` or `implementation` (Free Pascal's). Each unit named is
+ * parsed, compiled and linked; the clause joins the unit's children. */
+static void parseUnitUsesClause(Parser *parser_for_this_unit, int recursion_depth,
+                                BytecodeChunk *chunk, AST *unit_node) {
     AST *uses_clause = NULL;
     List *unit_list_for_this_unit = NULL;
     if (parser_for_this_unit->current_token && parser_for_this_unit->current_token->type == TOKEN_USES) {
@@ -1661,6 +1682,7 @@ AST *unitParser(Parser *parser_for_this_unit, int recursion_depth, const char* u
                 free(nested_unit_path);
                 EXIT_FAILURE_HANDLER();
             }
+            unit_source_buffer = expandUnitIncludes(unit_source_buffer, nested_unit_path, parser_for_this_unit);
             free(nested_unit_path);
 
             {
@@ -1706,8 +1728,34 @@ AST *unitParser(Parser *parser_for_this_unit, int recursion_depth, const char* u
         }
     }
     if(uses_clause) addChild(unit_node, uses_clause);
+}
+
+AST *unitParser(Parser *parser_for_this_unit, int recursion_depth, const char* unit_name_being_parsed, BytecodeChunk* chunk) {
+    if (recursion_depth > MAX_RECURSION_DEPTH) { /* error */ EXIT_FAILURE_HANDLER(); }
+    parser_for_this_unit->current_routine = NULL;
+
+    Token* unit_keyword_token_copy = copyToken(parser_for_this_unit->current_token);
+    eat(parser_for_this_unit, TOKEN_UNIT);
+    
+    Token *unit_name_token_original = parser_for_this_unit->current_token;
+    if (!tokenIsIdentifierLike(unit_name_token_original)) { /* error */ }
+    
+    Token *unit_name_token_copy_for_ast = copyToken(unit_name_token_original);
+    AST *unit_node = newASTNode(AST_UNIT, unit_name_token_copy_for_ast);
+    freeToken(unit_name_token_copy_for_ast);
+    freeToken(unit_keyword_token_copy);
+
+    char *lower_unit_name_ctx = strdup(unit_name_token_original->value);
+    toLowerString(lower_unit_name_ctx);
+    parser_for_this_unit->current_unit_name_context = lower_unit_name_ctx;
+
+    eat(parser_for_this_unit, TOKEN_IDENTIFIER);
+    eat(parser_for_this_unit, TOKEN_SEMICOLON);
+
+    parseUnitUsesClause(parser_for_this_unit, recursion_depth, chunk, unit_node);
 
     eat(parser_for_this_unit, TOKEN_INTERFACE);
+    parseUnitUsesClause(parser_for_this_unit, recursion_depth, chunk, unit_node);
     AST *interface_decls = declarations(parser_for_this_unit, true);
     setLeft(unit_node, interface_decls);
     
@@ -1715,6 +1763,7 @@ AST *unitParser(Parser *parser_for_this_unit, int recursion_depth, const char* u
     unit_node->symbol_table = unitSymTable;
 
     eat(parser_for_this_unit, TOKEN_IMPLEMENTATION);
+    parseUnitUsesClause(parser_for_this_unit, recursion_depth, chunk, unit_node);
     AST *impl_decls = declarations(parser_for_this_unit, false);
     setExtra(unit_node, impl_decls);
     
@@ -2081,7 +2130,8 @@ static bool pascalSourceNeedsSysUtils(Parser *parser, List *unit_list) {
     static const char *const names[] = {
         "strtoint", "strtoint64", "strtointdef", "strtoint64def", "strtofloat", "strtofloatdef",
         "trystrtoint", "trystrtoint64", "trystrtofloat", "floattostr",
-        "sametext", "isnan", "isinfinite", "iszero", "samevalue", "booltostr", "strtobool", "inttohex", "gettempdir", "deletefile"
+        "sametext", "isnan", "isinfinite", "iszero", "samevalue", "booltostr", "strtobool", "inttohex", "gettempdir", "deletefile",
+        "encodedate", "encodetime", "decodedate", "decodetime", "getlocaltime"
     };
     if (!parser || !parser->lexer || !parser->lexer->text) return false;
     if (unit_list) {
@@ -2149,6 +2199,7 @@ static void pascalLoadProgramUnit(Parser *main_parser, const char *unit_name, By
         free(unit_file_path);
         EXIT_FAILURE_HANDLER();
     }
+    unit_source_buffer = expandUnitIncludes(unit_source_buffer, unit_file_path, main_parser);
     free(unit_file_path);
 
     {
@@ -2507,6 +2558,54 @@ AST *procedureDeclaration(Parser *parser, bool in_interface) {
 
 // src/Pascal/parser.c
 
+static bool pascalInitHoldsRecord(AST *init) {
+    if (!init) return false;
+    if (init->type == AST_RECORD_LITERAL) return true;
+    if (init->type != AST_ARRAY_LITERAL) return false;
+    for (int i = 0; i < init->child_count; i++) {
+        if (pascalInitHoldsRecord(init->children[i])) return true;
+    }
+    return false;
+}
+
+/* A declared type whose initial value is one value, so `= (...)` is just a
+ * parenthesized expression: `chars: ShortString = ('0123');`. */
+static bool typeIsScalarForInitializer(AST *type_node) {
+    if (!type_node) return false;
+    AST *t = type_node;
+    for (int guard = 0; t && t->type == AST_TYPE_REFERENCE && guard < 16; guard++) {
+        AST *next = t->right ? t->right : (t->token ? lookupType(t->token->value) : NULL);
+        if (!next || next == t) break;
+        t = next;
+    }
+    if (!t) return false;
+    if (t->type == AST_ARRAY_TYPE || t->type == AST_RECORD_TYPE) return false;
+    switch (t->var_type) {
+        case TYPE_ARRAY: case TYPE_RECORD: case TYPE_SET: case TYPE_UNKNOWN: case TYPE_VOID:
+            return false;
+        default:
+            return true;
+    }
+}
+
+/* At '(' of an initializer: true when it opens a record constant,
+ * `(name: value; ...)`, rather than an array's `(a, b, ...)`. */
+static bool initializerIsRecordConstant(Parser *parser) {
+    if (!parser || !parser->current_token || parser->current_token->type != TOKEN_LPAREN) {
+        return false;
+    }
+    Lexer saved = *(parser->lexer);
+    Token *first = getNextToken(parser->lexer);
+    Token *second = first ? getNextToken(parser->lexer) : NULL;
+    *(parser->lexer) = saved;
+    bool result = first && second &&
+                  (first->type == TOKEN_IDENTIFIER || (first->value && isalpha((unsigned char)first->value[0]))) &&
+                  second->type == TOKEN_COLON;
+    if (first) freeToken(first);
+    if (second) freeToken(second);
+    return result;
+}
+
 AST *constDeclaration(Parser *parser) {
 #ifdef DEBUG
     if (parser && parser->current_token) {
@@ -2551,7 +2650,8 @@ AST *constDeclaration(Parser *parser) {
     eat(parser, TOKEN_EQUAL); // Use the MACRO 'eat'
 
     AST *val_node = NULL;
-    if (parser->current_token && parser->current_token->type == TOKEN_LPAREN) {
+    if (parser->current_token && parser->current_token->type == TOKEN_LPAREN &&
+        !initializerIsRecordConstant(parser) && !typeIsScalarForInitializer(type_node)) {
         val_node = parseArrayInitializer(parser);
     } else {
         val_node = expression(parser);
@@ -2562,6 +2662,27 @@ AST *constDeclaration(Parser *parser) {
         if (type_node) freeAST(type_node);
         if (val_node) freeAST(val_node);
         return NULL;
+    }
+
+    if (type_node && pascalInitHoldsRecord(val_node)) {
+        /* A typed constant of a record type (or an array of records) is, as in
+         * Free Pascal, a variable with an initial value. */
+        if (!parser->current_token || parser->current_token->type != TOKEN_SEMICOLON) {
+            errorParser(parser, "Expected ';' after constant declaration");
+            freeToken(cn);
+            freeAST(type_node);
+            freeAST(val_node);
+            return NULL;
+        }
+        eat(parser, TOKEN_SEMICOLON);
+        AST *var_decl = newASTNode(AST_VAR_DECL, NULL);
+        AST *name = newASTNode(AST_VARIABLE, cn);
+        freeToken(cn);
+        addChild(var_decl, name);
+        setRight(var_decl, type_node);
+        setLeft(var_decl, val_node);
+        var_decl->var_type = type_node->var_type;
+        return var_decl;
     }
 
     Value const_eval_result = evaluateCompileTimeValue(val_node);
@@ -3172,7 +3293,8 @@ AST *varDeclaration(Parser *parser, bool isGlobal /* Not used here, but kept */)
     AST *initNode = NULL;
     if (parser->current_token && parser->current_token->type == TOKEN_EQUAL) {
         eat(parser, TOKEN_EQUAL);
-        if (parser->current_token && parser->current_token->type == TOKEN_LPAREN) {
+        if (parser->current_token && parser->current_token->type == TOKEN_LPAREN &&
+            !initializerIsRecordConstant(parser) && !typeIsScalarForInitializer(originalTypeNode)) {
             initNode = parseArrayInitializer(parser);
         } else {
             initNode = expression(parser);
@@ -5230,21 +5352,56 @@ AST *parseWriteArgument(Parser *parser) {
     if (!exprNode || exprNode->type == AST_NOOP) { errorParser(parser, "Expected expression in write argument"); return newASTNode(AST_NOOP, NULL); }
 
     if (parser->current_token && parser->current_token->type == TOKEN_COLON) {
-        eat(parser, TOKEN_COLON); Token *widthTok = copyToken(parser->current_token);
-        if(!widthTok || widthTok->type != TOKEN_INTEGER_CONST){errorParser(parser,"Expected integer constant for field width"); if(widthTok)freeToken(widthTok); return exprNode;}
-        eat(parser,TOKEN_INTEGER_CONST);
-        Token *precTok = NULL;
-        if(parser->current_token && parser->current_token->type==TOKEN_COLON){
-             eat(parser,TOKEN_COLON); precTok=copyToken(parser->current_token);
-             if(!precTok || precTok->type != TOKEN_INTEGER_CONST){errorParser(parser,"Expected integer constant for decimal places"); if(precTok)freeToken(precTok); precTok=NULL;}
-             else eat(parser,TOKEN_INTEGER_CONST);
+        /* The width and the decimals are any integer expressions, as in Free
+         * Pascal; a constant one is folded into FORMAT_VALUE. */
+        eat(parser, TOKEN_COLON);
+        AST *widthExpr = expression(parser);
+        if (!widthExpr || widthExpr->type == AST_NOOP) {
+            errorParser(parser, "Expected field width");
+            if (widthExpr) freeAST(widthExpr);
+            return exprNode;
         }
-        AST *fmt = newASTNode(AST_FORMATTED_EXPR,NULL); setLeft(fmt,exprNode);
-        int w=atoi(widthTok->value); int p=(precTok)?atoi(precTok->value):-1;
-        char fs[32]; snprintf(fs,sizeof(fs),"%d,%d",w,p);
-        fmt->token=newToken(TOKEN_STRING_CONST,fs, expr_line, expr_column); // Stores "width,precision"
+        AST *precExpr = NULL;
+        if (parser->current_token && parser->current_token->type == TOKEN_COLON) {
+            eat(parser, TOKEN_COLON);
+            precExpr = expression(parser);
+            if (!precExpr || precExpr->type == AST_NOOP) {
+                errorParser(parser, "Expected decimal places");
+                if (precExpr) freeAST(precExpr);
+                precExpr = NULL;
+            }
+        }
+        long long w = 0, p = -1;
+        bool wConst = false, pConst = (precExpr == NULL);
+        Value wv = evaluateCompileTimeValue(widthExpr);
+        if (IS_INTLIKE(wv) && VALUE_TYPE(wv) != TYPE_BOOLEAN && VALUE_TYPE(wv) != TYPE_CHAR &&
+            AS_INTEGER(wv) >= 0 && AS_INTEGER(wv) <= 65534) {
+            w = AS_INTEGER(wv);
+            wConst = true;
+        }
+        freeValue(&wv);
+        if (precExpr) {
+            Value pv = evaluateCompileTimeValue(precExpr);
+            if (IS_INTLIKE(pv) && VALUE_TYPE(pv) != TYPE_BOOLEAN && VALUE_TYPE(pv) != TYPE_CHAR &&
+                AS_INTEGER(pv) >= 0 && AS_INTEGER(pv) <= 65534) {
+                p = AS_INTEGER(pv);
+                pConst = true;
+            }
+            freeValue(&pv);
+        }
+        AST *fmt = newASTNode(AST_FORMATTED_EXPR, NULL);
+        setLeft(fmt, exprNode);
+        char fs[48];
+        snprintf(fs, sizeof(fs), "%lld,%lld", wConst ? w : 0, pConst ? p : -1);
+        fmt->token = newToken(TOKEN_STRING_CONST, fs, expr_line, expr_column); // "width,precision"
+        if (wConst && pConst) {
+            freeAST(widthExpr);
+            if (precExpr) freeAST(precExpr);
+        } else {
+            addChild(fmt, widthExpr);
+            if (precExpr) addChild(fmt, precExpr);
+        }
         setTypeAST(fmt, TYPE_STRING);
-        freeToken(widthTok); if(precTok)freeToken(precTok);
         return fmt;
     } else {
         return exprNode; // No formatting
@@ -5867,6 +6024,16 @@ AST *factor(Parser *parser) {
                 } else {
                     // If not a built-in, check the user-defined procedure table.
                     Symbol *procSym = node->token ? lookupProcedure(node->token->value) : NULL;
+                    if (!procSym && node->token && parser->current_unit_name_context) {
+                        /* Inside a unit its own routines are entered as unit.name. */
+                        char qualified[512];
+                        snprintf(qualified, sizeof(qualified), "%s.%s",
+                                 parser->current_unit_name_context, node->token->value);
+                        procSym = lookupProcedure(qualified);
+                    }
+                    if (procSym && procSym->is_alias && procSym->real_symbol) {
+                        procSym = procSym->real_symbol;
+                    }
 
                     if (procSym && procSym->type_def && procSym->type_def->type == AST_FUNCTION_DECL) {
                         
