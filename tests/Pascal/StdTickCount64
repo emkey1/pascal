@@ -1,0 +1,14 @@
+program StdTickCount64;
+uses SysUtils;
+var
+  t0, t1: Int64;
+begin
+  t0 := GetTickCount64;
+  repeat
+    t1 := GetTickCount64;
+  until t1 - t0 >= 20;
+  if (t1 > t0) and (t1 - t0 < 5000) then
+    writeln('elapsed ok')
+  else
+    writeln('bad clock');
+end.
