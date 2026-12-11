@@ -1,0 +1,12 @@
+SizeOf(LongInt)=4
+SizeOf(a)=4
+SizeOf(TRec)=8
+High(a)=2147483647
+Low(a)=-2147483648
+High(LongInt)=2147483647
+wrapped=-2147483648
+from int64=705032704
+to int64=-1
+Lo=22136 Hi=4660
+FileSize=2
+second=8 43

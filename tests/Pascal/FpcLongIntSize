@@ -1,0 +1,55 @@
+program FpcLongIntSize;
+{ LongInt is Free Pascal's 32-bit signed integer. }
+type
+  TRec = record
+    Id: LongInt;
+    Count: LongInt;
+  end;
+var
+  a, b: LongInt;
+  big: Int64;
+  r: TRec;
+  f: file of TRec;
+  fname: string;
+begin
+  a := 0;
+  WriteLn('SizeOf(LongInt)=', SizeOf(LongInt));
+  WriteLn('SizeOf(a)=', SizeOf(a));
+  WriteLn('SizeOf(TRec)=', SizeOf(TRec));
+  WriteLn('High(a)=', High(a));
+  WriteLn('Low(a)=', Low(a));
+  WriteLn('High(LongInt)=', High(LongInt));
+
+  a := High(LongInt);
+  Inc(a);
+  WriteLn('wrapped=', a);
+
+  big := 5000000000;
+  a := big;
+  WriteLn('from int64=', a);
+
+  b := -1;
+  big := b;
+  WriteLn('to int64=', big);
+
+  a := $12345678;
+  WriteLn('Lo=', Lo(a), ' Hi=', Hi(a));
+
+  fname := 'fpc_longint_size.dat';
+  Assign(f, fname);
+  Rewrite(f);
+  r.Id := 7;
+  r.Count := 42;
+  Write(f, r);
+  r.Id := 8;
+  r.Count := 43;
+  Write(f, r);
+  WriteLn('FileSize=', FileSize(f));
+  Close(f);
+  Reset(f);
+  Seek(f, 1);
+  Read(f, r);
+  WriteLn('second=', r.Id, ' ', r.Count);
+  Close(f);
+  Erase(f);
+end.

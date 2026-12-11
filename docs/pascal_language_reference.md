@@ -67,8 +67,8 @@ The language supports a variety of built-in data types:
 | :--- | :--- | :--- |
 | `ShortInt` | `TYPE_INT8` | 8-bit signed integer. |
 | `SmallInt` | `TYPE_INT16` | 16-bit signed integer. |
-| `Integer` | `TYPE_INT32` | 32-bit signed integer. |
-| `LongInt`, `Int64` | `TYPE_INT64` | 64-bit signed integer. |
+| `Integer`, `LongInt` | `TYPE_INT32` | 32-bit signed integer, as in Free Pascal. |
+| `Int64` | `TYPE_INT64` | 64-bit signed integer. |
 | `Byte` | `TYPE_BYTE` | 8-bit unsigned integer. |
 | `Word` | `TYPE_WORD` | 16-bit unsigned integer. |
 | `Cardinal`, `LongWord`, `DWord` | `TYPE_UINT32` | 32-bit unsigned integer. |
@@ -122,7 +122,7 @@ const
 
 A constant may use `High` and `Low` of an enumeration or a standard ordinal type
 (`High(Integer) div 4`); they have Free Pascal's ranges, so `High(LongInt)` is
-2147483647 there and at run time.
+2147483647.
 
 ### **Expressions and Operators**
 
