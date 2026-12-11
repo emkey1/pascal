@@ -14,10 +14,12 @@ The language is strongly typed and emphasizes readability and structured program
 * **Parenthesis-star comments:** Start with `(*` and end with `*)`. These can also be nested.
 * **Single-line comments:** Start with `//` and extend to the end of the line.
 
-Comments may also carry simple directives. Placing `override builtin` inside a comment immediately before or on the same line as a routine declaration tells the compiler that the upcoming user-defined routine intentionally replaces a builtin. For example:
+A program's own routine always replaces a builtin of the same name. When that name is a standard Pascal or Free Pascal System routine (`Length`, `Copy`, `WriteLn`, `Round` and the like), the compiler warns, since replacing one is usually a mistake. Replacing a builtin that only PSCAL has (`Factorial`, `Fibonacci` and so on) is silent: a Free Pascal program can't know about those names.
+
+Comments may also carry simple directives. Placing `override builtin` inside a comment immediately before or on the same line as a routine declaration tells the compiler that the upcoming user-defined routine intentionally replaces a builtin, which silences the warning. For example:
 
 ```pascal
-function Fibonacci(n: Integer): LongInt; // override builtin fibonacci
+function Length(const S: string): Integer; // override builtin length
 ```
 
 The directive works with `//`, `{ ... }`, or `(* ... *)` comment styles. If you omit the identifier after `override builtin`, the next builtin routine that would have generated an override warning is silenced. Supplying an identifier (case-insensitive) restricts suppression to that specific routine name.

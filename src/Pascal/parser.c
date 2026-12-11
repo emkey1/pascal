@@ -1783,6 +1783,30 @@ static void errorOrphanElse(Parser *parser) {
     }
 }
 
+/* Routines of standard Pascal and Free Pascal's System unit. A program's own
+ * routine with one of these names is worth a warning; a builtin that only
+ * PSCAL has (factorial, fibonacci, ...) is a name an FPC program cannot know
+ * about, so replacing it says nothing. */
+static bool pascalIsStandardRoutineName(const char *name) {
+    static const char *const kStandard[] = {
+        "abs", "append", "arctan", "assign", "assigned", "blockread", "blockwrite",
+        "break", "chr", "close", "concat", "continue", "copy", "cos", "dec",
+        "delete", "dispose", "eof", "eoln", "erase", "exclude", "exit", "exp",
+        "filepos", "filesize", "fillchar", "frac", "freemem", "getmem", "halt",
+        "hi", "high", "inc", "include", "insert", "int", "ioresult", "length",
+        "ln", "lo", "low", "lowercase", "move", "new", "odd", "ord", "paramcount",
+        "paramstr", "pi", "pos", "pred", "random", "randomize", "read", "readln",
+        "rename", "reset", "rewrite", "round", "seek", "seekeof", "seekeoln",
+        "setlength", "sin", "sizeof", "sqr", "sqrt", "str", "succ", "swap",
+        "trunc", "truncate", "upcase", "val", "write", "writeln", NULL
+    };
+    if (!name) return false;
+    for (int i = 0; kStandard[i]; i++) {
+        if (strcasecmp(name, kStandard[i]) == 0) return true;
+    }
+    return false;
+}
+
 void addProcedure(Parser *parser, AST *proc_decl_ast_original, const char* unit_context_name_param_for_addproc, HashTable *proc_table_param) {
     // Create the name for the symbol table. This might involve mangling
     // with unit_context_name_param_for_addproc if it's not NULL.
@@ -1792,7 +1816,7 @@ void addProcedure(Parser *parser, AST *proc_decl_ast_original, const char* unit_
 
     char *proc_name_original = proc_decl_ast_original->token->value;
 
-    if (isBuiltin(proc_name_original)) {
+    if (isBuiltin(proc_name_original) && pascalIsStandardRoutineName(proc_name_original)) {
         bool suppress_override_warning = false;
         if (parser && parser->lexer) {
             suppress_override_warning = lexerConsumeOverrideBuiltinDirective(parser->lexer, proc_name_original);

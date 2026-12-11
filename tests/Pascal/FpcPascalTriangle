@@ -38,7 +38,7 @@ begin
    { ReadLn; }
 end;
 
-function factorial(n : integer) : Longint; { override builtin factorial }
+function factorial(n : integer) : Longint;
 begin
    if (n < 1) then
       factorial := 1
