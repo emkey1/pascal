@@ -1,0 +1,38 @@
+program CaretControlChars;
+{ ^X control-character constants, and the ^ forms that must keep their meaning. }
+
+type
+  T = Integer;
+  PT = ^T;          { a pointer type, not ^T = #20 }
+
+const
+  Tab = ^I;
+  Esc = ^[;
+  Nul = ^@;
+  CrLf = ^M^J;
+  Lower = ^g;
+
+var
+  p: PT;
+  s: string;
+  c: Char;
+
+begin
+  writeln(Ord(Tab), ' ', Ord(Esc), ' ', Ord(Nul), ' ', Ord(Lower));
+  writeln(Length(CrLf), ' ', Ord(CrLf[1]), ' ', Ord(CrLf[2]));
+  s := 'a'^I'b'^M^J;
+  writeln(Length(s), ' ', Ord(s[2]), ' ', Ord(s[4]), ' ', Ord(s[5]));
+  c := ^Z;
+  writeln(Ord(c));
+  case c of
+    ^Z: writeln('case label ok');
+  else
+    writeln('case label wrong');
+  end;
+  if c = ^Z then writeln('compare ok');
+  New(p);
+  p^ := 41;
+  p^ := p^ + 1;
+  writeln(p^);
+  Dispose(p);
+end.

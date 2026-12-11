@@ -5420,7 +5420,44 @@ AST *pascalTerm(Parser *parser) {
 
 // factor: Parses literals, variables, function calls, NOT, parenthesized expressions, set constructors, and '@' addr-of.
 // factor ::= literal | variable | function_call | '(' expression ')' | NOT factor | '[' set_elements ']' | '@' IDENTIFIER
+/* Turbo/Free Pascal control-character constants: `^I` is #9, `^[` is #27,
+ * `^@` is #0.  Only where an operand starts (factor or a string-literal run),
+ * so `p^` and the type `^T` keep their meaning.  The character must follow
+ * the caret directly and a letter must stand alone (`^Ix` is not one).  When
+ * the current token is such a caret, it becomes a char-code string token and
+ * the lexer moves past the character. */
+static void convertCaretControlChar(Parser *parser) {
+    Token *tok = parser->current_token;
+    Lexer *lx = parser->lexer;
+    if (!tok || tok->type != TOKEN_CARET || !lx || lx->pos >= lx->text_len) {
+        return;
+    }
+    unsigned char c = (unsigned char)lx->text[lx->pos];
+    unsigned char upper = (unsigned char)toupper(c);
+    if (upper < '@' || upper > '_') {
+        return;
+    }
+    if (isalpha(c) || c == '_') {
+        if (lx->pos + 1 < lx->text_len) {
+            unsigned char after = (unsigned char)lx->text[lx->pos + 1];
+            if (isalnum(after) || after == '_') {
+                return;
+            }
+        }
+    }
+    unsigned char code = (unsigned char)(upper - '@');
+    char encoded[2] = { (char)code, '\0' };
+    Token *charTok = newToken(TOKEN_STRING_CONST, encoded, tok->line, tok->column);
+    charTok->length = 1;
+    charTok->is_char_code = true;
+    charTok->char_code_value = code;
+    advance(lx); /* the next eat() lexes from just after the character */
+    freeToken(tok);
+    parser->current_token = charTok;
+}
+
 AST *factor(Parser *parser) {
+    convertCaretControlChar(parser);
     // *** Use initial token type and pointer like in typeSpecifier ***
     Token *initialToken = parser->current_token;
     TokenType initialTokenType = initialToken ? initialToken->type : TOKEN_UNKNOWN;
@@ -5553,6 +5590,7 @@ AST *factor(Parser *parser) {
             }
 
             eat(parser, TOKEN_STRING_CONST);
+            convertCaretControlChar(parser); /* 'line'^M^J */
         }
 
         if (!buffer) {

@@ -50,7 +50,7 @@ Identifiers are used for the names of variables, functions, types, and other pro
 
 * **Integer Literals:** Can be decimal (e.g., `123`) or hexadecimal (e.g., `$7B`).
 * **Real Literals:** Written with a decimal point (e.g., `3.14`) and may include an exponent (e.g., `1.23E-4`).
-* **Character Literals:** A single character enclosed in single quotes (e.g., `'a'`). Character codes can also be specified using a `#` followed by an integer (e.g., `#65` for 'A').
+* **Character Literals:** A single character enclosed in single quotes (e.g., `'a'`). Character codes can also be specified using a `#` followed by an integer (e.g., `#65` for 'A'). As in Turbo and Free Pascal, a caret before a character gives the control character: `^I` is `#9` (Tab), `^M` is `#13`, `^[` is `#27` (Escape), `^@` is `#0`. The character must follow the caret directly, and a letter must stand alone. Like `#nn`, these join adjacent string literals (`'line'^M^J`). A caret where a type is expected (`type PT = ^T;`) is still a pointer type.
 * **String Literals:** A sequence of characters enclosed in single quotes (e.g., `'hello'`). To include a single quote within a string, it must be doubled (e.g., `'It''s a string'`). C-style escape sequences (`\n`, `\t`, etc.) are also supported.
 
 ### **Data Types**
