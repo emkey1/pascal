@@ -2678,9 +2678,16 @@ static bool initializerIsRecordConstant(Parser *parser) {
 
 /* At '(' of an untyped constant: true when the parentheses hold a list,
  * `(1, 2, 3)`; false for a parenthesised expression, `(1 shl 1) or 2`. */
-static bool parenthesesHoldList(Parser *parser) {
+static bool parenthesesHoldListOf(Parser *parser, bool colonCounts) {
     if (!parser || !parser->current_token || parser->current_token->type != TOKEN_LPAREN) {
         return false;
+    }
+    {
+        /* `()`: an empty list. */
+        Token *next = peekToken(parser);
+        bool empty = next && next->type == TOKEN_RPAREN;
+        if (next) freeToken(next);
+        if (empty) return true;
     }
     Lexer saved = *(parser->lexer);
     int depth = 1;
@@ -2693,10 +2700,21 @@ static bool parenthesesHoldList(Parser *parser) {
         if (tt == TOKEN_EOF) break;
         if (tt == TOKEN_LPAREN || tt == TOKEN_LBRACKET) depth++;
         else if (tt == TOKEN_RPAREN || tt == TOKEN_RBRACKET) depth--;
-        else if (depth == 1 && (tt == TOKEN_COMMA || tt == TOKEN_COLON)) { list = true; break; }
+        else if (depth == 1 && (tt == TOKEN_COMMA || (colonCounts && tt == TOKEN_COLON))) { list = true; break; }
     }
     *(parser->lexer) = saved;
     return list;
+}
+
+/* A list or record literal: a top-level comma or colon. */
+static bool parenthesesHoldList(Parser *parser) {
+    return parenthesesHoldListOf(parser, true);
+}
+
+/* A row of an array initializer: `()` or a top-level comma. `(a: 1; b: 2)`
+ * is a record element and `(1)` a parenthesised value, both expressions. */
+static bool parenthesesHoldRow(Parser *parser) {
+    return parenthesesHoldListOf(parser, false);
 }
 
 AST *constDeclaration(Parser *parser) {
@@ -5596,7 +5614,12 @@ AST *parseArrayInitializer(Parser *parser) {
     AST *n=newASTNode(AST_ARRAY_LITERAL,NULL); setTypeAST(n,TYPE_ARRAY);
     if(parser->current_token && parser->current_token->type!=TOKEN_RPAREN){
         while(1){
-            AST* el=expression(parser); // <<< Use expression()
+            /* ((1, 2), (3, 4)): an element that is itself a list is a
+             * nested initializer (an array of arrays). */
+            AST* el = (parser->current_token && parser->current_token->type == TOKEN_LPAREN &&
+                       parenthesesHoldRow(parser))
+                          ? parseArrayInitializer(parser)
+                          : expression(parser);
             if(!el || el->type==AST_NOOP){errorParser(parser,"Bad array init expr"); break;} addChild(n,el);
             if(parser->current_token && parser->current_token->type==TOKEN_COMMA)eat(parser,TOKEN_COMMA); else break;
         }

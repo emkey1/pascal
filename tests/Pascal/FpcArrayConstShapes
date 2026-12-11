@@ -1,0 +1,45 @@
+program FpcArrayConstShapes;
+{$mode objfpc}{$H+}
+{ Initialised arrays of every shape: dynamic, dynamic of dynamic with rows
+  of one and of none, static of two dimensions, and a routine's own. }
+type
+  Matrix = array of array of Real;
+const
+  V: array of Integer = (5, 6, 7);
+  C: array of array of Integer = ((7, 8), (9, 10));
+  S: array[0..1, 0..2] of Integer = ((1, 2, 3), (4, 5, 6));
+  T: array[0..1] of array[0..1] of Char = (('a', 'b'), ('c', 'd'));
+var
+  W: array of Integer = (1, 2);
+  M: array of array of Real = ((1, 2, 3), (4, 1, 6));
+  G: array of array of Integer = ((1), (2, 3), ());
+
+procedure P;
+var
+  L: array of array of Integer = ((1, 2), (3, 4));
+begin
+  WriteLn(L[0, 0], ' ', Length(L), ' ', Length(L[1]));
+end;
+
+function Grid(R, K: Integer): Matrix;
+var
+  i, j: Integer;
+begin
+  SetLength(Result, R, K);
+  for i := 0 to R - 1 do
+    for j := 0 to K - 1 do
+      Result[i, j] := i * 10 + j;
+end;
+
+var
+  D: Matrix;
+begin
+  P;
+  WriteLn(Length(V), V[2], ' ', Length(W), W[1], ' ', C[1, 1], ' ', S[1, 2], ' ', T[1, 0]);
+  WriteLn(Length(M), ' ', Length(M[1]), ' ', M[1, 2]:0:1);
+  WriteLn(Length(G), Length(G[0]), Length(G[1]), Length(G[2]), G[1, 1]);
+  G[1, 1] := 99;
+  WriteLn(G[1, 1]);
+  D := Grid(2, 3);
+  WriteLn(Length(D), ' ', Length(D[1]), ' ', D[1, 2]:0:1);
+end.
