@@ -679,8 +679,17 @@ Names available with no declaration and no `uses` clause: `MaxInt` and
 `MaxLongint` (2147483647), `ErrOutput` (standard error, as `StdErr`), and
 `ExitCode`, the program's status when its main block ends or `Halt` is called
 with no status. The SysUtils conversions listed below, `SameText`, `IsNaN`,
-`IsInfinite`, `BoolToStr` and `StrToBool` also need no `uses` line: the unit is loaded when a program names
-one of them.
+`IsInfinite`, `IsZero`, `SameValue`, `BoolToStr` and `StrToBool` also need no `uses` line: the unit is loaded when a program names
+one of them. `IsZero(A, Epsilon)` and `SameValue(A, B, Epsilon)` come from Free Pascal's Math unit;
+an `Epsilon` of 0 (the default) means Free Pascal's tolerance for Double, 1E-12.
+
+`Copy(A, Index, Count)` on a one-dimensional array returns a new dynamic array of `Count` elements
+starting `Index` elements in (counting from 0), each element copied as an assignment copies it.
+As in Free Pascal, `Index` and `Count` are clamped to the array, so a slice past the end is shorter
+or empty rather than an error.
+
+A field can be read straight off a function's record result, as in `CurrentToken(State).Kind` or
+`MakePair(1, 2).Left.Name`; the function runs once for each such read.
 
 ### **Built-in Functions and Procedures**
 

@@ -1,0 +1,96 @@
+program CallResultFieldAndArrayCopy;
+{ A field read straight off a function's record result, Copy on a dynamic
+  array (a slice, clamped as Free Pascal clamps it), IsZero and SameValue. }
+
+uses SysUtils, Math;
+
+type
+  TInner = record
+    Tag: string;
+    N: Integer;
+  end;
+  TOuter = record
+    Inner: TInner;
+    Score: Real;
+  end;
+  TOuterArray = array of TOuter;
+  TIntArray = array of Integer;
+  TCharArray = array of Char;
+
+var
+  Calls: Integer;
+  Items: TOuterArray;
+  Part: TOuterArray;
+  Ints, IntPart: TIntArray;
+  Chars, CharPart: TCharArray;
+  i: Integer;
+
+function MakeOuter(const ATag: string; AN: Integer): TOuter;
+begin
+  Inc(Calls);
+  Result.Inner.Tag := ATag;
+  Result.Inner.N := AN;
+  Result.Score := AN * 1.5;
+end;
+
+function Countdown(var AN: Integer): TInner;
+begin
+  Dec(AN);
+  Result.Tag := 'n';
+  Result.N := AN;
+end;
+
+procedure ShowInts(const ALabel: string; const A: TIntArray);
+var
+  k: Integer;
+begin
+  Write(ALabel, ' len=', Length(A), ':');
+  for k := 0 to High(A) do
+    Write(' ', A[k]);
+  WriteLn;
+end;
+
+begin
+  Calls := 0;
+  WriteLn(MakeOuter('alpha', 4).Inner.Tag, ' ', MakeOuter('beta', 6).Inner.N,
+          ' ', MakeOuter('gamma', 2).Score:0:1);
+  WriteLn('calls=', Calls);
+  if MakeOuter('x', 3).Inner.N > 2 then
+    WriteLn('compare ok');
+
+  i := 4;
+  while Countdown(i).N > 0 do
+    Write(i, ' ');
+  WriteLn('done i=', i);
+
+  SetLength(Items, 4);
+  for i := 0 to 3 do
+    Items[i] := MakeOuter('item' + IntToStr(i), i * 10);
+  Part := Copy(Items, 1, 2);
+  WriteLn('part len=', Length(Part), ' ', Part[0].Inner.Tag, ' ', Part[1].Inner.N);
+  Part[0].Inner.Tag := 'changed';
+  WriteLn('source kept: ', Items[1].Inner.Tag);
+  Part := Copy(Items, 0, Length(Items));
+  WriteLn('whole len=', Length(Part), ' last=', Part[3].Inner.Tag);
+
+  SetLength(Ints, 5);
+  for i := 0 to 4 do
+    Ints[i] := (i + 1) * 100;
+  IntPart := Copy(Ints, 3, 10);
+  ShowInts('past end', IntPart);
+  IntPart := Copy(Ints, 9, 2);
+  ShowInts('start past end', IntPart);
+  IntPart := Copy(Ints, -2, 2);
+  ShowInts('negative start', IntPart);
+  IntPart := Copy(Ints, 1, 0);
+  ShowInts('zero count', IntPart);
+
+  SetLength(Chars, 4);
+  Chars[0] := 'w'; Chars[1] := 'x'; Chars[2] := 'y'; Chars[3] := 'z';
+  CharPart := Copy(Chars, 1, 2);
+  WriteLn('chars ', Length(CharPart), ' ', CharPart[0], CharPart[1]);
+
+  WriteLn(IsZero(0.0), ' ', IsZero(1E-13), ' ', IsZero(1E-6), ' ', IsZero(0.05, 0.1));
+  WriteLn(SameValue(0.1 + 0.2, 0.3), ' ', SameValue(1.0, 1.001), ' ',
+          SameValue(1.0, 1.001, 0.01));
+end.

@@ -1,0 +1,289 @@
+program ProceduralExpressionEvaluator;
+{$mode objfpc}{$H+}
+
+uses
+  SysUtils, Math;
+
+type
+  TTokenKind = (
+    tkNumber,
+    tkIdent,
+    tkPlus,
+    tkMinus,
+    tkStar,
+    tkSlash,
+    tkLParen,
+    tkRParen,
+    tkEnd
+  );
+
+  TToken = record
+    Kind: TTokenKind;
+    NumVal: Double;
+    IdentName: string;
+  end;
+
+  TTokenArray = array of TToken;
+
+  TVarBinding = record
+    Name: string;
+    Value: Double;
+  end;
+
+  TVarTable = array of TVarBinding;
+
+  TParserState = record
+    Tokens: TTokenArray;
+    Pos: Integer;
+    Vars: TVarTable;
+  end;
+
+procedure SetVarValue(var AVars: TVarTable; const AName: string; AVal: Double);
+var
+  i: Integer;
+begin
+  for i := 0 to High(AVars) do
+    if SameText(AVars[i].Name, AName) then
+    begin
+      AVars[i].Value := AVal;
+      Exit;
+    end;
+
+  i := Length(AVars);
+  SetLength(AVars, i + 1);
+  AVars[i].Name := AName;
+  AVars[i].Value := AVal;
+end;
+
+function LookupVarValue(const AVars: TVarTable; const AName: string; out AVal: Double): Boolean;
+var
+  i: Integer;
+begin
+  for i := 0 to High(AVars) do
+    if SameText(AVars[i].Name, AName) then
+    begin
+      AVal := AVars[i].Value;
+      Result := True;
+      Exit;
+    end;
+
+  AVal := 0.0;
+  Result := False;
+end;
+
+procedure AppendToken(var ATokens: TTokenArray; const ATok: TToken);
+var
+  Idx: Integer;
+begin
+  Idx := Length(ATokens);
+  SetLength(ATokens, Idx + 1);
+  ATokens[Idx] := ATok;
+end;
+
+function Tokenize(const ASrc: string): TTokenArray;
+var
+  Len, i, StartPos: Integer;
+  Ch: Char;
+  Tok: TToken;
+  NumStr: string;
+begin
+  SetLength(Result, 0);
+  i := 1;
+  Len := Length(ASrc);
+
+  while i <= Len do
+  begin
+    Ch := ASrc[i];
+
+    if Ch in [' ', #9, #10, #13] then
+    begin
+      Inc(i);
+      Continue;
+    end;
+
+    if Ch in ['0'..'9', '.'] then
+    begin
+      StartPos := i;
+      while (i <= Len) and (ASrc[i] in ['0'..'9', '.']) do
+        Inc(i);
+      NumStr := Copy(ASrc, StartPos, i - StartPos);
+      Tok.Kind := tkNumber;
+      Tok.NumVal := StrToFloat(NumStr);
+      Tok.IdentName := '';
+      AppendToken(Result, Tok);
+      Continue;
+    end;
+
+    if Ch in ['A'..'Z', 'a'..'z', '_'] then
+    begin
+      StartPos := i;
+      while (i <= Len) and (ASrc[i] in ['A'..'Z', 'a'..'z', '0'..'9', '_']) do
+        Inc(i);
+      Tok.Kind := tkIdent;
+      Tok.NumVal := 0.0;
+      Tok.IdentName := Copy(ASrc, StartPos, i - StartPos);
+      AppendToken(Result, Tok);
+      Continue;
+    end;
+
+    Tok.NumVal := 0.0;
+    Tok.IdentName := '';
+    case Ch of
+      '+': Tok.Kind := tkPlus;
+      '-': Tok.Kind := tkMinus;
+      '*': Tok.Kind := tkStar;
+      '/': Tok.Kind := tkSlash;
+      '(': Tok.Kind := tkLParen;
+      ')': Tok.Kind := tkRParen;
+    else
+      raise Exception.CreateFmt('Unexpected character "%s" at position %d', [Ch, i]);
+    end;
+
+    AppendToken(Result, Tok);
+    Inc(i);
+  end;
+
+  Tok.Kind := tkEnd;
+  Tok.NumVal := 0.0;
+  Tok.IdentName := '';
+  AppendToken(Result, Tok);
+end;
+
+function CurrentToken(const AState: TParserState): TToken;
+begin
+  if (AState.Pos >= 0) and (AState.Pos <= High(AState.Tokens)) then
+    Result := AState.Tokens[AState.Pos]
+  else
+  begin
+    Result.Kind := tkEnd;
+    Result.NumVal := 0.0;
+    Result.IdentName := '';
+  end;
+end;
+
+procedure AdvanceToken(var AState: TParserState);
+begin
+  if AState.Pos < High(AState.Tokens) then
+    Inc(AState.Pos);
+end;
+
+function ParseExpr(var AState: TParserState): Double; forward;
+
+function ParseFactor(var AState: TParserState): Double;
+var
+  Tok: TToken;
+  Val: Double;
+begin
+  Tok := CurrentToken(AState);
+
+  if Tok.Kind = tkPlus then
+  begin
+    AdvanceToken(AState);
+    Exit(ParseFactor(AState));
+  end;
+
+  if Tok.Kind = tkMinus then
+  begin
+    AdvanceToken(AState);
+    Exit(-ParseFactor(AState));
+  end;
+
+  if Tok.Kind = tkNumber then
+  begin
+    AdvanceToken(AState);
+    Exit(Tok.NumVal);
+  end;
+
+  if Tok.Kind = tkIdent then
+  begin
+    AdvanceToken(AState);
+    if not LookupVarValue(AState.Vars, Tok.IdentName, Val) then
+      raise Exception.CreateFmt('Unknown variable "%s"', [Tok.IdentName]);
+    Exit(Val);
+  end;
+
+  if Tok.Kind = tkLParen then
+  begin
+    AdvanceToken(AState);
+    Val := ParseExpr(AState);
+    if CurrentToken(AState).Kind <> tkRParen then
+      raise Exception.Create('Expected closing ")"');
+    AdvanceToken(AState);
+    Exit(Val);
+  end;
+
+  raise Exception.Create('Expected number, identifier, or "("');
+end;
+
+function ParseTerm(var AState: TParserState): Double;
+var
+  Left, Right: Double;
+  Kind: TTokenKind;
+begin
+  Left := ParseFactor(AState);
+  while CurrentToken(AState).Kind in [tkStar, tkSlash] do
+  begin
+    Kind := CurrentToken(AState).Kind;
+    AdvanceToken(AState);
+    Right := ParseFactor(AState);
+    if Kind = tkStar then
+      Left := Left * Right
+    else
+    begin
+      if IsZero(Right) then
+        raise EDivByZero.Create('Division by zero in expression');
+      Left := Left / Right;
+    end;
+  end;
+  Result := Left;
+end;
+
+function ParseExpr(var AState: TParserState): Double;
+var
+  Left, Right: Double;
+  Kind: TTokenKind;
+begin
+  Left := ParseTerm(AState);
+  while CurrentToken(AState).Kind in [tkPlus, tkMinus] do
+  begin
+    Kind := CurrentToken(AState).Kind;
+    AdvanceToken(AState);
+    Right := ParseTerm(AState);
+    if Kind = tkPlus then
+      Left := Left + Right
+    else
+      Left := Left - Right;
+  end;
+  Result := Left;
+end;
+
+function EvaluateExpression(const AExpr: string; const AVars: TVarTable): Double;
+var
+  State: TParserState;
+begin
+  State.Tokens := Tokenize(AExpr);
+  State.Pos := 0;
+  State.Vars := Copy(AVars, 0, Length(AVars));
+  Result := ParseExpr(State);
+
+  if CurrentToken(State).Kind <> tkEnd then
+    raise Exception.Create('Unexpected trailing tokens in expression');
+end;
+
+var
+  Vars: TVarTable;
+  Expr: string;
+begin
+  SetLength(Vars, 0);
+  SetVarValue(Vars, 'rate', 1.25);
+  SetVarValue(Vars, 'base', 40.0);
+  SetVarValue(Vars, 'discount', 5.0);
+
+  Expr := '-(base + 12) * rate / 2 + (discount * 3)';
+  try
+    WriteLn(Format('%s = %.4f', [Expr, EvaluateExpression(Expr, Vars)]));
+  except
+    on E: Exception do
+      WriteLn(ErrOutput, 'Evaluation error: ', E.Message);
+  end;
+end.

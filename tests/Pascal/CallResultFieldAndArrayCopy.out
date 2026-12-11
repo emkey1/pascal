@@ -1,0 +1,14 @@
+alpha 6 3.0
+calls=3
+compare ok
+3 2 1 done i=0
+part len=2 item1 20
+source kept: item1
+whole len=4 last=item3
+past end len=2: 400 500
+start past end len=0:
+negative start len=2: 100 200
+zero count len=0:
+chars 2 xy
+TRUE TRUE FALSE TRUE
+TRUE FALSE TRUE

@@ -49,6 +49,10 @@ function FloatToStr(Value: Real): string;
 function SameText(const S1, S2: string): Boolean;
 function IsNaN(Value: Real): Boolean;
 function IsInfinite(Value: Real): Boolean;
+// IsZero and SameValue (Free Pascal's Math unit): an Epsilon of 0 means
+// 1E-12, Free Pascal's tolerance for Double.
+function IsZero(A: Real; Epsilon: Real = 0): Boolean;
+function SameValue(A, B: Real; Epsilon: Real = 0): Boolean;
 // BoolToStr(B) is '-1' or '0', as in Free Pascal; BoolToStr(B, True) is
 // 'True' or 'False'. StrToBool takes those, and 'Yes'/'No', any case, or a
 // number (0 is False); anything else raises EConvertError.
@@ -219,6 +223,34 @@ var
 begin
   D := Value - Value;
   IsInfinite := (Value = Value) and (D <> D);
+end;
+
+function IsZero(A: Real; Epsilon: Real = 0): Boolean;
+begin
+  if Epsilon = 0 then
+    Epsilon := 1E-12;
+  IsZero := Abs(A) <= Epsilon;
+end;
+
+// With no Epsilon the tolerance scales with the smaller magnitude, never
+// below 1E-12, as Free Pascal's SameValue does.
+function SameValue(A, B: Real; Epsilon: Real = 0): Boolean;
+var
+  M: Real;
+begin
+  if Epsilon = 0 then
+  begin
+    M := Abs(A);
+    if Abs(B) < M then
+      M := Abs(B);
+    Epsilon := M * 1E-12;
+    if Epsilon < 1E-12 then
+      Epsilon := 1E-12;
+  end;
+  if A > B then
+    SameValue := (A - B) <= Epsilon
+  else
+    SameValue := (B - A) <= Epsilon;
 end;
 
 function BoolToStr(B: Boolean; UseBoolStrs: Boolean = False): string;
