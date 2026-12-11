@@ -1,0 +1,11 @@
+program FpcRealFormat;
+{ A real written with no decimals prints as Free Pascal prints it. }
+var s: single; d: double; e: extended; r: real; z: double;
+begin
+  s := 1210; d := 1210; e := 1210; r := 89.9; z := 0;
+  writeln('[', s, ']'); writeln('[', d, ']'); writeln('[', e, ']'); writeln('[', r, ']');
+  writeln('[', -d, ']'); writeln('[', z, ']'); writeln('[', 1e300, ']'); writeln('[', 1.5e-300, ']');
+  writeln('[', d:1, ']'); writeln('[', d:8, ']'); writeln('[', d:10, ']'); writeln('[', d:15, ']'); writeln('[', d:30, ']');
+  writeln('[', s:12, ']'); writeln('[', -d:12, ']');
+  writeln('[', d:0:2, ']'); writeln('[', 2.5:0:0, ']'); writeln('[', 3.5:0:0, ']'); writeln('[', d:10:3, ']');
+end.

@@ -25,7 +25,9 @@ Per program:
 Statuses: match, pscal_compile, pscal_runtime, output_diff, exit_diff,
 pscal_timeout, and skip_* / fpc_* for programs that were not compared.
 Results are one JSON object per line; a rerun skips programs already
-recorded unless their status is named in --rerun.
+recorded unless their status is named in --rerun. Compared programs also
+carry wall times (fpc_run_s: the native run; pscal_s: compile plus run),
+rough figures from small test programs, not benchmarks.
 """
 
 import argparse
@@ -38,6 +40,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from collections import Counter, defaultdict
 
 SUFFIXES = (".pp", ".pas", ".lpr")
@@ -167,12 +170,23 @@ def screen(path, src):
     return None
 
 
+_last_elapsed = threading.local()
+
+
 def run(cmd, cwd, timeout, stdin_bytes=b""):
+    t0 = time.monotonic()
     try:
         p = subprocess.run(cmd, cwd=cwd, input=stdin_bytes, capture_output=True, timeout=timeout)
         return p.returncode, p.stdout, p.stderr, False
     except subprocess.TimeoutExpired as e:
         return None, e.stdout or b"", e.stderr or b"", True
+    finally:
+        _last_elapsed.value = time.monotonic() - t0
+
+
+def elapsed():
+    """Wall seconds of this thread's last run(), for the timing fields."""
+    return round(getattr(_last_elapsed, "value", 0.0), 4)
 
 
 NORMALISE = [
@@ -242,6 +256,7 @@ def check(path, args):
             rec.update(status="fpc_compile_fail", detail=signature((out + err).decode("latin-1")))
             return rec
         frc, fout, ferr, fto = run([exe], fpc_dir, args.run_timeout)
+        rec["fpc_run_s"] = elapsed()
         if fto:
             rec.update(status="fpc_timeout")
             return rec
@@ -249,6 +264,8 @@ def check(path, args):
             rec.update(status="fpc_unexpected_exit", detail=f"rc {frc}, test expects {expected_rc}")
             return rec
         prc, pout, perr, pto = run([args.pascal, "--no-cache", local], ps_dir, args.pscal_timeout)
+        # Compile plus run: PSCAL compiles on every --no-cache start.
+        rec["pscal_s"] = elapsed()
         ptext = perr.decode("latin-1", "replace")
         rec.update(fpc_rc=frc, pscal_rc=prc)
         if pto:

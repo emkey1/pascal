@@ -1,6 +1,6 @@
 --- Initialization ---
 globalInt: 10
-globalReal: 1.230000
+globalReal:  1.2300000000000000E+000
 globalBool: TRUE
 globalChar: A
 globalString: Initial String

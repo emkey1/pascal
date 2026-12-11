@@ -12,11 +12,11 @@ Val=0< :5 >    0< :1 >0<
 
 --- Testing Real Formatting (:width, :width:decimals) ---
 Positive Real Tests:
-Val=123.4567< :10:2 >    123.46< :7:1 >  123.5< :5:0 >  123< :10 >1.234567E+02<
+Val=123.4567< :10:2 >    123.46< :7:1 >  123.5< :5:0 >  123< :10 > 1.23E+002<
 Negative Real Tests:
-Val=-98.76< :8:1 >   -98.8< :5:0 >  -99< :12 >-9.876000E+01<
+Val=-98.76< :8:1 >   -98.8< :5:0 >  -99< :12 >-9.8760E+001<
 Zero Real Tests:
-Val=0.0< :8:2 >    0.00< :5 >0.000000E+00<
+Val=0.0< :8:2 >    0.00< :5 > 0.0E+000<
 
 --- Testing String Formatting (:width) ---
 Short String Tests:

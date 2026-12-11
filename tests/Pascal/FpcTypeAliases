@@ -1,0 +1,15 @@
+program FpcTypeAliases;
+{ Free Pascal's other type names, and packed/bitpacked layouts. }
+uses sysutils;
+type
+  TRec = packed record a: byte; b: dword; end;
+  TArr = bitpacked array[0..3] of boolean;
+var r: TRec; ar: TArr; ss: shortstring; c: ansichar; p: ptrint; u: ptruint; w: widestring;
+    i: integer;
+begin
+  r.a := 1; r.b := 4000000000; ar[2] := true; c := 'x'; p := -5; u := 7; w := 'wide';
+  ss := '';
+  for i := 1 to 300 do ss := ss + 'a';
+  writeln(r.a, ' ', r.b, ' ', ar[2], ' ', c, ' ', p, ' ', u, ' ', w, ' ', length(ss));
+  writeln(inttohex(255, 4), ' ', inttohex(-1, 4), ' ', inttohex(4096, 1));
+end.

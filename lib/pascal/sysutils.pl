@@ -53,6 +53,7 @@ function IsInfinite(Value: Real): Boolean;
 // 1E-12, Free Pascal's tolerance for Double.
 function IsZero(A: Real; Epsilon: Real = 0): Boolean;
 function SameValue(A, B: Real; Epsilon: Real = 0): Boolean;
+function IntToHex(Value: Int64; Digits: Integer): string;
 // BoolToStr(B) is '-1' or '0', as in Free Pascal; BoolToStr(B, True) is
 // 'True' or 'False'. StrToBool takes those, and 'Yes'/'No', any case, or a
 // number (0 is False); anything else raises EConvertError.
@@ -251,6 +252,29 @@ begin
     SameValue := (A - B) <= Epsilon
   else
     SameValue := (B - A) <= Epsilon;
+end;
+
+function IntToHex(Value: Int64; Digits: Integer): string;
+{ Value in upper-case hexadecimal, at least Digits digits. A negative value
+  is its two's complement: 32-bit when it fits a LongInt, as Free Pascal's
+  LongInt overload gives, 64-bit otherwise. }
+var
+  Width: Integer;
+begin
+  if Value < -2147483648 then
+    Width := 16
+  else if Value < 0 then begin
+    Width := 8;
+    Value := Value + 4294967296;
+  end
+  else begin
+    Width := 1;
+    while (Width < 16) and ((Value shr (4 * Width)) <> 0) do
+      Width := Width + 1;
+  end;
+  if Digits > Width then
+    Width := Digits;
+  IntToHex := HexStr(Value, Width);
 end;
 
 function BoolToStr(B: Boolean; UseBoolStrs: Boolean = False): string;

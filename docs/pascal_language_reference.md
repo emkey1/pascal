@@ -22,6 +22,8 @@ Comments may also carry simple directives. Placing `override builtin` inside a c
 function Length(const S: string): Integer; // override builtin length
 ```
 
+Free Pascal's assertion switch is honoured: `{$C+}` or `{$ASSERTIONS ON}` turns `Assert` on from that point, `{$C-}` or `{$ASSERTIONS OFF}` turns it off. Off is the default, as in Free Pascal, and an `Assert` written while assertions are off is not compiled at all, so its arguments are not evaluated. Other `{$...}` directives are ignored.
+
 The directive works with `//`, `{ ... }`, or `(* ... *)` comment styles. If you omit the identifier after `override builtin`, the next builtin routine that would have generated an override warning is silenced. Supplying an identifier (case-insensitive) restricts suppression to that specific routine name.
 
 #### **Keywords**
@@ -67,16 +69,21 @@ The language supports a variety of built-in data types:
 | `LongInt`, `Int64` | `TYPE_INT64` | 64-bit signed integer. |
 | `Byte` | `TYPE_BYTE` | 8-bit unsigned integer. |
 | `Word` | `TYPE_WORD` | 16-bit unsigned integer. |
-| `Cardinal` | `TYPE_UINT32` | 32-bit unsigned integer. |
+| `Cardinal`, `LongWord`, `DWord` | `TYPE_UINT32` | 32-bit unsigned integer. |
+| `PtrInt`, `SizeInt`, `NativeInt` | `TYPE_INT64` | Free Pascal's pointer-sized signed integer, 64-bit here. |
+| `PtrUInt`, `SizeUInt`, `NativeUInt` | `TYPE_UINT64` | Free Pascal's pointer-sized unsigned integer, 64-bit here. |
 | `Single` | `TYPE_FLOAT` | 32-bit floating-point number. |
 | `Real`, `Double` | `TYPE_DOUBLE` | 64-bit floating-point number. |
 | `Extended` | `TYPE_LONG_DOUBLE` | Extended precision floating-point number. |
-| `Char` | `TYPE_CHAR` | Unicode code point. |
-| `String`, `AnsiString` | `TYPE_STRING` | Dynamic-length or fixed-length string. `AnsiString` is another name for `String`, unless the program declares its own type of that name. |
+| `Char`, `AnsiChar` | `TYPE_CHAR` | Unicode code point. |
+| `String`, `AnsiString` | `TYPE_STRING` | Dynamic-length or fixed-length string. `AnsiString`, `RawByteString` and `UTF8String` are other names for `String`, and `ShortString` for `String[255]`. |
+| `UnicodeString`, `WideString` | `TYPE_UNICODE_STRING` | A string of Unicode characters. |
 | `Boolean` | `TYPE_BOOLEAN` | `True` or `False`. |
 | `Text`, `File` | `TYPE_FILE` | Represents a file handle. |
 | `Thread` | `TYPE_THREAD` | A handle identifying a VM thread. |
 | `MStream` | `TYPE_MEMORYSTREAM` | A dynamic in-memory stream of bytes. |
+
+Each of Free Pascal's other type names above is that name only while the program declares no type of its own by it. `packed` and `bitpacked` before `record`, `array`, `set` or `file` are accepted: they change only how Free Pascal lays a value out in memory, never what it holds.
 
 `ThreadSpawnBuiltin` and `ThreadPoolSubmit` expose the VM's worker pool directly.  The standard `Threading` unit provides small helpers so you can forward thread names or queue-only flags without hand-crafting records.  For example, `SpawnBuiltinNamed('delay', 'worker')` wraps `ThreadSpawnBuiltin` with a name, while `ThreadOptionsQueue('loader')` returns a record suitable for queuing a job via `ThreadPoolSubmit`.  Additional wrappers such as `ThreadStatusOk(t, true)` and `ThreadStatsCount` mirror the VM builtins for checking results and sampling pool metrics.
 
@@ -679,7 +686,7 @@ Names available with no declaration and no `uses` clause: `MaxInt` and
 `MaxLongint` (2147483647), `ErrOutput` (standard error, as `StdErr`), and
 `ExitCode`, the program's status when its main block ends or `Halt` is called
 with no status. The SysUtils conversions listed below, `SameText`, `IsNaN`,
-`IsInfinite`, `IsZero`, `SameValue`, `BoolToStr` and `StrToBool` also need no `uses` line: the unit is loaded when a program names
+`IsInfinite`, `IsZero`, `SameValue`, `BoolToStr`, `StrToBool` and `IntToHex` also need no `uses` line: the unit is loaded when a program names
 one of them. `IsZero(A, Epsilon)` and `SameValue(A, B, Epsilon)` come from Free Pascal's Math unit;
 an `Epsilon` of 0 (the default) means Free Pascal's tolerance for Double, 1E-12.
 
@@ -699,7 +706,8 @@ The Pascal front end exposes the PSCAL VM's built-ins, including:
 - String operations: `Length`, `Copy`, `Pos`, `StringOfChar`, `Concat`, `UpCase`, `ReadKey`, conversions (`IntToStr`, `RealToStr`).
 - Ordinals: `Ord`, `Chr`, `Succ`, `Pred`, `Low`, `High`, `Inc`, `Dec`. `Succ` and `Pred` give the next and the previous value of an integer, `Char`, `Boolean` or enumerated value, of the same type; stepping past the type's last or first value is a run-time error. They always take an argument, so a program may still name its own variables or fields `pred` and `succ`.
 - From SysUtils, with or without `uses SysUtils`: `StrToInt`, `StrToInt64`, `StrToFloat` (they raise `EConvertError` on text that is not a number, for a `try`..`except` to catch), `StrToIntDef`, `StrToInt64Def`, `StrToFloatDef` (a fallback value instead), `TryStrToInt`, `TryStrToInt64`, `TryStrToFloat` (a `Boolean` result and a `var` parameter), `FloatToStr`, and `UpperCase`, `LowerCase`, `Trim`. Blanks around a number are allowed and `'$FF'` is hexadecimal.
-- Math: `Sin`, `Cos`, `Tan`, `Sqrt`, `Ln`, `Exp`, `Abs`, `Odd`, `Round`, `Trunc`, `Random`.
+- Math: `Sin`, `Cos`, `Tan`, `Sqrt`, `Ln`, `Exp`, `Abs`, `Odd`, `Round`, `Trunc`, `Frac`, `Random`.
+- Free Pascal's System routines: `Include(S, X)` and `Exclude(S, X)` (the same as `S += [X]` and `S -= [X]`), `Concat(S1, S2, ...)` of strings and characters, `Lo(X)` and `Hi(X)` (the low and high half of `X` by its own size: nibbles of a `Byte`, bytes of a `Word`, words of a 32-bit integer, 32-bit halves of a 64-bit one), `HexStr(Value, Digits)` and `BinStr(Value, Digits)`, `RunError(Code)` (ends the program with status `Code`), and `Assert(Condition [, Message])`, which ends the program with status 227 and the message on standard error when the condition is false and assertions are on (see Comments). `IntToHex(Value, Digits)` comes with SysUtils, loaded on its first use. Like `Pred` and `Succ`, `Lo`, `Hi`, `Frac`, `Concat`, `HexStr` and `BinStr` always take arguments, so a variable of one of those names is still the program's own.
 - Memory: `New`, `Dispose`.
 - Console/text: `GotoXY`, `TextColor`, `TextBackground`, `ClrScr`, `WhereX`, `WhereY`.
 - Concurrency (see below): `spawn`, `join`, `mutex`, `rcmutex`, `lock`, `unlock`, `destroy`.

@@ -1,0 +1,17 @@
+program FpcAssertFails;
+{ With assertions on, a failed Assert ends the program with status 227 and
+  its message on standard error. Off (the default, as in Free Pascal) an
+  Assert is not compiled: its arguments are not evaluated. }
+function Noisy: Boolean;
+begin
+  writeln('evaluated');
+  Noisy := false;
+end;
+
+begin
+  Assert(Noisy, 'assertions are off here');
+  {$ASSERTIONS ON}
+  writeln('before');
+  Assert(1 > 2, 'one is not more than two');
+  writeln('never');
+end.

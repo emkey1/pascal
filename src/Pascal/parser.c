@@ -2073,7 +2073,7 @@ static bool pascalSourceNeedsSysUtils(Parser *parser, List *unit_list) {
     static const char *const names[] = {
         "strtoint", "strtoint64", "strtointdef", "strtoint64def", "strtofloat", "strtofloatdef",
         "trystrtoint", "trystrtoint64", "trystrtofloat", "floattostr",
-        "sametext", "isnan", "isinfinite", "iszero", "samevalue", "booltostr", "strtobool"
+        "sametext", "isnan", "isinfinite", "iszero", "samevalue", "booltostr", "strtobool", "inttohex"
     };
     if (!parser || !parser->lexer || !parser->lexer->text) return false;
     if (unit_list) {
@@ -2649,15 +2649,51 @@ AST *typeSpecifier(Parser *parser, int allowAnonymous) {
         return node;
     }
 
-    /* AnsiString is Free Pascal's name for the string type that `string`
-     * already is here, unless the program declares a type of that name. */
+    /* `packed` and `bitpacked` change only how Free Pascal lays a record,
+     * array, set or file out in memory, never a value: the type is the one
+     * that follows. */
     if (tokenTypeIsIdentifierLike(initialTokenType) && initialToken->value &&
-        strcasecmp(initialToken->value, "ansistring") == 0 && !lookupType("ansistring")) {
-        char *plain = strdup("string");
-        if (!plain) { EXIT_FAILURE_HANDLER(); }
-        free(initialToken->value);
-        initialToken->value = plain;
-        initialToken->length = strlen(plain);
+        (strcasecmp(initialToken->value, "packed") == 0 ||
+         strcasecmp(initialToken->value, "bitpacked") == 0) &&
+        !lookupType(initialToken->value)) {
+        Token *nextTok = peekToken(parser);
+        bool layoutOnly = nextTok && (nextTok->type == TOKEN_RECORD || nextTok->type == TOKEN_ARRAY ||
+                                      nextTok->type == TOKEN_SET ||
+                                      (tokenTypeIsIdentifierLike(nextTok->type) && nextTok->value &&
+                                       strcasecmp(nextTok->value, "file") == 0));
+        if (nextTok) freeToken(nextTok);
+        if (layoutOnly) {
+            eat(parser, initialTokenType);
+            return typeSpecifier(parser, allowAnonymous);
+        }
+    }
+
+    /* Free Pascal's other names for types this compiler has, unless the
+     * program declares a type of that name: AnsiString is `string`, DWord
+     * is LongWord, PtrInt is a 64-bit integer on a 64-bit target, and so on.
+     * ShortString is `string[255]`. */
+    bool shortString = false;
+    if (tokenTypeIsIdentifierLike(initialTokenType) && initialToken->value &&
+        !lookupType(initialToken->value)) {
+        static const char *const kFpcTypeAliases[][2] = {
+            {"ansistring", "string"},   {"rawbytestring", "string"},
+            {"utf8string", "string"},   {"shortstring", "string"},
+            {"widestring", "unicodestring"},
+            {"ansichar", "char"},       {"dword", "longword"},
+            {"ptrint", "int64"},        {"sizeint", "int64"},
+            {"nativeint", "int64"},     {"ptruint", "uint64"},
+            {"sizeuint", "uint64"},     {"nativeuint", "uint64"},
+        };
+        for (size_t i = 0; i < sizeof(kFpcTypeAliases) / sizeof(kFpcTypeAliases[0]); i++) {
+            if (strcasecmp(initialToken->value, kFpcTypeAliases[i][0]) != 0) continue;
+            shortString = (i == 3);
+            char *plain = strdup(kFpcTypeAliases[i][1]);
+            if (!plain) { EXIT_FAILURE_HANDLER(); }
+            free(initialToken->value);
+            initialToken->value = plain;
+            initialToken->length = strlen(plain);
+            break;
+        }
     }
 
     if (tokenTypeIsIdentifierLike(initialTokenType)) {
@@ -2895,6 +2931,14 @@ AST *typeSpecifier(Parser *parser, int allowAnonymous) {
                  if(!lengthNode || lengthNode->type == AST_NOOP) { errorParser(parser,"Bad string len expression"); free(typeNameCopy); freeAST(node); return NULL;}
                  if (!parser->current_token || parser->current_token->type != TOKEN_RBRACKET) { errorParser(parser,"Expected ] after string length"); free(typeNameCopy); freeAST(node); freeAST(lengthNode); return NULL;}
                  eat(parser, TOKEN_RBRACKET);
+                 setRight(node, lengthNode);
+            } else if (shortString) {
+                 Token *lenTok = newToken(TOKEN_INTEGER_CONST, "255",
+                                          initialToken->line, initialToken->column);
+                 AST *lengthNode = newASTNode(AST_NUMBER, lenTok);
+                 freeToken(lenTok);
+                 lengthNode->i_val = 255;
+                 setTypeAST(lengthNode, TYPE_INTEGER);
                  setRight(node, lengthNode);
             }
         } else if (strcasecmp(typeNameCopy, "textfile") == 0) {
@@ -3939,6 +3983,44 @@ static AST *withStatement(Parser *parser) {
     return result;
 }
 
+/* Include(S, X) and Exclude(S, X), the System routines, are S += [X]
+ * and S -= [X], unless the program declares a routine of that name. */
+static AST *pascalRewriteIncludeExclude(Parser *parser, AST *node) {
+    /* Assert(...) is checked only after {$C+} or {$ASSERTIONS ON}, as in Free
+     * Pascal; otherwise the call, its arguments included, is not compiled. */
+    if (node && node->type == AST_PROCEDURE_CALL && !node->left && node->token &&
+        node->token->value && strcasecmp(node->token->value, "assert") == 0 &&
+        !lookupProcedure("assert") && parser && parser->lexer &&
+        !parser->lexer->assertions_enabled) {
+        freeAST(node);
+        return newASTNode(AST_COMPOUND, NULL);
+    }
+    if (!node || node->type != AST_PROCEDURE_CALL || node->left ||
+        node->child_count != 2 || !node->token || !node->token->value ||
+        (strcasecmp(node->token->value, "include") != 0 &&
+         strcasecmp(node->token->value, "exclude") != 0) ||
+        lookupProcedure(node->token->value)) {
+        return node;
+    }
+    bool add = strcasecmp(node->token->value, "include") == 0;
+    Token *opTok = newToken(add ? TOKEN_PLUS : TOKEN_MINUS, add ? "+" : "-",
+                            node->token->line, node->token->column);
+    AST *assignNode = newASTNode(AST_ASSIGN, opTok);
+    freeToken(opTok);
+    AST *setNode = newASTNode(AST_SET, NULL);
+    setTypeAST(setNode, TYPE_SET);
+    AST *target = node->children[0];
+    AST *element = node->children[1];
+    node->children[0] = NULL;
+    node->children[1] = NULL;
+    node->child_count = 0;
+    addChild(setNode, element);
+    setLeft(assignNode, target);
+    setRight(assignNode, setNode);
+    freeAST(node);
+    return assignNode;
+}
+
 AST *statement(Parser *parser) {
     if (!parser || !parser->current_token) {
         return newASTNode(AST_NOOP, NULL);
@@ -4111,7 +4193,7 @@ AST *statement(Parser *parser) {
                     proc_call_node_to_use->child_capacity = 0;
                 }
                 pascalApplyDefaultArguments(parser, proc_call_node_to_use);
-                node = proc_call_node_to_use;
+                node = pascalRewriteIncludeExclude(parser, proc_call_node_to_use);
             }
             // Indirect call statement through a procedure-pointer expression held in
             // an array element, e.g. Pending[I]();  The callee expression becomes the
@@ -4390,7 +4472,8 @@ AST *procedureCall(Parser *parser) {
         if(args)freeAST(args); // Use freeAST
     } else {node->children=NULL;node->child_count=0; node->child_capacity=0;}
     pascalApplyDefaultArguments(parser, node);
-    return node;
+
+    return pascalRewriteIncludeExclude(parser, node);
 }
 
 AST *ifStatement(Parser *parser) {
@@ -5739,12 +5822,16 @@ AST *factor(Parser *parser) {
         else if (node->type == AST_VARIABLE) {
                 // <<<< MODIFICATION START >>>>
                 // Check for built-in functions FIRST, as they are a special case.
-                /* Pred and Succ always take an argument, so the bare name is a
-                 * program's own variable (a list's `pred` and `succ` links),
-                 * never a call. */
-                bool needsArgument = node->token && node->token->value &&
-                                     (strcasecmp(node->token->value, "pred") == 0 ||
-                                      strcasecmp(node->token->value, "succ") == 0);
+                /* Pred, Succ, Lo, Hi and the like always take an argument, so
+                 * the bare name is a program's own variable (a list's `pred`
+                 * and `succ` links, a range's `lo` and `hi`), never a call. */
+                static const char *const kNeedsArgument[] = {
+                    "pred", "succ", "lo", "hi", "frac", "hexstr", "binstr", "concat", NULL
+                };
+                bool needsArgument = false;
+                for (int k = 0; node->token && node->token->value && kNeedsArgument[k]; k++) {
+                    if (strcasecmp(node->token->value, kNeedsArgument[k]) == 0) needsArgument = true;
+                }
                 if (node->token && !needsArgument &&
                     isBuiltin(node->token->value) &&
                     getBuiltinType(node->token->value) == BUILTIN_TYPE_FUNCTION &&

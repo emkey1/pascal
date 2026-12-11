@@ -1,0 +1,14 @@
+program FpcSystemRoutines;
+{ Free Pascal System routines: Include, Exclude, Concat, Frac, HexStr,
+  BinStr, Lo, Hi, and Assert with a true condition. }
+var s: set of 0..9; w: word; q: int64; b: byte;
+begin
+  s := []; include(s, 3); include(s, 5); exclude(s, 3);
+  writeln(5 in s, 3 in s);
+  writeln(concat('a', 'b', 'c'), ' ', concat('x', 'y'), frac(-123.456):0:3, ' ', frac(2.25):0:2);
+  writeln(hexstr(255, 4), ' ', binstr(5, 8), ' ', hexstr(-1, 2));
+  w := $1234; q := $1122334455667788; b := $AB;
+  writeln(lo(w), ' ', hi(w), ' ', lo(q), ' ', hi(q), ' ', lo(b), ' ', hi(b));
+  assert(5 in s, 'never shown');
+  writeln('end');
+end.
