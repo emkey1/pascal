@@ -1,0 +1,54 @@
+program FpcConstHidesBuiltin;
+{ A program's own constant or variable hides a built-in function of the same
+  name wherever the bare name is used: as an argument, in an expression, as a
+  bound and as an index. }
+type
+  TFlags = array of Boolean;
+const
+  MAX = 10;
+var
+  Random: Integer;
+  flags: TFlags;
+  i: Integer;
+
+procedure Show(n: Integer);
+begin
+  WriteLn('Show ', n);
+end;
+
+function Twice(n: Integer): Integer;
+begin
+  Twice := 2 * n;
+end;
+
+function Smallest(a, b: Integer): Integer;
+const
+  Min = 1;
+begin
+  if a < b then Smallest := a else Smallest := b;
+  if Smallest < Min then Smallest := Min;
+end;
+
+function Build(limit: Integer): TFlags;
+var
+  r: TFlags;
+  k: Integer;
+begin
+  SetLength(r, limit + 1);
+  for k := 0 to limit do r[k] := Odd(k);
+  Build := r;
+end;
+
+begin
+  Show(MAX);
+  WriteLn(Twice(MAX));
+  WriteLn(MAX * 3 + 1);
+  Random := MAX - 4;
+  WriteLn(Random);
+  WriteLn(Smallest(-5, 3));
+  flags := Build(MAX);
+  for i := 1 to MAX do
+    if flags[i] then Write(i, ' ');
+  WriteLn;
+  WriteLn(flags[MAX]);
+end.

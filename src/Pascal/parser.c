@@ -382,6 +382,7 @@ static bool parserCurrentRoutineShadowsBuiltin(Parser *parser, const char *name)
     return false;
 }
 
+static bool parserValueShadowsFunction(Parser *parser, AST *identifierNode);
 static bool parserIdentifierResolvesToValue(Parser *parser, AST *identifierNode) {
     if (!parser || !identifierNode || identifierNode->type != AST_VARIABLE ||
         !identifierNode->token || !identifierNode->token->value) {
@@ -391,6 +392,11 @@ static bool parserIdentifierResolvesToValue(Parser *parser, AST *identifierNode)
     const char *name = identifierNode->token->value;
 
     if (parserCurrentRoutineShadowsBuiltin(parser, name)) {
+        return true;
+    }
+    /* A program's own constant or variable, in any enclosing declaration
+     * section, hides a built-in function: `const MAX = 1000`. */
+    if (parserValueShadowsFunction(parser, identifierNode)) {
         return true;
     }
 
