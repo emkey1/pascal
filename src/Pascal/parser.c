@@ -2177,10 +2177,24 @@ static void pascalLoadProgramUnit(Parser *main_parser, const char *unit_name, By
     }
 }
 
+static AST *buildProgramASTAfterHeader(Parser *main_parser, BytecodeChunk* chunk,
+                                      Token *copiedProgToken, AST *prog_name_node);
+
 AST *buildProgramAST(Parser *main_parser, BytecodeChunk* chunk) {
     main_parser->current_unit_name_context = NULL;
     main_parser->current_routine = NULL;
     resetCompilerConstants();
+    /* The `program Name;` header is optional, as in Free Pascal and Turbo
+     * Pascal: a file may start with uses, declarations or begin. */
+    if (main_parser->current_token && main_parser->current_token->type != TOKEN_PROGRAM) {
+        int line = main_parser->current_token->line;
+        int column = main_parser->current_token->column;
+        Token *progTok = newToken(TOKEN_PROGRAM, "program", line, column);
+        Token *nameTok = newToken(TOKEN_IDENTIFIER, "program", line, column);
+        AST *nameNode = newASTNode(AST_VARIABLE, nameTok);
+        freeToken(nameTok);
+        return buildProgramASTAfterHeader(main_parser, chunk, progTok, nameNode);
+    }
     Token *copiedProgToken = copyToken(main_parser->current_token);
     if (!copiedProgToken && main_parser->current_token) { /* Malloc error check */ EXIT_FAILURE_HANDLER(); }
     DEBUG_PRINT("buildProgramAST: About to eat PROGRAM. Current: %s ('%s')\n", main_parser->current_token ? tokenTypeToString(main_parser->current_token->type) : "NULL_TOKEN_TYPE", main_parser->current_token && main_parser->current_token->value ? main_parser->current_token->value : "NULL_TOKEN_VALUE");
@@ -2225,7 +2239,13 @@ AST *buildProgramAST(Parser *main_parser, BytecodeChunk* chunk) {
                 main_parser->current_token ? tokenTypeToString(main_parser->current_token->type) : "NULL_TOKEN_TYPE",
                 main_parser->current_token && main_parser->current_token->value ? main_parser->current_token->value : "NULL_TOKEN_VALUE");
     eat(main_parser, TOKEN_SEMICOLON);
+    return buildProgramASTAfterHeader(main_parser, chunk, copiedProgToken, prog_name_node);
+}
 
+/* Everything after `program Name;` (or where it would be). Takes ownership
+ * of copiedProgToken and prog_name_node. */
+static AST *buildProgramASTAfterHeader(Parser *main_parser, BytecodeChunk* chunk,
+                                      Token *copiedProgToken, AST *prog_name_node) {
     AST *uses_clause = NULL;
     List *unit_list = NULL;
 
