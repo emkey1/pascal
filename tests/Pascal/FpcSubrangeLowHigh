@@ -1,0 +1,9 @@
+program FpcSubrangeLowHigh;
+type K = (ka, kb, kc); R = 3..6;
+  T1 = low(R)..high(R); T2 = low(K)..high(K); T3 = ord('a')..ord('e');
+var x: array[low(K)..high(K)] of integer; y: array[low(R)..high(R)] of char;
+  z: array[low(boolean)..high(boolean)] of integer; v1: T1; v2: T2; v3: T3; a1: array[T1] of byte;
+begin
+  x[kb] := 5; y[4] := 'q'; z[true] := 2; v1 := 5; v2 := kc; v3 := 99; a1[6] := 1;
+  writeln(x[kb], y[4], z[true], ' ', v1, ' ', ord(v2), ' ', v3, ' ', length(a1), ' ', low(a1));
+end.

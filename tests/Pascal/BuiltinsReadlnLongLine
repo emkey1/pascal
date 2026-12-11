@@ -1,7 +1,9 @@
 program BuiltinsReadlnLongLine;
+{$H+} { long strings: this test is about strings past 255 characters }
 { readln/read used to split a line longer than 1023 bytes into several
   "lines" (and tokens), leaked the previous string on every call, and
-  ignored a string[N] variable's N. }
+  ignored a string[N] variable's N. Read into a string takes the rest of the
+  line, as in Free Pascal (the .out is fpc's). }
 var
   f: text;
   s, tok: string;

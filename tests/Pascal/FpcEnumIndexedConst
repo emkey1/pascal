@@ -1,0 +1,53 @@
+program FpcEnumIndexedConst;
+{$mode objfpc}{$H+}
+
+uses
+  SysUtils;
+
+type
+  TKind = (tkNumber, tkPlus, tkMinus, tkStar, tkSlash,
+    tkLParen, tkRParen, tkEnd);
+
+const
+  KindName: array[TKind] of string = ('number', 'plus', 'minus',
+    'star', 'slash', 'lparen', 'rparen', 'end');
+
+var
+  S: string;
+  I, Start: Integer;
+  Kind: TKind;
+  Number: Double;
+
+begin
+  S := '12 + 3.5 * (4 - 1)';
+  I := 1;
+  while I <= Length(S) do
+  begin
+    if S[I] = ' ' then
+      Inc(I)
+    else if S[I] in ['0'..'9', '.'] then
+    begin
+      Start := I;
+      while (I <= Length(S)) and (S[I] in ['0'..'9', '.']) do
+        Inc(I);
+      Number := StrToFloat(Copy(S, Start, I - Start));
+      WriteLn(KindName[tkNumber], ': ', Number:0:1);
+    end
+    else
+    begin
+      case S[I] of
+        '+': Kind := tkPlus;
+        '-': Kind := tkMinus;
+        '*': Kind := tkStar;
+        '/': Kind := tkSlash;
+        '(': Kind := tkLParen;
+        ')': Kind := tkRParen;
+      else
+        raise Exception.CreateFmt('unexpected %s at %d', [S[I], I]);
+      end;
+      WriteLn(KindName[Kind]);
+      Inc(I);
+    end;
+  end;
+  WriteLn(KindName[tkEnd]);
+end.

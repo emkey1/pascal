@@ -1,0 +1,19 @@
+program FpcFillChar;
+{$mode objfpc}
+type TR = record a: integer; b: byte; c: boolean; d: double; end;
+var a: array[0..9] of longword; b: array[1..5] of integer; c: array[0..3] of char;
+  bb: array[0..7] of byte; bo: array[0..2] of boolean; r: TR; x: int64; w: word;
+  da: array of integer; i: integer;
+begin
+  for i := 0 to 9 do a[i] := i;
+  fillchar(a, sizeof(a), #0); writeln(a[0], ' ', a[9]);
+  fillchar(b, sizeof(b), $FF); writeln(b[1], ' ', b[5]);
+  fillchar(c, sizeof(c), 'x'); writeln(c[0], c[3]);
+  fillchar(bb, sizeof(bb), 7); writeln(bb[0] + bb[7]);
+  fillchar(bb[2], 3, 1); writeln(bb[1], bb[2], bb[4], bb[5]);
+  fillchar(bo, sizeof(bo), 1); writeln(bo[0], ' ', bo[2]);
+  r.a := 5; r.d := 3.5; fillchar(r, sizeof(r), 0); writeln(r.a, ' ', r.b, ' ', r.c, ' ', r.d:0:1);
+  x := 9; fillchar(x, sizeof(x), 1); writeln(x);
+  w := 0; fillchar(w, sizeof(w), $12); writeln(w);
+  setlength(da, 4); fillchar(da[0], 4 * sizeof(integer), 2); writeln(da[0], ' ', da[3]);
+end.

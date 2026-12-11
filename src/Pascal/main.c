@@ -181,6 +181,7 @@ void initSymbolSystem(void) {
         EXIT_FAILURE_HANDLER();
     }
     insertStandardStreamSymbols();
+    insertPascalTextStreamSymbols();
     DEBUG_PRINT("[DEBUG MAIN] Created global symbol table %p.\n", (void*)globalSymbols);
 
     insertGlobalSymbol("TextAttr", TYPE_BYTE, NULL);

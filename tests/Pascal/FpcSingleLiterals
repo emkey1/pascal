@@ -1,0 +1,41 @@
+program FpcSingleLiterals;
+{ Free Pascal types a real literal exactly representable in Single (1.0, 1.5,
+  1e10) as Single, others (0.1) as Double; Single with Single or an integer
+  is computed in Single. The .out is fpc's. }
+const
+  c1 = 2.0 / 3.0;   { single / single }
+  c2 = 2 / 3;       { int / int }
+  c3 = 0.1;         { not exact in single }
+  c4 = 1.5;
+  c5 = 1.0 / 3;     { single / int }
+  c6 = 0.1 + 1.0;
+var k: longint; d: double; s: single;
+begin
+  k := 3; d := 3.0;
+  writeln(c1:0:17, ' ', sizeof(c1));
+  writeln(c2:0:17, ' ', sizeof(c2));
+  writeln(c3:0:17, ' ', sizeof(c3));
+  writeln(c4:0:17, ' ', sizeof(c4));
+  writeln(c5:0:17, ' ', sizeof(c5));
+  writeln(c6:0:17, ' ', sizeof(c6));
+  writeln(1.0 / k:0:17, ' ', sizeof(1.0 / k));
+  writeln(k / 3:0:17, ' ', sizeof(k / 3));
+  writeln(1.0 / d:0:17, ' ', sizeof(1.0 / d));
+  writeln(k + 0.5:0:17, ' ', sizeof(k + 0.5));
+  writeln(k * 1.0:0:17, ' ', sizeof(k * 1.0));
+  writeln(0.1 * k:0:17, ' ', sizeof(0.1 * k));
+  writeln(sqrt(k):0:17, ' ', sizeof(sqrt(k)));
+  writeln(sqrt(2.0):0:17, ' ', sizeof(sqrt(2.0)));
+  writeln(sin(1.0):0:17, ' ', sizeof(sin(1.0)));
+  writeln(1.0:0:17, ' ', sizeof(1.0));
+  writeln(1e10:0:3, ' ', sizeof(1e10));
+  writeln(16777217.0:0:3, ' ', sizeof(16777217.0));
+  s := 1.0; writeln(s / k:0:17, ' ', sizeof(s / k));
+  d := 1.0 / k; writeln(d:0:17);
+  d := 1.0 / 3; writeln(d:0:17);
+  writeln(trunc(1.0/k * 3000000):0, ' ', round(1.0/k*3));
+  writeln(1.0/k = 1/3);
+  writeln(-1.0/k:0:17);
+  writeln(abs(-0.5)*k:0:17, ' ', sizeof(abs(-0.5)*k));
+  writeln(k div 2 * 0.5:0:17);
+end.

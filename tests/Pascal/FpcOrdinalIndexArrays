@@ -1,0 +1,22 @@
+program FpcOrdinalIndexArrays;
+{ array[T] for an ordinal type T is array[Low(T)..High(T)]; Low and High of
+  an enumeration-indexed array are values of the enumeration. }
+type
+  TK = (ka, kb, kc);
+  R = 3..6;
+var
+  x: array[TK, Boolean] of Integer;
+  y: array[R] of Char;
+  w: array[Char] of Integer;
+  e: array[ka..kc] of Integer;
+  k: TK;
+begin
+  x[kc, True] := 7;
+  y[6] := 'z';
+  w['a'] := 1;
+  writeln(x[kc, True], y[6], w['a'], ' ', Length(y), ' ', Length(w), ' ', Ord(High(x)));
+  writeln(Low(e) = ka, ' ', High(e) = kc);
+  for k := Low(e) to High(e) do
+    e[k] := Ord(k) * 10;
+  writeln(e[kc]);
+end.

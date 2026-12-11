@@ -1,0 +1,10 @@
+number: 12.0
+plus
+number: 3.5
+star
+lparen
+number: 4.0
+minus
+number: 1.0
+rparen
+end

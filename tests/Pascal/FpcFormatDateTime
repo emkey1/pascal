@@ -1,0 +1,19 @@
+program FpcFormatDateTime;
+{$mode objfpc}{$H+}
+uses SysUtils;
+var t: TDateTime;
+procedure P(const f: string);
+begin
+  writeln('[', f, '] ', FormatDateTime(f, t));
+end;
+begin
+  t := EncodeDate(2026, 3, 7) + EncodeTime(14, 5, 9, 42);
+  P('c'); P('d dd ddd dddd'); P('ddddd'); P('dddddd'); P('m mm mmm mmmm'); P('y yy yyy yyyy');
+  P('h hh n nn s ss z zzz'); P('t'); P('tt'); P('hh:mm:ss'); P('h:m'); P('NN:SS.ZZZ');
+  P('am/pm hh'); P('a/p h'); P('ampm'); P('yyyy/mm/dd'); P('"lit" ''q'' x'); P('');
+  P('mm:ss'); P('hh mm'); P('dd/mm/yyyy hh:nn');
+  t := EncodeDate(2026, 12, 25);
+  P('c'); P('hh:nn');
+  t := EncodeTime(0, 0, 1, 5);
+  P('c'); P('NN:SS.ZZZ'); P('am/pm h');
+end.

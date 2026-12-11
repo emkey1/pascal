@@ -9,9 +9,10 @@
 static int isConst(AST* n, double* out, int* is_float) {
     if (!n) return 0;
     if (n->type == AST_NUMBER && n->token) {
-        if (n->var_type == TYPE_REAL || n->token->type == TOKEN_REAL_CONST) {
+        if (n->var_type == TYPE_REAL || n->var_type == TYPE_FLOAT || n->token->type == TOKEN_REAL_CONST) {
             if (out) *out = strtod(n->token->value, NULL);
-            if (is_float) *is_float = 1;
+            /* 2: a Single (see the parser's literal typing), 1: a Double. */
+            if (is_float) *is_float = (n->var_type == TYPE_FLOAT) ? 2 : 1;
         } else {
             long long v;
             if (n->token->type == TOKEN_HEX_CONST)
@@ -34,16 +35,23 @@ static AST* foldBinary(AST* node) {
     double lv, rv; int lf, rf;
     if (!isConst(node->left, &lv, &lf) || !isConst(node->right, &rv, &rf))
         return node;
-    if ((lf && !rf) || (!lf && rf))
-        return node; // Avoid folding mixed int/real expressions
+    int result_is_single = (lf == 2 || rf == 2) && lf != 1 && rf != 1;
+    if (((lf && !rf) || (!lf && rf)) && !result_is_single)
+        return node; // Avoid folding mixed int/real expressions (Single with an integer folds)
     double res = 0;
     int result_is_float = lf || rf;
+    /* Free Pascal: Single with Single or an integer is computed in Single,
+     * anything with a Double in Double, integer / integer in Double. */
     int result_is_bool = 0;
     switch (node->token->type) {
-        case TOKEN_PLUS: res = lv + rv; break;
-        case TOKEN_MINUS: res = lv - rv; break;
-        case TOKEN_MUL: res = lv * rv; break;
-        case TOKEN_SLASH: res = lv / rv; result_is_float = 1; break;
+        case TOKEN_PLUS: res = result_is_single ? (double)((float)lv + (float)rv) : lv + rv; break;
+        case TOKEN_MINUS: res = result_is_single ? (double)((float)lv - (float)rv) : lv - rv; break;
+        case TOKEN_MUL: res = result_is_single ? (double)((float)lv * (float)rv) : lv * rv; break;
+        case TOKEN_SLASH:
+            if (rv == 0.0) return node;   /* left for the compiler's error */
+            res = result_is_single ? (double)((float)lv / (float)rv) : lv / rv;
+            result_is_float = 1;
+            break;
         case TOKEN_INT_DIV:
             if (lf || rf) return node;
             res = (double)((long long)lv / (long long)rv);
@@ -60,8 +68,26 @@ static AST* foldBinary(AST* node) {
         case TOKEN_LESS_EQUAL: res = (lv <= rv); result_is_bool = 1; break;
         case TOKEN_GREATER: res = (lv > rv); result_is_bool = 1; break;
         case TOKEN_GREATER_EQUAL: res = (lv >= rv); result_is_bool = 1; break;
-        case TOKEN_AND: res = ((lv != 0) && (rv != 0)); result_is_bool = 1; break;
-        case TOKEN_OR: res = ((lv != 0) || (rv != 0)); result_is_bool = 1; break;
+        case TOKEN_AND:
+        case TOKEN_OR: {
+            int left_is_bool = node->left &&
+                (node->left->type == AST_BOOLEAN || node->left->var_type == TYPE_BOOLEAN);
+            int right_is_bool = node->right &&
+                (node->right->type == AST_BOOLEAN || node->right->var_type == TYPE_BOOLEAN);
+            int is_and = node->token->type == TOKEN_AND;
+            if (left_is_bool && right_is_bool) {
+                res = is_and ? ((lv != 0) && (rv != 0)) : ((lv != 0) || (rv != 0));
+                result_is_bool = 1;
+            } else if (!left_is_bool && !right_is_bool && !lf && !rf) {
+                /* 5 and 3 is 1, 6 or 1 is 7: bitwise on integers. */
+                long long li = (long long)lv, ri = (long long)rv;
+                res = (double)(is_and ? (li & ri) : (li | ri));
+                result_is_float = 0;
+            } else {
+                return node;
+            }
+            break;
+        }
         case TOKEN_XOR: {
             if (lf || rf) return node; // No folding for real operands
             int left_is_bool = node->left &&
@@ -100,7 +126,7 @@ static AST* foldBinary(AST* node) {
         t = newToken(TOKEN_REAL_CONST, buf, line, col);
         newNode = newASTNode(AST_NUMBER, t);
         freeToken(t);
-        setTypeAST(newNode, TYPE_REAL);
+        setTypeAST(newNode, result_is_single ? TYPE_FLOAT : TYPE_REAL);
     } else {
         char buf[64];
         long long iv = (long long)res;
@@ -185,7 +211,7 @@ static AST* foldUnary(AST* node) {
         t = newToken(TOKEN_REAL_CONST, buf, line, col);
         newNode = newASTNode(AST_NUMBER, t);
         freeToken(t);
-        setTypeAST(newNode, TYPE_REAL);
+        setTypeAST(newNode, vf == 2 ? TYPE_FLOAT : TYPE_REAL);
     } else {
         char buf[64];
         long long iv = (long long)res;

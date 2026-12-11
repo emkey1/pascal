@@ -1,4 +1,5 @@
 program PrintfConversions;
+{$H+} { long strings: this test is about strings past 255 characters }
 var s: string; i: integer; big: int64;
 begin
   s := '';

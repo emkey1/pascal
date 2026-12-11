@@ -1087,6 +1087,14 @@ static AST *desugarNodeInner(AST *node, VarType currentFunctionType, ThrowDesuga
             freeAST(node);
             return literal;
         }
+        if (strcasecmp(name, "StdInputHandle") == 0 || strcasecmp(name, "StdOutputHandle") == 0 ||
+            strcasecmp(name, "StdErrorHandle") == 0) {
+            long long h = strcasecmp(name, "StdInputHandle") == 0 ? 0
+                        : strcasecmp(name, "StdOutputHandle") == 0 ? 1 : 2;
+            AST *literal = createNumberLiteral(h, TYPE_INTEGER, nodeLine(node));
+            freeAST(node);
+            return literal;
+        }
         if (strcasecmp(name, "ErrOutput") == 0) {
             AST *err = createVarRef("stderr", TYPE_FILE, NULL, nodeLine(node));
             freeAST(node);

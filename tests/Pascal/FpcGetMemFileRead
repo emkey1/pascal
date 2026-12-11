@@ -1,0 +1,35 @@
+program FpcGetMemFileRead;
+{ GetMem/AllocMem/FreeMem on typed pointers (PSCAL pointers address values,
+  so GetMem takes the pointer's type, as New does), SetTextBuf, and SysUtils'
+  FileRead from StdInputHandle. The .out is fpc's. }
+{$mode objfpc}
+uses sysutils;
+type TArr = array[0..9] of integer; PArr = ^TArr;
+  PNode = ^TNode; TNode = record l, r: PNode; i: longint; end;
+var q: PArr; i: integer; buf: array[0..1023] of char; bb: array[1..16] of byte; n: longint;
+    tb: array[1..4096] of char; nd: PNode;
+function Mk(v: longint): PNode;
+begin
+  Result := GetMem(SizeOf(TNode));
+  Result^.l := nil; Result^.i := v;
+end;
+begin
+  SetTextBuf(input, tb);
+  SetTextBuf(output, tb, 1024);
+  GetMem(q, 10 * SizeOf(integer));
+  for i := 0 to 9 do q^[i] := i * i;
+  writeln(q^[3], ' ', q^[9]);
+  FreeMem(q);
+  q := AllocMem(40);
+  writeln(q^[5]);
+  q^[0] := 7; writeln(q^[0]);
+  FreeMem(q, 40);
+  nd := Mk(42); writeln(nd^.i, ' ', nd^.l = nil); FreeMem(nd, SizeOf(TNode));
+  FreeMem(GetMem(100));
+  n := FileRead(StdInputHandle, buf, 5);
+  writeln('read ', n);
+  for i := 0 to n - 1 do write(buf[i]);
+  writeln;
+  n := FileRead(StdInputHandle, bb, 16);
+  writeln('read ', n, ' ', bb[1], ' ', bb[n]);
+end.

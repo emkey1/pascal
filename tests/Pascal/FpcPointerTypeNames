@@ -1,0 +1,10 @@
+program FpcPointerTypeNames;
+var b: boolean; pb: PBoolean; i: integer; pi: PInteger; d: double; pd: PDouble;
+    q: qword; pq: PQWord; w: word; pw: PWord; e: extended; pe: PExtended; c: cardinal; pc: PCardinal;
+    s: single; ps: PSingle; n: int64; pn: PInt64; u: uint64; pu: PUInt64;
+begin
+  pb := @b; pb^ := true; pi := @i; pi^ := 42; pd := @d; pd^ := 2.5;
+  pq := @q; pq^ := 7; pw := @w; pw^ := 9; pe := @e; pe^ := 1.5; pc := @c; pc^ := 3;
+  ps := @s; ps^ := 0.25; pn := @n; pn^ := -5; pu := @u; pu^ := 11;
+  writeln(b, ' ', i, ' ', d:0:1, ' ', q, ' ', w, ' ', e:0:1, ' ', c, ' ', s:0:2, ' ', n, ' ', u);
+end.

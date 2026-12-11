@@ -1,0 +1,19 @@
+program FpcInputRedirect;
+{ assign(input, f) + reset(input) makes Read, Readln, Eof and Eoln without a
+  file use f, as in Free Pascal (a common contest idiom). }
+var x: integer; f: text;
+begin
+  assign(f, 'fpc_input_redirect.tmp');
+  rewrite(f);
+  writeln(f, 1); writeln(f, 2); writeln(f, 3);
+  close(f);
+  assign(input, 'fpc_input_redirect.tmp');
+  reset(input);
+  readln(x); writeln('a ', x);
+  readln(input, x); writeln('b ', x);
+  writeln(eof(input), ' ', eof);
+  readln(x); writeln('c ', x);
+  writeln(eof(input), ' ', eof);
+  close(input);
+  erase(f);
+end.

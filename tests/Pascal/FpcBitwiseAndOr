@@ -1,0 +1,10 @@
+program FpcBitwiseAndOr;
+{ and/or on Byte, Word and Int64 (and constant integers) are bitwise; they
+  were taken as Boolean, so b and 15 was TRUE. The .out is fpc's. }
+const c = 5 and 3; d = 6 or 1;
+var i: int64; w: word; b: byte; ok: boolean;
+begin
+  i := 12; w := 10; b := $d4; ok := true;
+  writeln(c, ' ', d, ' ', 5 or 2, ' ', i and 4, ' ', w or 1, ' ', i xor 5, ' ', b and 15, ' ', (b shr 4) or 1);
+  writeln(ok and (b > 3), ' ', true and false, ' ', ok or false);
+end.

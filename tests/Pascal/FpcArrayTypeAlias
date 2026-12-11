@@ -1,0 +1,19 @@
+program FpcArrayTypeAlias;
+{ A variable of a type that names an array type (B = A) is that array; it was
+  set up as an empty one. The .out is fpc's. }
+type A = array[0..3] of Byte; B = A;
+var g: B; h: A;
+procedure P;
+var d: B; e: A;
+begin
+  e[1] := 6; writeln('e ', e[1]);
+  d[1] := 5; writeln('d ', d[1]);
+end;
+function F: B;
+begin F[2] := 9; end;
+begin
+  h[0] := 2; writeln('h ', h[0]);
+  g[0] := 3; writeln('g ', g[0]);
+  P;
+  g := F; writeln(g[2]);
+end.

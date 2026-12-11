@@ -16,6 +16,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 #include <strings.h>
 #include <limits.h>
 #include <stdint.h>
@@ -895,6 +896,75 @@ AST *parseArrayType(Parser *parser) {
             errorParser(parser, "Invalid lower bound expression for array");
             freeAST(indexList);
             return NULL;
+        }
+
+        /* array[T] for an ordinal type T (an enumeration, a subrange type,
+         * Boolean, Char, Byte...) is array[Low(T)..High(T)]. */
+        if (parser->current_token &&
+            (parser->current_token->type == TOKEN_RBRACKET || parser->current_token->type == TOKEN_COMMA) &&
+            (lower_expr_node->type == AST_VARIABLE || lower_expr_node->type == AST_TYPE_REFERENCE ||
+             lower_expr_node->type == AST_PROCEDURE_CALL) && lower_expr_node->token &&
+            lower_expr_node->token->value && !lower_expr_node->left && lower_expr_node->child_count == 0) {
+            const char *tname = lower_expr_node->token->value;
+            AST *t = lookupType(tname);
+            for (int guard = 0; t && guard < 16; guard++) {
+                if (t->type == AST_TYPE_DECL && t->left) { t = t->left; continue; }
+                if (t->type == AST_TYPE_REFERENCE && t->right) { t = t->right; continue; }
+                if (t->type == AST_TYPE_REFERENCE && t->token && t->token->value) {
+                    AST *n = lookupType(t->token->value);
+                    if (!n || n == t) break;
+                    t = n;
+                    continue;
+                }
+                break;
+            }
+            AST *lo = NULL, *hi = NULL;
+            if (t && t->type == AST_SUBRANGE && t->left && t->right) {
+                lo = copyAST(t->left);
+                hi = copyAST(t->right);
+            } else if ((t && t->type == AST_ENUM_TYPE) ||
+                       (!t && (strcasecmp(tname, "boolean") == 0 || strcasecmp(tname, "char") == 0 ||
+                               strcasecmp(tname, "ansichar") == 0 || strcasecmp(tname, "byte") == 0 ||
+                               strcasecmp(tname, "shortint") == 0 || strcasecmp(tname, "word") == 0 ||
+                               strcasecmp(tname, "smallint") == 0))) {
+                Token *lowTok = newToken(TOKEN_IDENTIFIER, "low", lower_expr_node->token->line,
+                                         lower_expr_node->token->column);
+                Token *highTok = newToken(TOKEN_IDENTIFIER, "high", lower_expr_node->token->line,
+                                          lower_expr_node->token->column);
+                lo = newASTNode(AST_PROCEDURE_CALL, lowTok);
+                hi = newASTNode(AST_PROCEDURE_CALL, highTok);
+                freeToken(lowTok);
+                freeToken(highTok);
+                addChild(lo, copyAST(lower_expr_node));
+                addChild(hi, copyAST(lower_expr_node));
+            }
+            if (lo && hi) {
+                Value lo_eval = evaluateCompileTimeValue(lo);
+                Value hi_eval = evaluateCompileTimeValue(hi);
+                VarType rt = TYPE_UNKNOWN;
+                bool ok = validateSubrangeBounds(parser, &lo_eval, &hi_eval, &rt);
+                freeValue(&lo_eval);
+                freeValue(&hi_eval);
+                freeAST(lower_expr_node);
+                if (!ok) {
+                    freeAST(lo);
+                    freeAST(hi);
+                    freeAST(indexList);
+                    return NULL;
+                }
+                AST *range = newASTNode(AST_SUBRANGE, NULL);
+                setLeft(range, lo);
+                setRight(range, hi);
+                setTypeAST(range, rt);
+                addChild(indexList, range);
+                if (parser->current_token && parser->current_token->type == TOKEN_COMMA) {
+                    eat(parser, TOKEN_COMMA);
+                    continue;
+                }
+                break;
+            }
+            if (lo) freeAST(lo);
+            if (hi) freeAST(hi);
         }
 
         Value lower_eval = evaluateCompileTimeValue(lower_expr_node);
@@ -2606,6 +2676,29 @@ static bool initializerIsRecordConstant(Parser *parser) {
     return result;
 }
 
+/* At '(' of an untyped constant: true when the parentheses hold a list,
+ * `(1, 2, 3)`; false for a parenthesised expression, `(1 shl 1) or 2`. */
+static bool parenthesesHoldList(Parser *parser) {
+    if (!parser || !parser->current_token || parser->current_token->type != TOKEN_LPAREN) {
+        return false;
+    }
+    Lexer saved = *(parser->lexer);
+    int depth = 1;
+    bool list = false;
+    for (int guard = 0; guard < 100000 && depth > 0; guard++) {
+        Token *t = getNextToken(parser->lexer);
+        if (!t) break;
+        TokenType tt = t->type;
+        freeToken(t);
+        if (tt == TOKEN_EOF) break;
+        if (tt == TOKEN_LPAREN || tt == TOKEN_LBRACKET) depth++;
+        else if (tt == TOKEN_RPAREN || tt == TOKEN_RBRACKET) depth--;
+        else if (depth == 1 && (tt == TOKEN_COMMA || tt == TOKEN_COLON)) { list = true; break; }
+    }
+    *(parser->lexer) = saved;
+    return list;
+}
+
 AST *constDeclaration(Parser *parser) {
 #ifdef DEBUG
     if (parser && parser->current_token) {
@@ -2651,7 +2744,8 @@ AST *constDeclaration(Parser *parser) {
 
     AST *val_node = NULL;
     if (parser->current_token && parser->current_token->type == TOKEN_LPAREN &&
-        !initializerIsRecordConstant(parser) && !typeIsScalarForInitializer(type_node)) {
+        !initializerIsRecordConstant(parser) && !typeIsScalarForInitializer(type_node) &&
+        (type_node || parenthesesHoldList(parser))) {
         val_node = parseArrayInitializer(parser);
     } else {
         val_node = expression(parser);
@@ -2809,6 +2903,44 @@ AST *typeSpecifier(Parser *parser, int allowAnonymous) {
      * is LongWord, PtrInt is a 64-bit integer on a 64-bit target, and so on.
      * ShortString is `string[255]`. */
     bool shortString = false;
+    /* Plain `string` is a ShortString unless {$H+} (or Delphi mode) is on,
+     * as in Free Pascal: string[255]. */
+    if (tokenTypeIsIdentifierLike(initialTokenType) && initialToken->value &&
+        strcasecmp(initialToken->value, "string") == 0 &&
+        parser->lexer && !parser->lexer->long_strings) {
+        shortString = true;
+    }
+    /* Free Pascal's predefined typed pointers (System's PBoolean = ^Boolean,
+     * PInteger, PDouble...), unless the program declares the name. PChar
+     * and PAnsiChar are not here: theirs is C-string meaning. */
+    if (tokenTypeIsIdentifierLike(initialTokenType) && initialToken->value &&
+        (initialToken->value[0] == 'p' || initialToken->value[0] == 'P') &&
+        !lookupType(initialToken->value)) {
+        static const char *const kFpcPointerTypes[][2] = {
+            {"pboolean", "boolean"},   {"pbyte", "byte"},         {"pshortint", "shortint"},
+            {"psmallint", "smallint"}, {"pword", "word"},         {"pinteger", "integer"},
+            {"plongint", "longint"},   {"plongword", "longword"}, {"pcardinal", "cardinal"},
+            {"pdword", "longword"},    {"pint64", "int64"},       {"pqword", "qword"},
+            {"puint64", "uint64"},     {"psingle", "single"},     {"pdouble", "double"},
+            {"preal", "real"},         {"pextended", "extended"}, {"pnativeint", "int64"},
+            {"pnativeuint", "uint64"}, {"pptrint", "int64"},      {"pptruint", "uint64"},
+            {"psizeint", "int64"},     {"psizeuint", "uint64"},
+        };
+        for (size_t i = 0; i < sizeof(kFpcPointerTypes) / sizeof(kFpcPointerTypes[0]); i++) {
+            if (strcasecmp(initialToken->value, kFpcPointerTypes[i][0]) != 0) continue;
+            Token *baseTok = newToken(TOKEN_IDENTIFIER, kFpcPointerTypes[i][1], initialToken->line,
+                                      initialToken->column);
+            AST *baseNode = newASTNode(AST_VARIABLE, baseTok);
+            freeToken(baseTok);
+            AST *known = lookupType(kFpcPointerTypes[i][1]);
+            setTypeAST(baseNode, known ? known->var_type : TYPE_VOID);
+            eat(parser, initialTokenType);
+            AST *ptrNode = newASTNode(AST_POINTER_TYPE, NULL);
+            setRight(ptrNode, baseNode);
+            setTypeAST(ptrNode, TYPE_POINTER);
+            return ptrNode;
+        }
+    }
     if (tokenTypeIsIdentifierLike(initialTokenType) && initialToken->value &&
         !lookupType(initialToken->value)) {
         static const char *const kFpcTypeAliases[][2] = {
@@ -2835,6 +2967,15 @@ AST *typeSpecifier(Parser *parser, int allowAnonymous) {
     if (tokenTypeIsIdentifierLike(initialTokenType)) {
         Token *nextTok = peekToken(parser);
         bool isSubrange = (nextTok && nextTok->type == TOKEN_DOTDOT);
+        /* Low(T)..High(T), Ord('a')..Ord('z'): a bound that is a constant
+         * function's call. */
+        if (!isSubrange && nextTok && nextTok->type == TOKEN_LPAREN && initialToken->value &&
+            !lookupType(initialToken->value) &&
+            (strcasecmp(initialToken->value, "low") == 0 || strcasecmp(initialToken->value, "high") == 0 ||
+             strcasecmp(initialToken->value, "ord") == 0 || strcasecmp(initialToken->value, "chr") == 0 ||
+             strcasecmp(initialToken->value, "succ") == 0 || strcasecmp(initialToken->value, "pred") == 0)) {
+            isSubrange = true;
+        }
         if (nextTok) {
             freeToken(nextTok);
         }
@@ -4544,6 +4685,22 @@ AST *assignmentStatement(Parser *parser, AST *parsedLValue) {
         return newASTNode(AST_NOOP, NULL);
     }
 
+    /* p := GetMem(n) / AllocMem(n): a PSCAL pointer addresses a value, so the
+     * allocation takes its type from p, as New(p) does: GetMem(p, n). */
+    if (opType == TOKEN_ASSIGN && rhs->type == AST_PROCEDURE_CALL && !rhs->left &&
+        rhs->child_count == 1 && rhs->token && rhs->token->value &&
+        (strcasecmp(rhs->token->value, "getmem") == 0 ||
+         strcasecmp(rhs->token->value, "allocmem") == 0) &&
+        !lookupProcedure(rhs->token->value)) {
+        AST *size = rhs->children[0];
+        rhs->children[0] = NULL;
+        rhs->child_count = 0;
+        addChild(rhs, parsedLValue);
+        addChild(rhs, size);
+        setTypeAST(rhs, TYPE_VOID);
+        return rhs;
+    }
+
     if (opType == TOKEN_ASSIGN) {
         AST *assignNode = newASTNode(AST_ASSIGN, NULL);
         setLeft(assignNode, parsedLValue);
@@ -5836,7 +5993,17 @@ AST *factor(Parser *parser) {
         Token* c = copyToken(initialToken);
         eat(parser, initialTokenType); // Eat the number token
         node = newASTNode(AST_NUMBER, c); freeToken(c);
-        setTypeAST(node, (initialTokenType == TOKEN_REAL_CONST) ? TYPE_REAL : TYPE_INTEGER);
+        VarType literalType = TYPE_INTEGER;
+        if (initialTokenType == TOKEN_REAL_CONST) {
+            /* Free Pascal types a real literal by its value: one a Single holds
+             * exactly (1.0, 0.5, 1e10) is a Single, any other (0.1) a Double. */
+            double v = node->token && node->token->value ? strtod(node->token->value, NULL) : 0.0;
+            float fv = (float)v;
+            literalType = (isfinite(v) && isfinite(fv) && (double)fv == v &&
+                           !(parser->lexer && parser->lexer->min_fp_const_double))
+                              ? TYPE_FLOAT : TYPE_REAL;
+        }
+        setTypeAST(node, literalType);
         return node; // <<< RETURN IMMEDIATELY
 
     } else if (initialTokenType == TOKEN_STRING_CONST) {

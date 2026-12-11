@@ -1,0 +1,10 @@
+program FpcUpCaseString;
+{ UpCase of a string is the string in capitals (Free Pascal's string form);
+  of a char, a char. The .out is fpc's. }
+{$H+}
+var c: char; s: string;
+begin
+  c := upcase('q');
+  s := upcase('abc-xyz 09');
+  writeln(c, ' ', s, ' ', upcase(c), ' ', upcase(s + 'def'), ' ', length(upcase('ab')));
+end.

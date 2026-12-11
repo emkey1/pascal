@@ -1,0 +1,17 @@
+program FpcConstBitwise;
+{ A constant may start with a parenthesised expression, and shl, shr, and,
+  or and xor of integers fold at compile time. }
+const
+  Mask = (1 shl 1) OR (1 shl 3) OR (1 shl 7) OR (1 shl 9);
+  Two = (1 + 1);
+  M2 = (3 * 4) - 2;
+  Sh = 1 shl 10;
+  Sr = 1024 shr 3;
+  X = 5 xor 3;
+  A = 12 and 10;
+  B = True and False;
+var
+  arr: array[0..Sr - 1] of Byte;
+begin
+  writeln(Mask, ' ', Two, ' ', M2, ' ', Sh, ' ', Sr, ' ', X, ' ', A, ' ', B, ' ', Length(arr));
+end.

@@ -1,0 +1,31 @@
+program FpcDoubleSinks;
+{$mode objfpc}
+{ 1.0 and 0.5 are Single constants in Free Pascal, but a Double variable,
+  field, element, parameter or function result that takes one is a Double:
+  later arithmetic on it is done in Double. }
+type TRec = record x: double; end;
+var d: double; r: TRec; a: array[1..2] of double; k: integer;
+function F(x: double): double; begin F := x / 3; end;
+procedure G(var x: double); begin x := 1.0; end;
+function H: double; begin H := 1.0; end;
+function E: double;
+begin
+  result := 0.0;
+  result := result + 0.1;
+end;
+function E2: double;
+begin
+  E2 := 0.0;
+  E2 := E2 + 0.1;
+end;
+begin
+  k := 3;
+  d := 1.0; writeln(d / k:0:17);
+  r.x := 1.0; writeln(r.x / k:0:17);
+  a[1] := 1.0; writeln(a[1] / k:0:17);
+  writeln(F(1.0):0:17);
+  G(d); writeln(d / k:0:17);
+  writeln(H() / k:0:17);
+  d := k; d := 2.0 * d; writeln(d / 7:0:17);
+  writeln(E:0:17, ' ', E2:0:17);
+end.

@@ -1,4 +1,5 @@
 program LifetimeStringCharAlias;
+{$H+} { long strings: this test is about strings past 255 characters }
 { A VAR char parameter aliasing s[i] keeps working: swaps through two
   aliases of the same string, a write while the string is also changed
   through s[j], and a late write after s was reassigned (it lands in the

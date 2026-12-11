@@ -1,0 +1,28 @@
+program FpcMd5Unit;
+{ Free Pascal's md5 unit (lib/pascal/md5.pl, hashing built into the VM):
+  the RFC 1321 test strings. The .out is fpc's. }
+uses md5;
+const
+  Strings: array[1..7] of string = (
+    '',
+    'a',
+    'abc',
+    'message digest',
+    'abcdefghijklmnopqrstuvwxyz',
+    'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789',
+    '12345678901234567890123456789012345678901234567890123456789012345678901234567890'
+    );
+var
+  j: integer;
+  d1, d2: TMD5Digest;
+  f: text;
+begin
+  for j := low(Strings) to high(Strings) do
+    writeln(MD5Print(MD5String(Strings[j])));
+  writeln(MDPrint(MDString('abc', MD_VERSION_5)));
+  d1 := MD5String('abc'); d2 := MDString('abc', MD_VERSION_5);
+  writeln(MD5Match(d1, d2), ' ', MDMatch(d1, MD5String('abd')), ' ', d1[0]);
+  assign(f, 'fpc_md5_unit.tmp'); rewrite(f); write(f, 'message digest'); close(f);
+  writeln(MD5Print(MD5File('fpc_md5_unit.tmp')));
+  erase(f);
+end.

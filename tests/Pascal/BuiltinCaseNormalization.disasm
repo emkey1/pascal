@@ -4,7 +4,7 @@ Offset Line Opcode           Operand  Value / Target (Args)
 ------ ---- ---------------- -------- --------------------------
 0000    1 CONSTANT            1 'nil'
 0002    | DEFINE_GLOBAL_SLOT Slot:0   'myself' Type:POINTER ('')
-0008    3 DEFINE_GLOBAL_SLOT Slot:1   's' Type:STRING ('string') len=0
+0008    3 DEFINE_GLOBAL_SLOT Slot:1   's' Type:STRING ('string') len=255
 0016    5 CONSTANT            6 'abc'
 0018    | GET_GSLOT_ADDRESS    1 's'
 0021    | SWAP
@@ -30,7 +30,7 @@ Constants (10):
   0002: STR   ""
   0003: STR   "s"
   0004: STR   "string"
-  0005: INT   0
+  0005: INT   255
   0006: STR   "abc"
   0007: INT   1
   0008: STR   "length"

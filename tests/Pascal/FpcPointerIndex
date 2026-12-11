@@ -1,0 +1,46 @@
+program FpcPointerIndex;
+{ p[i] on a typed pointer into a dynamic array is the element i places on
+  from where p points; Move and FillChar take such elements too. }
+type
+  PB = ^Boolean;
+var
+  a: array of Boolean;
+  n: array of Integer;
+  p: PB;
+  q: PInteger;
+  i: Integer;
+
+procedure Mark(pp: PBoolean; lo, hi: Integer);
+var
+  j: Integer;
+begin
+  for j := lo to hi do
+    pp[j] := True;
+end;
+
+begin
+  SetLength(a, 10);
+  p := @a[0];
+  p^ := True;
+  p[3] := True;
+  Move(p[0], p[5], 2);
+  for i := 0 to 9 do
+    Write(Ord(a[i]));
+  WriteLn;
+  Mark(@a[0], 7, 9);
+  for i := 0 to 9 do
+    Write(Ord(a[i]));
+  WriteLn;
+  SetLength(n, 6);
+  for i := 0 to 5 do
+    n[i] := i;
+  q := @n[2];
+  WriteLn(q[0], ' ', q[3], ' ', q^);
+  q[1] := 40;
+  FillChar(q[2], 2 * SizeOf(Integer), 0);
+  for i := 0 to 5 do
+    Write(n[i], ' ');
+  WriteLn;
+  p := nil;
+  WriteLn(p = nil);
+end.

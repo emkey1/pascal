@@ -1,0 +1,26 @@
+[c] 7-3-26 14:05:09
+[d dd ddd dddd] 7 07 Sat Saturday
+[ddddd] 7-3-26
+[dddddd] 07 March 2026
+[m mm mmm mmmm] 3 03 Mar March
+[y yy yyy yyyy] 26 26 2026 2026
+[h hh n nn s ss z zzz] 14 14 5 05 9 09 42 042
+[t] 14:05
+[tt] 14:05:09
+[hh:mm:ss] 14:05:09
+[h:m] 14:5
+[NN:SS.ZZZ] 05:09.042
+[am/pm hh] pm 02
+[a/p h] p 2
+[ampm] PM
+[yyyy/mm/dd] 2026-03-07
+["lit" 'q' x] lit q X
+[] 7-3-26 14:05:09
+[mm:ss] 03:09
+[hh mm] 14 03
+[dd/mm/yyyy hh:nn] 07-03-2026 14:05
+[c] 25-12-26
+[hh:nn] 00:00
+[c] 30-12-99 00:00:01
+[NN:SS.ZZZ] 00:01.005
+[am/pm h] am 12

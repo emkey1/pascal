@@ -1,4 +1,5 @@
 program BuiltinsFormatWide;
+{$H+} { long strings: this test is about strings past 255 characters }
 { Format cut every piece at 255 characters and passed an Int64 to "%d" as
   an int (5000000000 printed as 705032704); FormatFloat, RealToStr and Str
   formatted reals into fixed buffers (FormatFloat(1e200, 2) was a runtime
