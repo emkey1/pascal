@@ -1,0 +1,100 @@
+program FpcPointerIntoStaticArray;
+{$mode objfpc}
+{ p := @a[k] and p[i] with a static array: the pointer sees the array's own
+  elements whatever happens to the array around it. }
+type
+  PLong = ^LongInt;
+  TArr = array[0..7] of LongInt;
+  TRec = record
+    Id: LongInt;
+    Items: array[1..4] of LongInt;
+  end;
+  PRec = ^TRec;
+  TGrid = array[0..1] of TArr;
+var
+  A, B: TArr;
+  R: TRec;
+  G: TGrid;
+  Table: array[0..3] of TRec;
+  P, Q: PLong;
+  PR: PRec;
+  i: LongInt;
+
+procedure Fill(P: PLong; N: LongInt);
+var
+  i: LongInt;
+begin
+  for i := 0 to N - 1 do
+    P[i] := i * i;
+end;
+
+{ The parameter is the routine's own copy; the global written meanwhile is
+  still what P points into. }
+procedure ByValue(X: TArr);
+begin
+  X[0] := -1;
+  A[0] := 100;
+  WriteLn('by value ', X[0], ' ', X[1], ' ', A[0], ' ', P[0]);
+end;
+
+procedure ByVar(var X: TArr);
+var
+  L: PLong;
+begin
+  L := @X[2];
+  L[0] := 22;
+  L[-1] := 11;
+  WriteLn('by var ', X[1], ' ', X[2]);
+end;
+
+function SumLocal: LongInt;
+var
+  L: TArr;
+  S: PLong;
+  i: LongInt;
+begin
+  S := @L[0];
+  Fill(S, 8);
+  Result := 0;
+  for i := 0 to 7 do
+    Result := Result + S[i];
+end;
+
+function NextRec: PRec;
+begin
+  Result := @Table[i];
+  Inc(i);
+end;
+
+begin
+  P := @A[0];
+  Fill(P, 8);
+  WriteLn(A[3], ' ', P[7], ' ', P^);
+  ByValue(A);
+  WriteLn(A[0], ' ', P[0]);
+  B := A;
+  A[1] := 55;
+  B[2] := 66;
+  WriteLn(P[1], ' ', P[2], ' ', B[1], ' ', B[2]);
+  A := B;
+  WriteLn(P[1], ' ', P[2]);
+  Q := P;
+  P := @A[4];
+  Q[4] := 44;
+  WriteLn(P[0], ' ', P[-4]);
+  ByVar(A);
+  WriteLn(Q[1], ' ', Q[2]);
+  WriteLn(SumLocal, ' ', SumLocal);
+  P := @R.Items[1];
+  Fill(P, 4);
+  WriteLn(R.Items[4], ' ', P[2]);
+  P := @G[1][2];
+  P[3] := 77;
+  WriteLn(G[1, 5]);
+  i := 0;
+  PR := NextRec;
+  PR := NextRec;
+  PR^.Id := 9;
+  PR[1].Id := 10;
+  WriteLn(Table[1].Id, ' ', Table[2].Id, ' ', i);
+end.

@@ -1,0 +1,11 @@
+program FpcIntegerPointerDereference;
+{ Pointer(n) carries a number; it has no target to read. }
+type
+  PLong = ^LongInt;
+var
+  Q: PLong;
+begin
+  Q := PLong(5);
+  writeln(PtrUInt(Q));
+  writeln(Q^);
+end.

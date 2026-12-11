@@ -1,0 +1,16 @@
+program emptybodies;
+{$mode objfpc}
+type TR = record a: integer; end;
+var i, n: integer; r: TR; d: array[0..2] of integer;
+begin
+  for i := 1 to 3 do;
+  while n > 5 do;
+  for n in d do;
+  with r do;
+  if n = 0 then;
+  if n = 0 then else writeln('no');
+  if n = 1 then begin writeln('no'); end else;
+  repeat until true;
+  if n = 0 then begin while n <> 0 do end;
+  writeln('ok ', n);
+end.

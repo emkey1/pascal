@@ -1,0 +1,21 @@
+program FpcVarElementByValue;
+{$mode objfpc}
+{ An address inside a record or an array, from @ or a var parameter, while the
+  whole variable is passed by value and then written. }
+type
+  PLong = ^LongInt;
+  TR = record X: LongInt; It: array[0..3] of LongInt; end;
+  TA = array[0..9] of LongInt;
+var
+  R: TR; A: TA; P: PLong;
+
+procedure V(Z: TR); begin R.X := 7; R.It[2] := 8; writeln('in ', P^, ' ', Z.X, ' ', Z.It[2]); end;
+procedure VA(Z: TA); begin A[3] := 7; writeln('in ', Z[3]); end;
+procedure W(var X, Y: LongInt); begin V(R); writeln(X, ' ', Y); X := 50; Y := 60; end;
+procedure WA(var X: LongInt); begin VA(A); writeln(X); X := 50; end;
+
+begin
+  R.X := 1; R.It[2] := 2; P := @R.X;
+  W(R.X, R.It[2]); writeln(R.X, ' ', R.It[2], ' ', P^);
+  A[3] := 1; WA(A[3]); writeln(A[3]);
+end.

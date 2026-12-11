@@ -759,6 +759,8 @@ Extended helpers (procedure pointers)
 In addition to `spawn`/`join`, the following helpers support passing data to a new thread:
 
 - `CreateThread(@Proc, argPtr: Pointer = nil): Thread` – spawn a new thread that calls `Proc`, passing `argPtr` as its first (and only) parameter.
+- Free Pascal's thread routines: `BeginThread(@Func, P, ThreadId, StackSize)` with the last three optional (the stack size is not used), `WaitForThreadTerminate(Id, Timeout)`, which gives the function's result and, as in Free Pascal on Unix, does not use the timeout, `CloseThread`, `ThreadSwitch`, `GetCurrentThreadId`, and `InitCriticalSection`, `EnterCriticalSection`, `LeaveCriticalSection` and `DoneCriticalSection` on a `TRTLCriticalSection`. `cthreads` may be in the `uses` clause and is not needed.
+- `InterlockedIncrement`, `InterlockedDecrement`, `InterlockedExchange`, `InterlockedExchangeAdd` and `InterlockedCompareExchange`, with their `64` forms: one atomic step on an integer variable.
 - `spawn(procedure begin ... end)` – shorthand for spawning a parameterless
   anonymous nested procedure. Captures are retained for the worker thread just
   like other escaping closures.
@@ -834,6 +836,17 @@ begin
   p := @a[2]; p^ := p^ + 1;   // a[2] is one more
 end.
 ```
+
+A pointer to an element of an array, static or dynamic, can be indexed: after
+`p := @a[k]`, `p[i]` is `a[k + i]`. It is checked against the array's bounds,
+and it stays good for as long as `p` is kept, also after the routine whose local
+the array was has returned.
+
+`Pointer(n)` and `PtrInt(p)` convert between integers and pointers, as a program
+does to hand a number to a thread. `PtrInt(Pointer(n))` is `n` again. A pointer
+made from a number has no target: reading or writing through it is a run-time
+error, so address arithmetic such as `PByte(PtrUInt(p) + 1)^` does not work; use
+`p[1]`.
 
 Procedure and function pointers
 

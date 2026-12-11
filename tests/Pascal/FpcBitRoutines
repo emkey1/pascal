@@ -1,0 +1,21 @@
+program bits;
+{$mode objfpc}
+var b: Byte; w: Word; d: LongWord; q: QWord; s: ShortInt; i: LongInt; l: Int64;
+begin
+  WriteLn(BsfByte(0), ' ', BsfWord(0), ' ', BsfDWord(0), ' ', BsfQWord(0));
+  WriteLn(BsrByte(0), ' ', BsrWord(0), ' ', BsrDWord(0), ' ', BsrQWord(0));
+  b := $28; w := $2800; d := $80000000; q := QWord(1) shl 63;
+  WriteLn(BsfByte(b), ' ', BsfWord(w), ' ', BsfDWord(d), ' ', BsfQWord(q), ' ', BsfQWord(40));
+  WriteLn(BsrByte(b), ' ', BsrWord(w), ' ', BsrDWord(d), ' ', BsrQWord(q), ' ', BsrQWord(40));
+  b := $81; w := $8001; d := $80000001; q := QWord($8000000000000001);
+  WriteLn(RolByte(b), ' ', RolWord(w), ' ', RolDWord(d), ' ', RolQWord(q));
+  WriteLn(RorByte(b), ' ', RorWord(w), ' ', RorDWord(d), ' ', RorQWord(q));
+  WriteLn(RolByte(b, 4), ' ', RolWord(w, 4), ' ', RolDWord(d, 4), ' ', RolQWord(q, 4));
+  WriteLn(RorByte(b, 4), ' ', RorWord(w, 4), ' ', RorDWord(d, 4), ' ', RorQWord(q, 4));
+  WriteLn(RolByte(b, 9), ' ', RorDWord(d, 33), ' ', RolQWord(q, 65));
+  WriteLn(PopCnt(b), ' ', PopCnt(w), ' ', PopCnt(d), ' ', PopCnt(q), ' ', PopCnt(Byte(255)));
+  s := -64; i := -1000; l := -1000000000000;
+  WriteLn(SarShortint(s), ' ', SarSmallint(-300, 3), ' ', SarLongint(i, 2), ' ', SarInt64(l, 5), ' ', SarLongint(i));
+  WriteLn(SwapEndian(Word($1234)), ' ', SwapEndian(LongWord($12345678)), ' ', SwapEndian(QWord($0102030405060708)));
+  WriteLn(SwapEndian(SmallInt($1234)), ' ', SwapEndian(LongInt($11223384)), ' ', SwapEndian(Int64($0102030405060708)));
+end.

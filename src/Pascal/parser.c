@@ -510,6 +510,8 @@ static bool tokenMatchesKeyword(const Token *token, const char *keyword) {
  * arguments off gets copies of the declaration's default expressions, so the
  * compiler sees a full argument list. A call through a procedure pointer has
  * no declaration to read and takes every argument. */
+static AST *controlledStatement(Parser *parser);
+
 static void pascalApplyDefaultArguments(Parser *parser, AST *call) {
     if (!parser || !call || call->type != AST_PROCEDURE_CALL || !call->token || !call->token->value) {
         return;
@@ -2300,7 +2302,9 @@ static void pascalLoadProgramUnit(Parser *main_parser, const char *unit_name, By
         /* A unit there is no file for is not an error: most of what a
          * Free Pascal program takes from SysUtils, StrUtils or Math is built
          * in. Say so once, unless the unit is one known to be built in. */
-        static const char *const builtInUnits[] = { "strutils", "math", "dateutils", "types", "system", "classes" };
+        static const char *const builtInUnits[] = { "strutils", "math", "dateutils", "types", "system", "classes",
+                                                     /* Free Pascal's choices of thread, memory and string manager. */
+                                                     "cthreads", "cmem", "cwstring" };
         bool builtIn = isUnitDocumented(lower_used_unit_name);
         for (size_t b = 0; !builtIn && b < sizeof(builtInUnits) / sizeof(builtInUnits[0]); b++) {
             builtIn = strcmp(lower_used_unit_name, builtInUnits[b]) == 0;
@@ -3038,6 +3042,7 @@ AST *typeSpecifier(Parser *parser, int allowAnonymous) {
             {"ptrint", "int64"},        {"sizeint", "int64"},
             {"nativeint", "int64"},     {"ptruint", "uint64"},
             {"sizeuint", "uint64"},     {"nativeuint", "uint64"},
+            {"tthreadid", "uint64"},    {"trtlcriticalsection", "longint"},
         };
         for (size_t i = 0; i < sizeof(kFpcTypeAliases) / sizeof(kFpcTypeAliases[0]); i++) {
             if (strcasecmp(initialToken->value, kFpcTypeAliases[i][0]) != 0) continue;
@@ -3298,7 +3303,7 @@ AST *typeSpecifier(Parser *parser, int allowAnonymous) {
                  setRight(node, lengthNode);
             } else if (shortString) {
                  Token *lenTok = newToken(TOKEN_INTEGER_CONST, "255",
-                                          initialToken->line, initialToken->column);
+                                          node->token->line, node->token->column);
                  AST *lengthNode = newASTNode(AST_NUMBER, lenTok);
                  freeToken(lenTok);
                  lengthNode->i_val = 255;
@@ -3751,9 +3756,11 @@ AST *paramList(Parser *parser) {
     bool sawDefault = false;
     while (parser->current_token->type != TOKEN_RPAREN) {
         int byRef = 0;
+        bool isConst = false;
         if (parser->current_token) {
             bool isVarModifier = parser->current_token->type == TOKEN_VAR;
             bool isConstModifier = parser->current_token->type == TOKEN_CONST;
+            isConst = isConstModifier;
             bool isOutModifier = parser->current_token->type == TOKEN_IDENTIFIER &&
                                  tokenMatchesKeyword(parser->current_token, "out");
             if (isVarModifier || isConstModifier || isOutModifier) {
@@ -3861,6 +3868,7 @@ AST *paramList(Parser *parser) {
             // Ensure the VAR_DECL reflects the array nature of the parameter
             param_decl->var_type = typeNodeCopy->var_type;
             param_decl->by_ref = byRef;
+            param_decl->is_const_param = isConst;
             if (typeNodeCopy->var_type == TYPE_ARRAY) {
                 param_decl->var_type = TYPE_ARRAY;
             }
@@ -4328,7 +4336,7 @@ static AST *withStatement(Parser *parser) {
     }
     eat(parser, TOKEN_DO);
 
-    AST *body = statement(parser);
+    AST *body = controlledStatement(parser);
     if (!body || body->type == AST_NOOP) {
         errorParser(parser, "Expected statement after WITH ... DO");
         freeAST(with_list);
@@ -4857,13 +4865,23 @@ AST *procedureCall(Parser *parser) {
     return pascalRewriteIncludeExclude(parser, node);
 }
 
+/* The statement after THEN or DO, which may be empty: `while Busy do;`. */
+static AST *controlledStatement(Parser *parser) {
+    Token *tok = parser->current_token;
+    if (tok && (tok->type == TOKEN_SEMICOLON || tok->type == TOKEN_END || tok->type == TOKEN_ELSE ||
+                tok->type == TOKEN_UNTIL)) {
+        return newASTNode(AST_COMPOUND, NULL);
+    }
+    return statement(parser);
+}
+
 AST *ifStatement(Parser *parser) {
     eat(parser,TOKEN_IF); AST* c=expression(parser); // <<< Use expression()
     if(!c || c->type==AST_NOOP){errorParser(parser,"Exp cond"); return NULL;}
     if(!parser->current_token || parser->current_token->type!=TOKEN_THEN){errorParser(parser,"Exp THEN"); freeAST(c); return NULL;} eat(parser,TOKEN_THEN);
-    AST* t=statement(parser); if(!t || t->type==AST_NOOP){errorParser(parser,"Exp THEN stmt"); freeAST(c); return NULL;}
+    AST* t=controlledStatement(parser); if(!t || t->type==AST_NOOP){errorParser(parser,"Exp THEN stmt"); freeAST(c); return NULL;}
     AST* n=newASTNode(AST_IF,NULL); setLeft(n,c); setRight(n,t);
-    if(parser->current_token && parser->current_token->type==TOKEN_ELSE){eat(parser,TOKEN_ELSE); AST* e=statement(parser); if(!e){errorParser(parser,"Exp ELSE stmt");} setExtra(n,e);}
+    if(parser->current_token && parser->current_token->type==TOKEN_ELSE){eat(parser,TOKEN_ELSE); AST* e=controlledStatement(parser); if(!e){errorParser(parser,"Exp ELSE stmt");} setExtra(n,e);}
     return n;
 }
 
@@ -4871,7 +4889,7 @@ AST *whileStatement(Parser *parser) {
     eat(parser,TOKEN_WHILE); AST* c=expression(parser); // <<< Use expression()
     if(!c || c->type==AST_NOOP){errorParser(parser,"Exp cond"); return NULL;}
     if(!parser->current_token || parser->current_token->type!=TOKEN_DO){errorParser(parser,"Exp DO"); freeAST(c); return NULL;} eat(parser,TOKEN_DO);
-    AST* b=statement(parser); if(!b || b->type==AST_NOOP){errorParser(parser,"Exp DO stmt"); freeAST(c); return NULL;}
+    AST* b=controlledStatement(parser); if(!b || b->type==AST_NOOP){errorParser(parser,"Exp DO stmt"); freeAST(c); return NULL;}
     AST* n=newASTNode(AST_WHILE,NULL); setLeft(n,c); setRight(n,b); return n;
 }
 
@@ -5114,7 +5132,7 @@ AST *forStatement(Parser *parser) {
             return NULL;
         }
         eat(parser, TOKEN_DO);
-        AST *inBody = statement(parser);
+        AST *inBody = controlledStatement(parser);
         if (!inBody) {
             errorParser(parser, "Exp body");
             freeAST(lvn); freeAST(collection);
@@ -5147,7 +5165,7 @@ AST *forStatement(Parser *parser) {
     AST* ee=expression(parser); // <<< Use expression() for end
     if(!ee || ee->type == AST_NOOP){errorParser(parser,"Exp end expr"); if (lvt) freeToken(lvt); freeAST(lvn); freeAST(se); return NULL;}
     if(!parser->current_token||parser->current_token->type!=TOKEN_DO){errorParser(parser,"Exp DO"); if (lvt) freeToken(lvt); freeAST(lvn); freeAST(se); freeAST(ee); return NULL;} eat(parser,TOKEN_DO);
-    AST* bd=statement(parser); if(!bd || bd->type == AST_NOOP){errorParser(parser,"Exp body"); if (lvt) freeToken(lvt); freeAST(lvn); freeAST(se); freeAST(ee); return NULL;}
+    AST* bd=controlledStatement(parser); if(!bd || bd->type == AST_NOOP){errorParser(parser,"Exp body"); if (lvt) freeToken(lvt); freeAST(lvn); freeAST(se); freeAST(ee); return NULL;}
     ASTNodeType ft=(dir==TOKEN_TO)?AST_FOR_TO:AST_FOR_DOWNTO; AST* n=newASTNode(ft,NULL);
     setLeft(n,se); setRight(n,ee); setExtra(n,bd); addChild(n,lvn); // Loop var is child[0]
     if (lvt) freeToken(lvt);
@@ -6394,6 +6412,30 @@ AST *factor(Parser *parser) {
         if (!node || node->type == AST_NOOP) {
             return newASTNode(AST_NOOP, NULL);
         }
+
+    } else if (initialTokenType == TOKEN_POINTER) {
+        /* Pointer(x), a cast: of a pointer, or of an integer to carry. */
+        Token *name = newToken(TOKEN_IDENTIFIER, "__pas_to_pointer", initialToken->line, initialToken->column);
+        eat(parser, TOKEN_POINTER);
+        if (!parser->current_token || parser->current_token->type != TOKEN_LPAREN) {
+            freeToken(name);
+            errorParser(parser, "Expected ( after Pointer in an expression");
+            return newASTNode(AST_NOOP, NULL);
+        }
+        eat(parser, TOKEN_LPAREN);
+        AST *inner = expression(parser);
+        if (!inner || inner->type == AST_NOOP || !parser->current_token ||
+            parser->current_token->type != TOKEN_RPAREN) {
+            freeToken(name);
+            if (inner && inner->type != AST_NOOP) errorParser(parser, "Expected ) after Pointer(");
+            freeAST(inner);
+            return newASTNode(AST_NOOP, NULL);
+        }
+        eat(parser, TOKEN_RPAREN);
+        node = newASTNode(AST_PROCEDURE_CALL, name);
+        freeToken(name);
+        addChild(node, inner);
+        setTypeAST(node, TYPE_POINTER);
 
     } else {
         errorParser(parser, "Unexpected token in factor");

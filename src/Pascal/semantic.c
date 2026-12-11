@@ -711,6 +711,8 @@ static AST *desugarTryNode(AST *node, VarType currentFunctionType, ThrowDesugarM
         handlerNode->left = NULL;
         handlerBody = handlerNode->right;
         handlerNode->right = NULL;
+        /* Hidden variables are declared by walking up from a nested statement. */
+        if (handlerBody) handlerBody->parent = node;
         freeAST(handlerNode);
     } else {
         while (handlerNode) {
@@ -724,6 +726,7 @@ static AST *desugarTryNode(AST *node, VarType currentFunctionType, ThrowDesugarM
                 clauses[clauseCount].isElse = handlerNode->i_val == 1;
                 handlerNode->left = NULL;
                 handlerNode->right = NULL;
+                if (clauses[clauseCount].body) clauses[clauseCount].body->parent = node;
                 clauseCount++;
             } else {
                 fprintf(stderr, "L%d: Too many handlers in one except part.\n", nodeLine(handlerNode));
