@@ -1,0 +1,40 @@
+program FpcPointerToArrayTypeFromElement;
+{$MODE DELPHI}
+{ A pointer typed as a pointer to an array type, set from an element's
+  address (p := @a[k]), sees the array type starting at that element. }
+type
+  T10 = array[0..9] of LongWord;
+  T4 = array[0..3] of LongWord;
+var
+  A: T10;
+  i: Integer;
+  g: ^T10;
+  q: ^T4;
+
+procedure ViaLocal;
+var p: ^T10;
+begin
+  p := @A[0];
+  WriteLn(p^[3], ' ', p^[9]);
+end;
+
+function ViaInline(n: Integer): LongWord; inline;
+var p: ^T10;
+begin
+  p := @A[0];
+  Result := p^[n];
+end;
+
+begin
+  for i := 0 to 9 do A[i] := i * 10;
+  g := @A[0];
+  WriteLn(g^[2]);
+  g := @A;
+  WriteLn(g^[4]);
+  ViaLocal;
+  WriteLn(ViaInline(5));
+  q := @A[6];
+  WriteLn(q^[0], ' ', q^[3]);
+  q^[1] := 777;
+  WriteLn(A[7]);
+end.

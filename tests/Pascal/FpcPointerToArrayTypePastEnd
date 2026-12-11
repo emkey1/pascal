@@ -1,0 +1,15 @@
+program FpcPointerToArrayTypePastEnd;
+{$MODE DELPHI}
+{ An array type seen through a pointer set from an element must fit in the
+  array the element is in: here four elements from A[7] run past A[9]. }
+type
+  T10 = array[0..9] of LongWord;
+  T4 = array[0..3] of LongWord;
+var
+  A: T10;
+  q: ^T4;
+begin
+  A[9] := 1;
+  q := @A[7];
+  WriteLn(q^[0]);
+end.

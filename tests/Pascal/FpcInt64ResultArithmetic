@@ -1,0 +1,31 @@
+program FpcInt64ResultArithmetic;
+{$MODE DELPHI}
+{ A 64-bit function result keeps its declared type from the start, so
+  arithmetic on Result after `Result := 0` is not cut to 32 bits. }
+var
+  e: UInt32;
+function A1: Int64; begin Result := 0; Result := Result + 3000000000; end;
+function A2: UInt64; begin Result := 1; Result += 5000000000; end;
+function A3(n: UInt64): UInt64; begin Result := n; Result *= e; end;
+function A5(n: UInt64): Int64; begin Result := n; Result := Result * e; end;
+function A6: Int64; begin Result := 1; Result := Result shl 40; end;
+function A7: Cardinal; begin Result := 0; Result := Result + 4000000000; end;
+function Digits(n: UInt64): UInt64; inline;
+begin
+  Result := 1;
+  while n > 0 do
+  begin
+    Result *= n mod 10;
+    n := n div 10;
+  end;
+end;
+begin
+  e := 1000000;
+  WriteLn(A1);
+  WriteLn(A2);
+  WriteLn(A3(1000000));
+  WriteLn(A5(1000000));
+  WriteLn(A6);
+  WriteLn(A7);
+  WriteLn(Digits(277777788888899));
+end.
