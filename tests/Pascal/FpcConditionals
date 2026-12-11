@@ -1,0 +1,28 @@
+program FpcConditionals;
+{ Free Pascal's conditional compilation: {$IFDEF}, {$IFNDEF}, {$IF},
+  {$ELSEIF}, {$ELSE}, {$ENDIF}, {$IFEND}, {$DEFINE} and {$UNDEF}, also
+  written (*$...*). }
+{$mode objfpc}
+const
+  TheVersion = 2;
+{$define LOCAL}
+(*$ifdef FPC*)
+const Name = 'FPC';
+(*$else *)(*Hello*)
+const Name = 'Delphi';
+(*$endif *)
+{$IFDEF LOCAL} const L = 'local'; {$ELSE} const L = 'none'; {$ENDIF}
+{$undef LOCAL}
+begin
+  writeln('Hello ', Name, ' ', L);
+  {$if TheVersion >= 2} writeln('version 2 or higher'); {$else} writeln('older'); {$endif}
+  {$if defined(FPC) and (FPC_FULLVERSION >= 30000)} writeln('fpc 3'); {$ifend}
+  {$ifdef LOCAL} writeln('still local'); {$else} writeln('undefined now'); {$endif}
+  {$ifndef NOTDEFINED} writeln('ifndef'); {$endif}
+  {$if 1 = 2} writeln('no'); {$elseif 2 = 2} writeln('elseif'); {$else} writeln('no'); {$endif}
+  {$ifdef NOPE} {$ifdef FPC} writeln('nested no'); {$endif} {$else} writeln('nested ok'); {$endif}
+  {$ifdef NOPE}
+  this is not Pascal at all { and holds a brace } 'and a string with {$endif'
+  {$endif}
+  writeln('{$ifdef in a string}');
+end.

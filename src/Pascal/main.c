@@ -684,6 +684,14 @@ int PSCAL_PASCAL_ENTRY_SYMBOL(int argc, char *argv[]) {
     defines[define_count++] = "SDL_ENABLED";
 #endif
     char *preprocessed_source = preprocessConditionals(source_buffer, defines, define_count);
+    {
+        /* Free Pascal's {$IFDEF}/{$IF} conditionals, after PSCAL's #ifdef lines. */
+        char *conditioned = preprocessPascalDirectives(preprocessed_source ? preprocessed_source : source_buffer);
+        if (conditioned) {
+            free(preprocessed_source);
+            preprocessed_source = conditioned;
+        }
+    }
     const char *effective_source = preprocessed_source ? preprocessed_source : source_buffer;
 
     // Set up front end program's command-line parameters

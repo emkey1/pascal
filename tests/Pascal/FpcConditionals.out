@@ -1,0 +1,8 @@
+Hello FPC local
+version 2 or higher
+fpc 3
+undefined now
+ifndef
+elseif
+nested ok
+{$ifdef in a string}

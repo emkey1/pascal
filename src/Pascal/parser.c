@@ -1,6 +1,7 @@
 // parser.c
 // The parsing routines for pscal
 
+#include "core/preproc.h"
 #include "Pascal/semantic.h"
 #include "core/list.h"
 #include "compiler/compiler.h"
@@ -1662,6 +1663,13 @@ AST *unitParser(Parser *parser_for_this_unit, int recursion_depth, const char* u
             }
             free(nested_unit_path);
 
+            {
+                char *conditioned = preprocessPascalDirectives(unit_source_buffer);
+                if (conditioned) {
+                    free(unit_source_buffer);
+                    unit_source_buffer = conditioned;
+                }
+            }
             Lexer nested_lexer;
             initLexer(&nested_lexer, unit_source_buffer);
             Parser nested_parser_instance;
@@ -2143,6 +2151,13 @@ static void pascalLoadProgramUnit(Parser *main_parser, const char *unit_name, By
     }
     free(unit_file_path);
 
+    {
+        char *conditioned = preprocessPascalDirectives(unit_source_buffer);
+        if (conditioned) {
+            free(unit_source_buffer);
+            unit_source_buffer = conditioned;
+        }
+    }
     Lexer nested_lexer;
     initLexer(&nested_lexer, unit_source_buffer);
     Parser nested_parser_instance;

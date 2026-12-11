@@ -22,6 +22,8 @@ Comments may also carry simple directives. Placing `override builtin` inside a c
 function Length(const S: string): Integer; // override builtin length
 ```
 
+Free Pascal's conditional compilation works as in Free Pascal: `{$IFDEF Name}`, `{$IFNDEF Name}`, `{$IF Expression}`, `{$ELSEIF Expression}`, `{$ELSE}`, `{$ENDIF}` (or `{$IFEND}`), `{$DEFINE Name}` and `{$UNDEF Name}`, also written `(*$...*)`. `{$IF}` takes integers, `not`, `and`, `or`, `xor`, comparisons, arithmetic, `defined(Name)`, `undefined(Name)`, and integer constants the program declared above it. The symbols a Free Pascal 3.2.2 compiler defines are defined: `FPC`, `VER3`, `VER3_2`, `VER3_2_2`, `FPC_VERSION` (3), `FPC_RELEASE` (2), `FPC_PATCH` (2), `FPC_FULLVERSION` (30202), `CPU64`, `ENDIAN_LITTLE`, `UNIX` and the host's (`DARWIN` or `LINUX`, `CPUAARCH64` or `CPUX86_64`), and also `PSCAL`. Text in a branch that is off is not compiled, and line numbers in messages stay those of the source. PSCAL's own `#ifdef` lines still work too.
+
 Free Pascal's assertion switch is honoured: `{$C+}` or `{$ASSERTIONS ON}` turns `Assert` on from that point, `{$C-}` or `{$ASSERTIONS OFF}` turns it off. Off is the default, as in Free Pascal, and an `Assert` written while assertions are off is not compiled at all, so its arguments are not evaluated. Other `{$...}` directives are ignored.
 
 The directive works with `//`, `{ ... }`, or `(* ... *)` comment styles. If you omit the identifier after `override builtin`, the next builtin routine that would have generated an override warning is silenced. Supplying an identifier (case-insensitive) restricts suppression to that specific routine name.
