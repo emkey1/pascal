@@ -120,6 +120,10 @@ const
   GREETING = 'Hello';
 ```
 
+A constant may use `High` and `Low` of an enumeration or a standard ordinal type
+(`High(Integer) div 4`); they have Free Pascal's ranges, so `High(LongInt)` is
+2147483647 there and at run time.
+
 ### **Expressions and Operators**
 
 The language supports a standard set of operators with Pascal-like precedence.
@@ -537,7 +541,11 @@ Types are defined in a `type` block.
 
     Variant arms share overlapping storage slots, so fields from different arms
     refer to the same underlying record storage just as they do in classic
-    Pascal variant records.
+    Pascal variant records. A value here keeps its type, so the arms do not
+    reinterpret each other's bytes: using an arm whose kind differs from the
+    one stored last (a pointer after a Boolean, say, as `New(R.P)` does)
+    starts that arm from its type's zero value. Arms of the same kind, such
+    as two integer types, share the value.
 
     Delphi-style named record constructors are also accepted as an extension in
     expression context when the target record type is known from the assignment
@@ -688,7 +696,7 @@ Names available with no declaration and no `uses` clause: `MaxInt` and
 `MaxLongint` (2147483647), `ErrOutput` (standard error, as `StdErr`), and
 `ExitCode`, the program's status when its main block ends or `Halt` is called
 with no status. The SysUtils conversions listed below, `SameText`, `IsNaN`,
-`IsInfinite`, `IsZero`, `SameValue`, `BoolToStr`, `StrToBool` and `IntToHex` also need no `uses` line: the unit is loaded when a program names
+`IsInfinite`, `IsZero`, `SameValue`, `BoolToStr`, `StrToBool`, `IntToHex`, `GetTempDir` and `DeleteFile` also need no `uses` line: the unit is loaded when a program names
 one of them. `IsZero(A, Epsilon)` and `SameValue(A, B, Epsilon)` come from Free Pascal's Math unit;
 an `Epsilon` of 0 (the default) means Free Pascal's tolerance for Double, 1E-12.
 
@@ -709,7 +717,8 @@ The Pascal front end exposes the PSCAL VM's built-ins, including:
 - Ordinals: `Ord`, `Chr`, `Succ`, `Pred`, `Low`, `High`, `Inc`, `Dec`. `Succ` and `Pred` give the next and the previous value of an integer, `Char`, `Boolean` or enumerated value, of the same type; stepping past the type's last or first value is a run-time error. They always take an argument, so a program may still name its own variables or fields `pred` and `succ`.
 - From SysUtils, with or without `uses SysUtils`: `StrToInt`, `StrToInt64`, `StrToFloat` (they raise `EConvertError` on text that is not a number, for a `try`..`except` to catch), `StrToIntDef`, `StrToInt64Def`, `StrToFloatDef` (a fallback value instead), `TryStrToInt`, `TryStrToInt64`, `TryStrToFloat` (a `Boolean` result and a `var` parameter), `FloatToStr`, and `UpperCase`, `LowerCase`, `Trim`. Blanks around a number are allowed and `'$FF'` is hexadecimal.
 - Math: `Sin`, `Cos`, `Tan`, `Sqrt`, `Ln`, `Exp`, `Abs`, `Odd`, `Round`, `Trunc`, `Frac`, `Random`.
-- Free Pascal's System routines: `Include(S, X)` and `Exclude(S, X)` (the same as `S += [X]` and `S -= [X]`), `Concat(S1, S2, ...)` of strings and characters, `Lo(X)` and `Hi(X)` (the low and high half of `X` by its own size: nibbles of a `Byte`, bytes of a `Word`, words of a 32-bit integer, 32-bit halves of a 64-bit one), `HexStr(Value, Digits)` and `BinStr(Value, Digits)`, `RunError(Code)` (ends the program with status `Code`), and `Assert(Condition [, Message])`, which ends the program with status 227 and the message on standard error when the condition is false and assertions are on (see Comments). `IntToHex(Value, Digits)` comes with SysUtils, loaded on its first use. Like `Pred` and `Succ`, `Lo`, `Hi`, `Frac`, `Concat`, `HexStr` and `BinStr` always take arguments, so a variable of one of those names is still the program's own.
+- Free Pascal's System routines: `Include(S, X)` and `Exclude(S, X)` (the same as `S += [X]` and `S -= [X]`), `Concat(S1, S2, ...)` of strings and characters, `Lo(X)` and `Hi(X)` (the low and high half of `X` by its own size: nibbles of a `Byte`, bytes of a `Word`, words of a 32-bit integer, 32-bit halves of a 64-bit one), `HexStr(Value, Digits)` and `BinStr(Value, Digits)`, `RunError(Code)` (ends the program with status `Code`), and `Assert(Condition [, Message])`, which ends the program with status 227 and the message on standard error when the condition is false and assertions are on (see Comments). `IntToHex(Value, Digits)` comes with SysUtils, loaded on its first use.
+- Typed files: `file of T`, where `T` is a scalar or a record, is binary and open for reading and writing after `Reset` or `Rewrite`, as Free Pascal's default `FileMode` opens it. `Seek(F, N)` moves to element `N` (counting from 0), `FilePos(F)` is the current element and `FileSize(F)` the number of elements. A record is stored field by field: a string field as Free Pascal stores a `ShortString` (a length byte, then the `N` bytes of `string[N]`, or 255 for `string`), an enumeration in 4 bytes and a nested record by its own fields. SysUtils adds `GetTempDir` (`$TMPDIR`, or `/tmp/`, with a trailing delimiter) and `DeleteFile(Name)`, which is False when the file does not exist or cannot be removed. Like `Pred` and `Succ`, `Lo`, `Hi`, `Frac`, `Concat`, `HexStr` and `BinStr` always take arguments, so a variable of one of those names is still the program's own.
 - Memory: `New`, `Dispose`.
 - Console/text: `GotoXY`, `TextColor`, `TextBackground`, `ClrScr`, `WhereX`, `WhereY`.
 - Concurrency (see below): `spawn`, `join`, `mutex`, `rcmutex`, `lock`, `unlock`, `destroy`.

@@ -1,0 +1,156 @@
+program ProceduralVariantValueTree;
+{$mode objfpc}{$H+}
+
+uses
+  SysUtils;
+
+const
+  MAX_STR_LEN = 63;
+
+type
+  TValueKind = (vkNull, vkInt, vkBool, vkStr, vkArray);
+
+  PValueNode = ^TValueNode;
+  TValueNodeArray = array of PValueNode;
+  PValueNodeArray = ^TValueNodeArray;
+
+  TValueNode = record
+    Kind: TValueKind;
+    case TValueKind of
+      vkNull, vkBool: (BoolVal: Boolean);
+      vkInt: (IntVal: Int64);
+      vkStr: (StrVal: string[MAX_STR_LEN]);
+      vkArray: (ItemsPtr: PValueNodeArray);
+  end;
+
+function NewNullNode: PValueNode;
+begin
+  New(Result);
+  Result^.Kind := vkNull;
+  Result^.BoolVal := False;
+end;
+
+function NewIntNode(AVal: Int64): PValueNode;
+begin
+  New(Result);
+  Result^.Kind := vkInt;
+  Result^.IntVal := AVal;
+end;
+
+function NewBoolNode(AVal: Boolean): PValueNode;
+begin
+  New(Result);
+  Result^.Kind := vkBool;
+  Result^.BoolVal := AVal;
+end;
+
+function NewStrNode(const AVal: string): PValueNode;
+begin
+  New(Result);
+  Result^.Kind := vkStr;
+  Result^.StrVal := Copy(AVal, 1, MAX_STR_LEN);
+end;
+
+function NewArrayNode: PValueNode;
+begin
+  New(Result);
+  Result^.Kind := vkArray;
+  New(Result^.ItemsPtr);
+  SetLength(Result^.ItemsPtr^, 0);
+end;
+
+procedure AppendArrayChild(AParent, AChild: PValueNode);
+var
+  Idx: Integer;
+begin
+  if (AParent = nil) or (AParent^.Kind <> vkArray) or (AParent^.ItemsPtr = nil) then
+    raise EArgumentException.Create('Parent must be a valid vkArray node');
+
+  Idx := Length(AParent^.ItemsPtr^);
+  SetLength(AParent^.ItemsPtr^, Idx + 1);
+  AParent^.ItemsPtr^[Idx] := AChild;
+end;
+
+procedure FreeValueTree(var ANode: PValueNode);
+var
+  i: Integer;
+begin
+  if ANode = nil then
+    Exit;
+
+  if (ANode^.Kind = vkArray) and (ANode^.ItemsPtr <> nil) then
+  begin
+    for i := 0 to High(ANode^.ItemsPtr^) do
+      FreeValueTree(ANode^.ItemsPtr^[i]);
+    SetLength(ANode^.ItemsPtr^, 0);
+    Dispose(ANode^.ItemsPtr);
+    ANode^.ItemsPtr := nil;
+  end;
+
+  Dispose(ANode);
+  ANode := nil;
+end;
+
+function MakeIndent(ADepth: Integer): string;
+begin
+  Result := StringOfChar(' ', ADepth * 2);
+end;
+
+procedure PrintValueTree(ANode: PValueNode; ADepth: Integer = 0);
+var
+  i: Integer;
+  Pad: string;
+begin
+  Pad := MakeIndent(ADepth);
+  if ANode = nil then
+  begin
+    WriteLn(Pad, '<nil>');
+    Exit;
+  end;
+
+  case ANode^.Kind of
+    vkNull:
+      WriteLn(Pad, 'null');
+    vkInt:
+      WriteLn(Pad, 'int(', ANode^.IntVal, ')');
+    vkBool:
+      WriteLn(Pad, 'bool(', BoolToStr(ANode^.BoolVal, True), ')');
+    vkStr:
+      WriteLn(Pad, 'str("', ANode^.StrVal, '")');
+    vkArray:
+      begin
+        if (ANode^.ItemsPtr = nil) or (Length(ANode^.ItemsPtr^) = 0) then
+        begin
+          WriteLn(Pad, '[]');
+          Exit;
+        end;
+
+        WriteLn(Pad, '[');
+        for i := 0 to High(ANode^.ItemsPtr^) do
+          PrintValueTree(ANode^.ItemsPtr^[i], ADepth + 1);
+        WriteLn(Pad, ']');
+      end;
+  end;
+end;
+
+var
+  Root, SubArr: PValueNode;
+begin
+  Root := NewArrayNode;
+  try
+    AppendArrayChild(Root, NewStrNode('sensor-cluster'));
+    AppendArrayChild(Root, NewIntNode(42));
+    AppendArrayChild(Root, NewBoolNode(True));
+    AppendArrayChild(Root, NewNullNode);
+
+    SubArr := NewArrayNode;
+    AppendArrayChild(SubArr, NewIntNode(10));
+    AppendArrayChild(SubArr, NewIntNode(20));
+    AppendArrayChild(SubArr, NewStrNode('ok'));
+    AppendArrayChild(Root, SubArr);
+
+    PrintValueTree(Root);
+  finally
+    FreeValueTree(Root);
+  end;
+end.

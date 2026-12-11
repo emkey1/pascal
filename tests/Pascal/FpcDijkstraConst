@@ -1,0 +1,196 @@
+program ProceduralDijkstraGraph;
+{$mode objfpc}{$H+}
+
+uses
+  SysUtils;
+
+type
+  TEdge = record
+    Target: Integer;
+    Weight: Integer;
+  end;
+
+  TEdgeList = array of TEdge;
+
+  TVertex = record
+    LabelName: string;
+    Edges: TEdgeList;
+  end;
+
+  TGraph = record
+    Vertices: array of TVertex;
+  end;
+
+  TIntArray = array of Integer;
+  TBoolArray = array of Boolean;
+
+const
+  INF_DIST = High(Integer) div 4;
+
+procedure InitGraph(out AGraph: TGraph; AVertexCount: Integer);
+var
+  i: Integer;
+begin
+  if AVertexCount <= 0 then
+    raise EArgumentException.Create('Vertex count must be positive');
+
+  SetLength(AGraph.Vertices, AVertexCount);
+  for i := 0 to AVertexCount - 1 do
+  begin
+    AGraph.Vertices[i].LabelName := 'V' + IntToStr(i);
+    SetLength(AGraph.Vertices[i].Edges, 0);
+  end;
+end;
+
+procedure SetVertexLabel(var AGraph: TGraph; AIdx: Integer; const ALabel: string);
+begin
+  if (AIdx < 0) or (AIdx > High(AGraph.Vertices)) then
+    raise ERangeError.Create('Vertex index out of bounds');
+  AGraph.Vertices[AIdx].LabelName := ALabel;
+end;
+
+procedure AddDirectedEdge(var AGraph: TGraph; AFromIdx, AToIdx, AWeight: Integer);
+var
+  EdgeCount: Integer;
+  Edge: TEdge;
+begin
+  if (AFromIdx < 0) or (AFromIdx > High(AGraph.Vertices)) or
+     (AToIdx < 0) or (AToIdx > High(AGraph.Vertices)) then
+    raise ERangeError.Create('Edge vertex index out of bounds');
+
+  if AWeight < 0 then
+    raise EArgumentException.Create('Dijkstra requires non-negative edge weights');
+
+  Edge.Target := AToIdx;
+  Edge.Weight := AWeight;
+
+  EdgeCount := Length(AGraph.Vertices[AFromIdx].Edges);
+  SetLength(AGraph.Vertices[AFromIdx].Edges, EdgeCount + 1);
+  AGraph.Vertices[AFromIdx].Edges[EdgeCount] := Edge;
+end;
+
+function PickMinUnvisited(const ADist: TIntArray; const AVisited: TBoolArray): Integer;
+var
+  i, BestIdx, BestDist: Integer;
+begin
+  BestIdx := -1;
+  BestDist := INF_DIST;
+
+  for i := 0 to High(ADist) do
+    if (not AVisited[i]) and (ADist[i] < BestDist) then
+    begin
+      BestDist := ADist[i];
+      BestIdx := i;
+    end;
+
+  Result := BestIdx;
+end;
+
+procedure RunDijkstra(const AGraph: TGraph; AStartIdx: Integer;
+  out ADist, APrev: TIntArray);
+var
+  N, i, u, v, AltDist: Integer;
+  Visited: TBoolArray;
+  Edge: TEdge;
+begin
+  N := Length(AGraph.Vertices);
+  if (AStartIdx < 0) or (AStartIdx >= N) then
+    raise ERangeError.Create('Start vertex out of bounds');
+
+  SetLength(ADist, N);
+  SetLength(APrev, N);
+  SetLength(Visited, N);
+
+  for i := 0 to N - 1 do
+  begin
+    ADist[i] := INF_DIST;
+    APrev[i] := -1;
+    Visited[i] := False;
+  end;
+  ADist[AStartIdx] := 0;
+
+  for i := 0 to N - 1 do
+  begin
+    u := PickMinUnvisited(ADist, Visited);
+    if u = -1 then
+      Break;
+
+    Visited[u] := True;
+
+    for v := 0 to High(AGraph.Vertices[u].Edges) do
+    begin
+      Edge := AGraph.Vertices[u].Edges[v];
+      if not Visited[Edge.Target] then
+      begin
+        AltDist := ADist[u] + Edge.Weight;
+        if AltDist < ADist[Edge.Target] then
+        begin
+          ADist[Edge.Target] := AltDist;
+          APrev[Edge.Target] := u;
+        end;
+      end;
+    end;
+  end;
+end;
+
+function FormatShortestPath(const AGraph: TGraph; const APrev: TIntArray;
+  AStartIdx, ATargetIdx: Integer): string;
+var
+  RevPath: TIntArray;
+  Curr, i: Integer;
+begin
+  SetLength(RevPath, 0);
+  Curr := ATargetIdx;
+  while Curr <> -1 do
+  begin
+    SetLength(RevPath, Length(RevPath) + 1);
+    RevPath[High(RevPath)] := Curr;
+    if Curr = AStartIdx then
+      Break;
+    Curr := APrev[Curr];
+  end;
+
+  if (Length(RevPath) = 0) or (RevPath[High(RevPath)] <> AStartIdx) then
+    Exit('unreachable');
+
+  Result := '';
+  for i := High(RevPath) downto 0 do
+  begin
+    if Result <> '' then
+      Result := Result + ' -> ';
+    Result := Result + AGraph.Vertices[RevPath[i]].LabelName;
+  end;
+end;
+
+var
+  G: TGraph;
+  Dist, Prev: TIntArray;
+  i: Integer;
+begin
+  InitGraph(G, 5);
+  SetVertexLabel(G, 0, 'Src');
+  SetVertexLabel(G, 1, 'NodeA');
+  SetVertexLabel(G, 2, 'NodeB');
+  SetVertexLabel(G, 3, 'NodeC');
+  SetVertexLabel(G, 4, 'Sink');
+
+  AddDirectedEdge(G, 0, 1, 4);
+  AddDirectedEdge(G, 0, 2, 2);
+  AddDirectedEdge(G, 2, 1, 1);
+  AddDirectedEdge(G, 1, 3, 5);
+  AddDirectedEdge(G, 2, 3, 8);
+  AddDirectedEdge(G, 2, 4, 10);
+  AddDirectedEdge(G, 3, 4, 2);
+
+  RunDijkstra(G, 0, Dist, Prev);
+
+  for i := 0 to High(G.Vertices) do
+  begin
+    if Dist[i] >= INF_DIST then
+      WriteLn(Format('%s: dist=INF | path=%s',
+        [G.Vertices[i].LabelName, FormatShortestPath(G, Prev, 0, i)]))
+    else
+      WriteLn(Format('%s: dist=%d | path=%s',
+        [G.Vertices[i].LabelName, Dist[i], FormatShortestPath(G, Prev, 0, i)]));
+  end;
+end.

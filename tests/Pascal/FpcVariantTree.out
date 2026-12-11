@@ -1,0 +1,11 @@
+[
+  str("sensor-cluster")
+  int(42)
+  bool(True)
+  null
+  [
+    int(10)
+    int(20)
+    str("ok")
+  ]
+]

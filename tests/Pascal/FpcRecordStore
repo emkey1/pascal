@@ -1,0 +1,285 @@
+program ProceduralBinaryRecordStore;
+{$mode objfpc}{$H+}
+
+uses
+  SysUtils;
+
+const
+  MAX_CODE_LEN = 23;
+
+type
+  TItemRec = record
+    Active: Boolean;
+    ItemId: LongInt;
+    Code: string[MAX_CODE_LEN]; // Fixed-length short string for predictable binary layout
+    Quantity: LongInt;
+    UnitPrice: Double;
+  end;
+
+  TItemFile = file of TItemRec;
+
+  TKeySlot = record
+    ItemId: LongInt;
+    FileSlot: LongInt;
+  end;
+
+  TKeyIndex = array of TKeySlot;
+  TSlotStack = array of LongInt;
+
+  TStoreHandle = record
+    FilePath: string;
+    DataFile: TItemFile;
+    IsOpen: Boolean;
+    Index: TKeyIndex;    // Sorted by ItemId ascending
+    FreeSlots: TSlotStack;
+  end;
+
+procedure PushFreeSlot(var AFree: TSlotStack; ASlot: LongInt);
+var
+  Idx: Integer;
+begin
+  Idx := Length(AFree);
+  SetLength(AFree, Idx + 1);
+  AFree[Idx] := ASlot;
+end;
+
+function PopFreeSlot(var AFree: TSlotStack; out ASlot: LongInt): Boolean;
+var
+  LastIdx: Integer;
+begin
+  if Length(AFree) = 0 then
+  begin
+    ASlot := -1;
+    Result := False;
+    Exit;
+  end;
+
+  LastIdx := High(AFree);
+  ASlot := AFree[LastIdx];
+  SetLength(AFree, LastIdx);
+  Result := True;
+end;
+
+procedure SortIndexById(var AIdx: TKeyIndex);
+var
+  i, j: Integer;
+  KeyItem: TKeySlot;
+begin
+  for i := 1 to High(AIdx) do
+  begin
+    KeyItem := AIdx[i];
+    j := i - 1;
+    while (j >= 0) and (AIdx[j].ItemId > KeyItem.ItemId) do
+    begin
+      AIdx[j + 1] := AIdx[j];
+      Dec(j);
+    end;
+    AIdx[j + 1] := KeyItem;
+  end;
+end;
+
+function BinarySearchId(const AIdx: TKeyIndex; AItemId: LongInt; out AFoundPos: Integer): Boolean;
+var
+  Lo, Hi, Mid: Integer;
+begin
+  Lo := 0;
+  Hi := High(AIdx);
+  while Lo <= Hi do
+  begin
+    Mid := Lo + (Hi - Lo) div 2;
+    if AIdx[Mid].ItemId = AItemId then
+    begin
+      AFoundPos := Mid;
+      Result := True;
+      Exit;
+    end
+    else if AIdx[Mid].ItemId < AItemId then
+      Lo := Mid + 1
+    else
+      Hi := Mid - 1;
+  end;
+
+  AFoundPos := Lo;
+  Result := False;
+end;
+
+procedure InsertIndexSlot(var AIdx: TKeyIndex; AItemId, AFileSlot: LongInt);
+var
+  Pos, i: Integer;
+  NewSlot: TKeySlot;
+begin
+  if BinarySearchId(AIdx, AItemId, Pos) then
+    raise Exception.CreateFmt('Duplicate ItemId %d in index', [AItemId]);
+
+  NewSlot.ItemId := AItemId;
+  NewSlot.FileSlot := AFileSlot;
+
+  SetLength(AIdx, Length(AIdx) + 1);
+  for i := High(AIdx) downto Pos + 1 do
+    AIdx[i] := AIdx[i - 1];
+  AIdx[Pos] := NewSlot;
+end;
+
+procedure RemoveIndexSlot(var AIdx: TKeyIndex; AItemId: LongInt);
+var
+  Pos, i: Integer;
+begin
+  if not BinarySearchId(AIdx, AItemId, Pos) then
+    Exit;
+
+  for i := Pos to High(AIdx) - 1 do
+    AIdx[i] := AIdx[i + 1];
+  SetLength(AIdx, Length(AIdx) - 1);
+end;
+
+procedure RebuildIndexFromFile(var AStore: TStoreHandle);
+var
+  SlotIdx, TotalRecs: LongInt;
+  Rec: TItemRec;
+  TempIdx: TKeyIndex;
+begin
+  SetLength(TempIdx, 0);
+  SetLength(AStore.FreeSlots, 0);
+
+  TotalRecs := FileSize(AStore.DataFile);
+  for SlotIdx := 0 to TotalRecs - 1 do
+  begin
+    Seek(AStore.DataFile, SlotIdx);
+    Read(AStore.DataFile, Rec);
+    if Rec.Active then
+    begin
+      SetLength(TempIdx, Length(TempIdx) + 1);
+      TempIdx[High(TempIdx)].ItemId := Rec.ItemId;
+      TempIdx[High(TempIdx)].FileSlot := SlotIdx;
+    end
+    else
+      PushFreeSlot(AStore.FreeSlots, SlotIdx);
+  end;
+
+  SortIndexById(TempIdx);
+  AStore.Index := TempIdx;
+end;
+
+procedure OpenStore(var AStore: TStoreHandle; const AFilePath: string);
+begin
+  AStore.FilePath := AFilePath;
+  AStore.IsOpen := False;
+  SetLength(AStore.Index, 0);
+  SetLength(AStore.FreeSlots, 0);
+
+  AssignFile(AStore.DataFile, AFilePath);
+  if FileExists(AFilePath) then
+    Reset(AStore.DataFile)
+  else
+    Rewrite(AStore.DataFile);
+
+  AStore.IsOpen := True;
+  RebuildIndexFromFile(AStore);
+end;
+
+procedure CloseStore(var AStore: TStoreHandle);
+begin
+  if AStore.IsOpen then
+  begin
+    CloseFile(AStore.DataFile);
+    AStore.IsOpen := False;
+  end;
+end;
+
+procedure UpsertItem(var AStore: TStoreHandle; AItemId: LongInt; const ACode: string;
+  AQty: LongInt; APrice: Double);
+var
+  FoundPos, TargetSlot: Integer;
+  Rec: TItemRec;
+begin
+  Rec.Active := True;
+  Rec.ItemId := AItemId;
+  Rec.Code := Copy(ACode, 1, MAX_CODE_LEN);
+  Rec.Quantity := AQty;
+  Rec.UnitPrice := APrice;
+
+  if BinarySearchId(AStore.Index, AItemId, FoundPos) then
+  begin
+    TargetSlot := AStore.Index[FoundPos].FileSlot;
+    Seek(AStore.DataFile, TargetSlot);
+    Write(AStore.DataFile, Rec);
+  end
+  else
+  begin
+    if not PopFreeSlot(AStore.FreeSlots, TargetSlot) then
+      TargetSlot := FileSize(AStore.DataFile);
+
+    Seek(AStore.DataFile, TargetSlot);
+    Write(AStore.DataFile, Rec);
+    InsertIndexSlot(AStore.Index, AItemId, TargetSlot);
+  end;
+end;
+
+function ReadItemById(var AStore: TStoreHandle; AItemId: LongInt; out ARec: TItemRec): Boolean;
+var
+  FoundPos: Integer;
+begin
+  if not BinarySearchId(AStore.Index, AItemId, FoundPos) then
+  begin
+    Result := False;
+    Exit;
+  end;
+
+  Seek(AStore.DataFile, AStore.Index[FoundPos].FileSlot);
+  Read(AStore.DataFile, ARec);
+  Result := ARec.Active;
+end;
+
+function DeleteItemById(var AStore: TStoreHandle; AItemId: LongInt): Boolean;
+var
+  FoundPos, SlotIdx: Integer;
+  Rec: TItemRec;
+begin
+  if not BinarySearchId(AStore.Index, AItemId, FoundPos) then
+  begin
+    Result := False;
+    Exit;
+  end;
+
+  SlotIdx := AStore.Index[FoundPos].FileSlot;
+  Seek(AStore.DataFile, SlotIdx);
+  Read(AStore.DataFile, Rec);
+  Rec.Active := False;
+  Rec.Quantity := 0;
+  Rec.UnitPrice := 0.0;
+  Seek(AStore.DataFile, SlotIdx);
+  Write(AStore.DataFile, Rec);
+
+  RemoveIndexSlot(AStore.Index, AItemId);
+  PushFreeSlot(AStore.FreeSlots, SlotIdx);
+  Result := True;
+end;
+
+var
+  Store: TStoreHandle;
+  Item: TItemRec;
+  DbPath: string;
+begin
+  DbPath := IncludeTrailingPathDelimiter(GetTempDir(False)) + 'items_store.dat';
+  OpenStore(Store, DbPath);
+  try
+    UpsertItem(Store, 502, 'WIDGET-B', 12, 19.50);
+    UpsertItem(Store, 101, 'BOLT-M8', 250, 0.35);
+    UpsertItem(Store, 309, 'GASKET-9', 40, 4.75);
+
+    DeleteItemById(Store, 101);
+    // Slot once used by 101 is now available in FreeSlots for reuse
+    UpsertItem(Store, 205, 'NUT-M8', 300, 0.20);
+
+    if ReadItemById(Store, 205, Item) then
+      WriteLn(Format('Found ID %d (%s): qty=%d price=%.2f',
+        [Item.ItemId, Item.Code, Item.Quantity, Item.UnitPrice]));
+
+    WriteLn(Format('Active items: %d | Physical slots in file: %d',
+      [Length(Store.Index), FileSize(Store.DataFile)]));
+  finally
+    CloseStore(Store);
+    if FileExists(DbPath) then
+      DeleteFile(DbPath);
+  end;
+end.

@@ -1,0 +1,7 @@
+{$mode objfpc}
+const A = High(LongInt); B = Low(Integer); C = High(Byte) div 2; D = Ord(High(Char)); E = High(Word); F = High(Boolean);
+var x: LongInt; i: Integer; bv: Byte;
+begin
+  writeln(A, ' ', B, ' ', C, ' ', D, ' ', E, ' ', F);
+  writeln(High(LongInt), ' ', High(Integer), ' ', Low(i), ' ', High(bv), ' ', High(Byte));
+end.

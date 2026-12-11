@@ -54,6 +54,8 @@ function IsInfinite(Value: Real): Boolean;
 function IsZero(A: Real; Epsilon: Real = 0): Boolean;
 function SameValue(A, B: Real; Epsilon: Real = 0): Boolean;
 function IntToHex(Value: Int64; Digits: Integer): string;
+function GetTempDir(Global: Boolean = True): string;
+function DeleteFile(const FileName: string): Boolean;
 // BoolToStr(B) is '-1' or '0', as in Free Pascal; BoolToStr(B, True) is
 // 'True' or 'False'. StrToBool takes those, and 'Yes'/'No', any case, or a
 // number (0 is False); anything else raises EConvertError.
@@ -275,6 +277,33 @@ begin
   if Digits > Width then
     Width := Digits;
   IntToHex := HexStr(Value, Width);
+end;
+
+function GetTempDir(Global: Boolean = True): string;
+{ The directory for temporary files, with a trailing delimiter: $TMPDIR,
+  or /tmp/. }
+var
+  Dir: string;
+begin
+  Dir := GetEnv('TMPDIR');
+  if Dir = '' then
+    Dir := '/tmp';
+  GetTempDir := IncludeTrailingPathDelimiter(Dir);
+end;
+
+function DeleteFile(const FileName: string): Boolean;
+{ Removes the file; False when it does not exist or cannot be removed. }
+var
+  F: File;
+begin
+  if not FileExists(FileName) then
+  begin
+    DeleteFile := False;
+    Exit;
+  end;
+  Assign(F, FileName);
+  Erase(F);
+  DeleteFile := (IOResult = 0) and not FileExists(FileName);
 end;
 
 function BoolToStr(B: Boolean; UseBoolStrs: Boolean = False): string;

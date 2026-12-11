@@ -1,0 +1,64 @@
+program TypedFileSeek;
+{$mode objfpc}{$H+}
+uses SysUtils;
+type
+  TColor = (cRed, cGreen, cBlue);
+  TPoint = record X, Y: Integer; end;
+  TShape = record
+    Name: string[10];
+    Color: TColor;
+    Origin: TPoint;
+    Area: Double;
+    Visible: Boolean;
+  end;
+var
+  FI: file of Integer;
+  FS: file of TShape;
+  I, N: Integer;
+  S: TShape;
+  Path: string;
+begin
+  Path := GetTempDir(False) + 'pscal_tfile_ints.dat';
+  AssignFile(FI, Path);
+  Rewrite(FI);
+  for I := 1 to 5 do
+  begin
+    N := I * 100;
+    Write(FI, N);
+  end;
+  WriteLn('size=', FileSize(FI), ' pos=', FilePos(FI));
+  Seek(FI, 2);
+  Read(FI, N);
+  WriteLn('third=', N, ' pos=', FilePos(FI));
+  Seek(FI, 1);
+  N := -7;
+  Write(FI, N);
+  Seek(FI, 0);
+  while not Eof(FI) do
+  begin
+    Read(FI, N);
+    Write(N, ' ');
+  end;
+  WriteLn;
+  CloseFile(FI);
+  WriteLn('deleted=', DeleteFile(Path), ' again=', DeleteFile(Path));
+
+  Path := GetTempDir(False) + 'pscal_tfile_shapes.dat';
+  AssignFile(FS, Path);
+  Rewrite(FS);
+  S.Name := 'square'; S.Color := cBlue; S.Origin.X := 3; S.Origin.Y := -4; S.Area := 2.25; S.Visible := True;
+  Write(FS, S);
+  S.Name := 'a-very-long-name'; S.Color := cGreen; S.Origin.X := 9; S.Origin.Y := 8; S.Area := 0.5; S.Visible := False;
+  Write(FS, S);
+  CloseFile(FS);
+  Reset(FS);
+  WriteLn('shapes=', FileSize(FS));
+  Seek(FS, 1);
+  Read(FS, S);
+  WriteLn(S.Name, ' ', Ord(S.Color), ' ', S.Origin.X, ',', S.Origin.Y, ' ', S.Area:0:2, ' ', S.Visible);
+  Seek(FS, 0);
+  Read(FS, S);
+  WriteLn(S.Name, ' ', Ord(S.Color), ' ', S.Origin.X, ',', S.Origin.Y, ' ', S.Area:0:2, ' ', S.Visible);
+  CloseFile(FS);
+  DeleteFile(Path);
+end.

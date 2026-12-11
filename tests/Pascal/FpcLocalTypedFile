@@ -1,0 +1,10 @@
+type TR = record A: Integer; S: string[5]; end;
+procedure Go;
+var F: file of TR; R: TR; G: file of Integer; N: Integer;
+begin
+  Assign(F, '/tmp/pscal_lfile.dat'); Rewrite(F);
+  R.A := 7; R.S := 'xy'; Write(F, R); R.A := 8; Write(F, R);
+  Close(F); Reset(F); writeln(FileSize(F)); Seek(F, 1); Read(F, R); writeln(R.A, R.S); Close(F); Erase(F);
+  Assign(G, '/tmp/pscal_lfile2.dat'); Rewrite(G); N := 5; Write(G, N); Write(G, N); writeln(FileSize(G), ' ', FilePos(G)); Close(G); Erase(G);
+end;
+begin Go; end.

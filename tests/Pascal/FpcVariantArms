@@ -1,0 +1,20 @@
+program V;
+type
+  K = (kB, kI, kS, kP);
+  PI = ^Int64;
+  R = record
+    Kind: K;
+    case K of
+      kB: (B: Boolean);
+      kI: (I: Int64);
+      kS: (S: string[15]);
+      kP: (P: PI);
+  end;
+var x, y: R;
+begin
+  x.Kind := kP; New(x.P); x.P^ := 77; writeln(x.P^); Dispose(x.P);
+  x.Kind := kS; x.S := 'hello'; writeln(x.S);
+  x.Kind := kI; x.I := 123456789012; writeln(x.I);
+  x.Kind := kB; x.B := True; writeln(x.B);
+  y := x; writeln(y.B);
+end.

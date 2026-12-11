@@ -1,0 +1,5 @@
+Src: dist=0 | path=Src
+NodeA: dist=3 | path=Src -> NodeB -> NodeA
+NodeB: dist=2 | path=Src -> NodeB
+NodeC: dist=8 | path=Src -> NodeB -> NodeA -> NodeC
+Sink: dist=10 | path=Src -> NodeB -> NodeA -> NodeC -> Sink
