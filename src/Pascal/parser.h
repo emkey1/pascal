@@ -15,6 +15,12 @@ typedef struct {
     List *dependency_paths;
     int routine_depth;
     AST *current_routine;
+    // Declaration sections, for what a bare name means: those of the routines
+    // still being declared, outermost first, with each one's routine; and the
+    // program's own (or a unit's interface and implementation).
+    struct { AST *routine; AST *decls; } open_scopes[32];
+    int open_scope_count;
+    AST *top_declarations[2];
     // The token eat() consumed last, for diagnostics that hinge on what came
     // just before current_token (a ';' before 'else').
     TokenType prev_token_type;

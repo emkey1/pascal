@@ -1,0 +1,72 @@
+program FpcVariableHidesFunction;
+{$mode objfpc}
+{ A variable, parameter or constant named like a function declared earlier or
+  in a unit is the variable, not a call: Sec, Cot and Csc are in Math, and
+  SysUtils has a parameter called Sec. }
+uses
+  SysUtils, Math;
+
+function Level: Integer;
+begin
+  Level := 5;
+end;
+
+procedure GetSec(out Sec: Word);
+begin
+  Sec := 7;
+end;
+
+procedure Show(Level: Integer);
+begin
+  WriteLn('parameter ', Level + 1);
+end;
+
+procedure Locals;
+const
+  Cosecant = 2;
+var
+  Sec, Cot, Level: Word;
+
+  procedure Inner;
+  begin
+    WriteLn('outer ', Level + Sec);
+  end;
+
+begin
+  GetSec(Sec);
+  Cot := Sec + 1;
+  Level := Cot * Cosecant;
+  WriteLn(Sec, ' ', Cot, ' ', Level);
+  Inner;
+end;
+
+{ Here the nearest Level is the nested function, not a variable. }
+procedure Nested;
+  function Cosec: Integer;
+  begin
+    Cosec := 9;
+  end;
+begin
+  WriteLn('nested ', Cosec + 1);
+end;
+
+var
+  Csc: Integer;
+  Cosec: Integer;
+  Mode: TFPUPrecisionMode;
+begin
+  Mode := GetPrecisionMode;
+  WriteLn(Mode = GetPrecisionMode);
+  Cosec := 1;
+  Nested;
+  WriteLn(Cosec);
+  Locals;
+  Show(10);
+  Csc := 3;
+  WriteLn(Csc, ' ', Level, ' ', Sec(0.0):0:1);
+  WriteLn(FormatDateTime('hh:nn:ss', EncodeTime(1, 2, 3, 0)));
+  WriteLn(SameValue(2.0, 2.0));
+{$ifdef CPUINT64}
+  WriteLn('CPUINT64');
+{$endif}
+end.

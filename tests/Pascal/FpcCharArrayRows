@@ -1,0 +1,32 @@
+program FpcCharArrayRows;
+{$mode objfpc}
+{ An array constant's rows of Char given as strings, a short one filled up
+  with #0. Written, an array of Char is its text; one from 0 ends at #0. }
+type
+  T = array[1..3] of Char;
+const
+  A: array[1..3] of T = ('asd', 'sdf', 'ddf');
+  B: array[0..1, 0..2] of Char = ('abc', 'def');
+  S: array[0..1, 0..3] of Char = ('ab', 'cdef');
+  L: array[0..1] of T = (('x', 'y', 'z'), 'uvw');
+  N: array of T = ('asd', 'qwe');
+var
+  V: array[1..2] of T = ('one', 'two');
+  i: Integer;
+
+procedure Local;
+const
+  C: array[0..1] of T = ('red', 'sky');
+var
+  D: array[0..1] of T = ('sun', 'sea');
+begin
+  WriteLn(C[1], ' ', D[0], ' ', D[1, 3]);
+end;
+
+begin
+  for i := 1 to 3 do WriteLn(A[i], ' ', A[i, 2]);
+  WriteLn(B[1, 2], S[0, 1], Ord(S[0, 2]), Ord(S[0, 3]), S[1, 3]);
+  WriteLn(L[0], L[1], N[1], V[2]);
+  WriteLn('[', S[0], '][', S[1], '][', B[0], ']');
+  Local;
+end.

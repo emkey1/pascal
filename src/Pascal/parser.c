@@ -409,6 +409,60 @@ static bool parserIdentifierResolvesToValue(Parser *parser, AST *identifierNode)
     return false;
 }
 
+typedef enum { NAME_NOT_HERE, NAME_IS_VALUE, NAME_IS_ROUTINE } NameBinding;
+
+/* What `name` is in one declaration section: a variable or constant, a
+ * routine, or not declared there. */
+static NameBinding bindingInDeclarations(AST *decls, const char *name) {
+    for (int i = 0; decls && i < decls->child_count; ++i) {
+        AST *decl = decls->children[i];
+        if (!decl) continue;
+        if (routineDeclGroupHasName(decl, name)) return NAME_IS_VALUE;
+        if ((decl->type == AST_FUNCTION_DECL || decl->type == AST_PROCEDURE_DECL) &&
+            decl->token && decl->token->value && strcasecmp(decl->token->value, name) == 0) {
+            return NAME_IS_ROUTINE;
+        }
+    }
+    return NAME_NOT_HERE;
+}
+
+static NameBinding bindingInRoutine(AST *routine, AST *decls, const char *name) {
+    NameBinding b = bindingInDeclarations(decls, name);
+    if (b != NAME_NOT_HERE || !routine) return b;
+    for (int i = 0; i < routine->child_count; ++i) {
+        if (routineDeclGroupHasName(routine->children[i], name)) return NAME_IS_VALUE;
+    }
+    return (routine->token && routine->token->value && strcasecmp(routine->token->value, name) == 0)
+               ? NAME_IS_ROUTINE : NAME_NOT_HERE;
+}
+
+/* True when the nearest declaration of a bare name is a variable, parameter
+ * or constant, which then hides a function of the same name declared further
+ * out or in a unit: `var Sec: Word` with Math in use. */
+static bool parserValueShadowsFunction(Parser *parser, AST *identifierNode) {
+    if (!parser || !identifierNode || !identifierNode->token || !identifierNode->token->value) {
+        return false;
+    }
+    const char *name = identifierNode->token->value;
+    AST *routine = parser->current_routine;
+    if (routine) {
+        AST *body = (routine->type == AST_PROCEDURE_DECL) ? routine->right : routine->extra;
+        AST *decls = (body && body->type == AST_BLOCK && body->child_count > 0) ? body->children[0] : NULL;
+        NameBinding b = bindingInRoutine(routine, decls, name);
+        if (b != NAME_NOT_HERE) return b == NAME_IS_VALUE;
+    }
+    for (int i = parser->open_scope_count - 1; i >= 0; --i) {
+        if (i >= (int)(sizeof(parser->open_scopes) / sizeof(parser->open_scopes[0]))) continue;
+        NameBinding b = bindingInRoutine(parser->open_scopes[i].routine, parser->open_scopes[i].decls, name);
+        if (b != NAME_NOT_HERE) return b == NAME_IS_VALUE;
+    }
+    for (int i = 1; i >= 0; --i) {
+        NameBinding b = bindingInDeclarations(parser->top_declarations[i], name);
+        if (b != NAME_NOT_HERE) return b == NAME_IS_VALUE;
+    }
+    return false;
+}
+
 static AST *parserCurrentRoutineBlock(Parser *parser) {
     if (!parser || !parser->current_routine) {
         return NULL;
@@ -579,6 +633,16 @@ AST *declarations(Parser *parser, bool in_interface) {
     fflush(stderr);
 #endif
     AST *node = newASTNode(AST_COMPOUND, NULL);
+    bool in_routine = parser->current_routine != NULL;
+    if (in_routine) {
+        int at = parser->open_scope_count++;
+        if (at < (int)(sizeof(parser->open_scopes) / sizeof(parser->open_scopes[0]))) {
+            parser->open_scopes[at].routine = parser->current_routine;
+            parser->open_scopes[at].decls = node;
+        }
+    } else {
+        parser->top_declarations[in_interface ? 0 : 1] = node;
+    }
 
     while (1) {
 #ifdef DEBUG
@@ -719,6 +783,7 @@ AST *declarations(Parser *parser, bool in_interface) {
             (parser->current_token && parser->current_token->value) ? parser->current_token->value : "NULL_VALUE");
     fflush(stderr);
 #endif
+    if (in_routine) parser->open_scope_count--;
     return node;
 }
 
@@ -1771,6 +1836,8 @@ static void parseUnitUsesClause(Parser *parser_for_this_unit, int recursion_dept
             nested_parser_instance.current_unit_name_context = NULL;
             nested_parser_instance.routine_depth = 0;
             nested_parser_instance.current_routine = NULL;
+            nested_parser_instance.open_scope_count = 0;
+            nested_parser_instance.top_declarations[0] = nested_parser_instance.top_declarations[1] = NULL;
             nested_parser_instance.prev_token_type = TOKEN_UNKNOWN;
             nested_parser_instance.prev_token_line = 0;
             nested_parser_instance.prev_token_column = 0;
@@ -2288,6 +2355,8 @@ static void pascalLoadProgramUnit(Parser *main_parser, const char *unit_name, By
     nested_parser_instance.current_unit_name_context = NULL;
     nested_parser_instance.routine_depth = 0;
     nested_parser_instance.current_routine = NULL;
+    nested_parser_instance.open_scope_count = 0;
+    nested_parser_instance.top_declarations[0] = nested_parser_instance.top_declarations[1] = NULL;
     nested_parser_instance.prev_token_type = TOKEN_UNKNOWN;
     nested_parser_instance.prev_token_line = 0;
     nested_parser_instance.prev_token_column = 0;
@@ -6213,8 +6282,9 @@ AST *factor(Parser *parser) {
                 
                 } else {
                     // If not a built-in, check the user-defined procedure table.
-                    Symbol *procSym = node->token ? lookupProcedure(node->token->value) : NULL;
-                    if (!procSym && node->token && parser->current_unit_name_context) {
+                    bool shadowed = parserValueShadowsFunction(parser, node);
+                    Symbol *procSym = (node->token && !shadowed) ? lookupProcedure(node->token->value) : NULL;
+                    if (!procSym && !shadowed && node->token && parser->current_unit_name_context) {
                         /* Inside a unit its own routines are entered as unit.name. */
                         char qualified[512];
                         snprintf(qualified, sizeof(qualified), "%s.%s",

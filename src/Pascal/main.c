@@ -268,6 +268,8 @@ int runProgram(const char *source, const char *programName, const char *displayN
     }
     parser.routine_depth = 0;
     parser.current_routine = NULL;
+    parser.open_scope_count = 0;
+    parser.top_declarations[0] = parser.top_declarations[1] = NULL;
     parser.prev_token_type = TOKEN_UNKNOWN;
     parser.prev_token_line = 0;
     parser.prev_token_column = 0;
