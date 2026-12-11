@@ -1,0 +1,161 @@
+#!/usr/bin/env pascal
+program CistercianNumerals;
+
+{ Cistercian numerals: medieval monks wrote any number from 1 to 9999 as one
+  glyph. A vertical staff carries up to four marks, one per decimal place:
+
+      tens      | ones
+      ----------+----------
+      thousands | hundreds
+
+  The mark for a digit is the same in every corner, only mirrored. Each of
+  the nine marks is built from five strokes, so a digit is a set of strokes
+  and a corner is a pair of mirror flags. }
+
+const
+  Arm       = 4;                { length of a mark's strokes }
+  StaffTop  = 0;
+  StaffEnd  = 3 * Arm;          { the staff is three arms tall }
+  StaffCol  = Arm + 1;          { one blank column on each side }
+  LastRow   = StaffEnd;
+  LastCol   = 2 * StaffCol;
+
+type
+  Stroke    = (Cap, Shelf, Fall, Rise, Post);
+  StrokeSet = set of Stroke;
+  Glyph     = array[0..LastRow, 0..LastCol] of char;
+
+var
+  { Strokes of each digit, drawn for the ones corner:
+      Cap    along the top, out from the staff
+      Shelf  one arm lower, out from the staff
+      Fall   from the staff's top down to the Shelf's far end
+      Rise   from the Shelf's near end up to the Cap's far end
+      Post   joining the far ends of Cap and Shelf }
+  Marks: array[1..9] of StrokeSet;
+
+procedure InitMarks;
+begin
+  Marks[1] := [Cap];
+  Marks[2] := [Shelf];
+  Marks[3] := [Fall];
+  Marks[4] := [Rise];
+  Marks[5] := [Cap, Rise];
+  Marks[6] := [Post];
+  Marks[7] := [Cap, Post];
+  Marks[8] := [Shelf, Post];
+  Marks[9] := [Cap, Shelf, Post];
+end;
+
+procedure Wipe(var g: Glyph);
+var
+  row, col: integer;
+begin
+  for row := 0 to LastRow do
+    for col := 0 to LastCol do
+      g[row, col] := ' ';
+end;
+
+{ One stroke between two points given in the ones corner's own coordinates:
+  x counts columns away from the staff, y counts rows down from its top.
+  flipX and flipY mirror the stroke into another corner. }
+procedure Segment(var g: Glyph; x1, y1, x2, y2: integer; flipX, flipY: boolean);
+var
+  steps, i, x, y, row, col: integer;
+  pen: char;
+begin
+  if y1 = y2 then
+    pen := '-'
+  else if x1 = x2 then
+    pen := '|'
+  else if ((x2 > x1) = (y2 > y1)) = (flipX = flipY) then
+    pen := '\'
+  else
+    pen := '/';
+
+  steps := abs(x2 - x1);
+  if abs(y2 - y1) > steps then
+    steps := abs(y2 - y1);
+
+  for i := 0 to steps do
+  begin
+    x := x1 + (x2 - x1) * i div steps;
+    y := y1 + (y2 - y1) * i div steps;
+    if flipX then col := StaffCol - x else col := StaffCol + x;
+    if flipY then row := StaffEnd - y else row := StaffTop + y;
+    { the staff keeps its own character where a stroke meets it }
+    if col <> StaffCol then
+      g[row, col] := pen;
+  end;
+end;
+
+procedure Mark(var g: Glyph; digit: integer; flipX, flipY: boolean);
+var
+  s: Stroke;
+begin
+  if digit = 0 then
+    exit;
+  for s := Cap to Post do
+    if s in Marks[digit] then
+      case s of
+        Cap:   Segment(g, 0, 0,   Arm, 0,   flipX, flipY);
+        Shelf: Segment(g, 0, Arm, Arm, Arm, flipX, flipY);
+        Fall:  Segment(g, 0, 0,   Arm, Arm, flipX, flipY);
+        Rise:  Segment(g, 0, Arm, Arm, 0,   flipX, flipY);
+        Post:  Segment(g, Arm, 0, Arm, Arm, flipX, flipY);
+      end;
+end;
+
+procedure Compose(var g: Glyph; n: integer);
+var
+  row: integer;
+begin
+  Wipe(g);
+  for row := StaffTop to StaffEnd do
+    g[row, StaffCol] := '|';
+  Mark(g, n mod 10,          false, false);
+  Mark(g, n div 10 mod 10,   true,  false);
+  Mark(g, n div 100 mod 10,  false, true);
+  Mark(g, n div 1000 mod 10, true,  true);
+end;
+
+{ Several glyphs side by side, each under its own number. }
+procedure Show(const numbers: array of integer);
+var
+  glyphs: array[0..7] of Glyph;
+  count, k, row, col: integer;
+begin
+  count := length(numbers);
+  if count > 8 then
+    count := 8;
+  for k := 0 to count - 1 do
+  begin
+    Compose(glyphs[k], numbers[k]);
+    write(numbers[k]: LastCol + 1, '   ');
+  end;
+  writeln;
+  for row := 0 to LastRow do
+  begin
+    for k := 0 to count - 1 do
+    begin
+      for col := 0 to LastCol do
+        write(glyphs[k][row, col]);
+      write('   ');
+    end;
+    writeln;
+  end;
+  writeln;
+end;
+
+begin
+  InitMarks;
+  writeln('Cistercian numerals');
+  writeln;
+  writeln('The nine marks, in the ones corner:');
+  Show([1, 2, 3, 4, 5]);
+  Show([6, 7, 8, 9]);
+  writeln('One digit in each corner:');
+  Show([7, 70, 700, 7000]);
+  writeln('Whole numbers:');
+  Show([1066, 1492, 2026, 4725, 9999]);
+end.
