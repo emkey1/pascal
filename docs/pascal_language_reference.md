@@ -695,6 +695,19 @@ variable.
       PInteger = ^integer;
     ```
 
+    Free Pascal's predefined pointer types (`PByte`, `PWord`, `PLongWord`,
+    `PInteger`, `PInt64`, `PUInt64`, `PQWord`, `PSingle`, `PDouble`, `PChar`
+    and the rest) need no declaration. A pointer to a fixed-size type can be
+    read and written over a string's characters or a byte array, as in Free
+    Pascal: `PUInt64(@S[I])^ := V` writes 8 bytes, little-endian, and
+    `W := @Bytes[K]` for a `W: ^Word` (or passing `@Bytes[K]` to a `PWord`
+    parameter) reads Words there. Stepping such a pointer (`Inc`, `P + 1`,
+    `P[I]`) moves by its type's size. PSCAL keeps other variables as values, not
+    raw bytes, so a cast that reinterprets one (`PByte(@AnInt64)^`) is a runtime
+    error, as are a read or write past the end of the string or array and a
+    write that would put a #0 byte in a string. `FillChar(S[I], N, C)` sets N
+    of a string's characters.
+
 ### **Units and Modules**
 
 The language supports modular programming through **units**. A unit is a separate source file that encapsulates constants, types, variables, procedures, and functions.

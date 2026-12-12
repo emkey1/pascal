@@ -1,0 +1,19 @@
+program FpcPointerViewParams;
+{ @b[k] is an untyped pointer in Free Pascal: a typed pointer parameter or
+  variable that takes it reads its own type over those bytes. }
+var
+  b: array[0..7] of Byte;
+  i: Integer;
+  p: ^LongWord;
+  q: PLongWord;
+procedure Show(w: PWord); begin Writeln(w^) end;
+function Get(p: PLongWord): LongWord; begin Get := p^ end;
+begin
+  for i := 0 to 7 do b[i] := i + 1;
+  Show(@b[2]);
+  Writeln(Get(@b[0]));
+  p := @b[0];
+  Writeln(p^);
+  q := @b[4];
+  Writeln(q^);
+end.

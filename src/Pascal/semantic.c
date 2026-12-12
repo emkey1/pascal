@@ -1173,6 +1173,43 @@ static AST *pasDetachChild(AST *parent, int i) {
     return child;
 }
 
+
+/* PWord(p), PUInt64(@s[i]) ...: Free Pascal's predefined typed pointers used
+ * as casts (the program did not declare the name). The pointer reads and
+ * writes that type over the bytes it points at (__pas_view_pointer). */
+static AST *pasRewritePredefinedPointerCast(AST *node) {
+    static const struct { const char *name; VarType type; } kCasts[] = {
+        {"pboolean", TYPE_BOOLEAN}, {"pbyte", TYPE_BYTE},       {"pshortint", TYPE_INT8},
+        {"psmallint", TYPE_INT16},  {"pword", TYPE_WORD},       {"pinteger", TYPE_INT32},
+        {"plongint", TYPE_INT32},   {"plongword", TYPE_UINT32}, {"pcardinal", TYPE_UINT32},
+        {"pdword", TYPE_UINT32},    {"pint64", TYPE_INT64},     {"pqword", TYPE_UINT64},
+        {"puint64", TYPE_UINT64},   {"psingle", TYPE_FLOAT},    {"pdouble", TYPE_DOUBLE},
+        {"preal", TYPE_DOUBLE},     {"pnativeint", TYPE_INT64}, {"pnativeuint", TYPE_UINT64},
+        {"pptrint", TYPE_INT64},    {"pptruint", TYPE_UINT64},  {"psizeint", TYPE_INT64},
+        {"psizeuint", TYPE_UINT64}, {"pint8", TYPE_INT8},       {"puint8", TYPE_UINT8},
+        {"pint16", TYPE_INT16},     {"puint16", TYPE_UINT16},   {"pint32", TYPE_INT32},
+        {"puint32", TYPE_UINT32},
+    };
+    if (node->type != AST_PROCEDURE_CALL || node->left || node->child_count != 1 || !node->token ||
+        !node->token->value || !node->children[0]) {
+        return node;
+    }
+    const char *name = node->token->value;
+    if (name[0] != 'p' && name[0] != 'P') return node;
+    for (size_t i = 0; i < sizeof(kCasts) / sizeof(kCasts[0]); i++) {
+        if (strcasecmp(name, kCasts[i].name) != 0) continue;
+        if (lookupType(name) || lookupProcedure(name)) return node;
+        VarType at = node->children[0]->var_type;
+        if (at != TYPE_POINTER && at != TYPE_NIL) return node;
+        free(node->token->value);
+        node->token->value = strdup("__pas_view_pointer");
+        addChild(node, createNumberLiteral((long long)kCasts[i].type, TYPE_INTEGER, nodeLine(node)));
+        setTypeAST(node, TYPE_POINTER);
+        return node;
+    }
+    return node;
+}
+
 /* Returns the rewritten node, or node itself when it is not list syntax. */
 static AST *pasRewriteStringList(AST *node) {
     int line = nodeLine(node);
@@ -1322,6 +1359,7 @@ static AST *desugarNodeInner(AST *node, VarType currentFunctionType, ThrowDesuga
         if (node->type == AST_NOOP) {
             return node;
         }
+        node = pasRewritePredefinedPointerCast(node);
     }
     if (node->type == AST_TRY) {
         return desugarTryNode(node, currentFunctionType, throwMode);

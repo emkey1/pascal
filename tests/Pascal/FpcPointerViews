@@ -1,0 +1,43 @@
+program FpcPointerViews;
+{$mode objfpc}{$H+}
+type
+  TBuf = array[0..15] of Byte;
+var
+  s: AnsiString;
+  b: TBuf;
+  q: PUInt64;
+  w: PWord;
+  d: PLongWord;
+  i: Integer;
+  pb: PByte;
+begin
+  s := 'abcde';
+  s := s + 'fghijklmnop';
+  Writeln(PUInt64(@s[1])^);
+  Writeln(PWord(@s[3])^, ' ', PLongWord(@s[2])^, ' ', PByte(@s[1])^);
+  PUInt64(@s[2])^ := $3132333435363738;
+  Writeln(s);
+  q := PUInt64(@s[9]);
+  q^ := q^ + 1;
+  Writeln(s);
+
+  for i := 0 to 15 do b[i] := i * 3;
+  w := @b[3];
+  Writeln(w^);
+  w^ := 513;
+  Writeln(b[3], ' ', b[4]);
+  PWord(@b[0])^ := $0A0B;
+  Writeln(b[0], ' ', b[1], ' ', PWord(@b[3])^);
+  d := PLongWord(@b[4]);
+  Writeln(d^);
+  Inc(d);
+  Writeln(d^, ' ', d[1]);
+  d[0] := $01020304;
+  Writeln(b[8], ' ', b[9], ' ', b[10], ' ', b[11]);
+  w := PWord(@b[0]);
+  for i := 0 to 3 do Write(w[i], ' ');
+  Writeln;
+  pb := PByte(@s[1]);
+  Inc(pb, 2);
+  Writeln(pb^, ' ', Chr(pb[1]));
+end.

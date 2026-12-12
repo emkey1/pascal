@@ -1,0 +1,11 @@
+program FpcPointerViewErrors;
+{ A pointer cast over something that is not bytes is an error when read. }
+var
+  i: Int64;
+  b: Byte;
+begin
+  i := 5;
+  Writeln(PInt64(@i)^);
+  b := PByte(@i)^;
+  Writeln(b);
+end.

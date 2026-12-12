@@ -3092,6 +3092,8 @@ AST *typeSpecifier(Parser *parser, int allowAnonymous) {
             {"preal", "real"},         {"pextended", "extended"}, {"pnativeint", "int64"},
             {"pnativeuint", "uint64"}, {"pptrint", "int64"},      {"pptruint", "uint64"},
             {"psizeint", "int64"},     {"psizeuint", "uint64"},
+            {"pint8", "shortint"},     {"puint8", "byte"},        {"pint16", "smallint"},
+            {"puint16", "word"},       {"pint32", "longint"},     {"puint32", "longword"},
             /* A PChar is ^Char; what makes it a C string (the run of
              * characters to a #0) is in the VM's pointer operations and the
              * Str* routines, and in PChar(s). */
@@ -4653,6 +4655,24 @@ AST *statement(Parser *parser) {
                     proc_call_node_to_use->children = NULL;
                     proc_call_node_to_use->child_count = 0;
                     proc_call_node_to_use->child_capacity = 0;
+                }
+                if (has_args && parser->current_token && parser->current_token->type == TOKEN_CARET) {
+                    /* PWord(@b[i])^ := v: a typecast (or a call) dereferenced
+                     * and assigned to. */
+                    AST *target = parsePostfixSelectors(parser, proc_call_node_to_use);
+                    if (parser->current_token &&
+                        (parser->current_token->type == TOKEN_ASSIGN ||
+                         parser->current_token->type == TOKEN_PLUS_EQUAL ||
+                         parser->current_token->type == TOKEN_MINUS_EQUAL ||
+                         parser->current_token->type == TOKEN_MUL_EQUAL ||
+                         parser->current_token->type == TOKEN_SLASH_EQUAL)) {
+                        node = assignmentStatement(parser, target);
+                    } else {
+                        errorParser(parser, "Expected ':=' after a dereferenced typecast");
+                        freeAST(target);
+                        node = newASTNode(AST_NOOP, NULL);
+                    }
+                    break;
                 }
                 pascalApplyDefaultArguments(parser, proc_call_node_to_use);
                 node = pascalRewriteIncludeExclude(parser, proc_call_node_to_use);

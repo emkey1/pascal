@@ -1,0 +1,36 @@
+program FpcStringBytes;
+{$mode delphi}
+{ A string's characters as bytes: FillChar over them, a typed pointer cast
+  that writes 8 at a time, and Move. }
+uses sysutils;
+type
+  TTbl = array[0..3] of UInt64;
+var
+  tbl: TTbl;
+  s, t: AnsiString;
+
+function Bits(n: Byte): AnsiString;
+var
+  idx: NativeInt;
+begin
+  SetLength(Result, 9);
+  FillChar(Result[1], 9, #32);
+  idx := 1;
+  pUint64(@Result[idx])^ := tbl[n and 3] or (UInt64(Ord('0') + (n shr 2) and 1) shl 56);
+end;
+
+begin
+  tbl[0] := $3030303030303030;
+  tbl[1] := $3130303030303030;
+  tbl[2] := $3031303030303030;
+  tbl[3] := $3131303030303030;
+  Writeln('[', Bits(0), ']');
+  Writeln('[', Bits(3), ']');
+  Writeln('[', Bits(6), ']');
+  s := 'abcdefgh';
+  FillChar(s[3], 4, '*');
+  Writeln(s);
+  t := '12345678';
+  Move(t[1], s[5], 4);
+  Writeln(s);
+end.
