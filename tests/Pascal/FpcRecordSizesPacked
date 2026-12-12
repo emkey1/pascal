@@ -1,0 +1,35 @@
+program FpcRecordSizesPacked;
+{$packrecords 2}
+{ SizeOf a record with fields aligned to at most 2 bytes, laid out as
+  Free Pascal does: each field at a multiple of its alignment, variant
+  arms overlaid, the size rounded up to the record's alignment; a packed
+  record has no padding. }
+type
+  Colour = (Red, Green, Blue);
+  TPair = record lo: Byte; hi: Int64; end;
+  TMixed = record b: Byte; w: Word; l: LongInt; c: Char; end;
+  TPackedPair = packed record lo: Byte; hi: Int64; end;
+  TNested = record b: Byte; p: TPair; end;
+  TShort = record b: Byte; s: string[5]; w: Word; end;
+  TWithEnum = record b: Byte; c: Colour; end;
+  TWithSet = record b: Byte; s: set of 0..15; end;
+  TWithDyn = record b: Byte; d: array of LongInt; end;
+  TWithArr = record b: Byte; a: array[1..3] of Word; end;
+  TShape = record
+    id: Byte;
+    case kind: Byte of
+      0: (x, y: Double);
+      1: (r: LongInt);
+      2: (tag: Char);
+  end;
+  TTail = record d: Double; b: Byte; end;
+var
+  pair: TPair;
+  shapes: array[1..4] of TShape;
+begin
+  Writeln(SizeOf(TPair), ' ', SizeOf(TMixed), ' ', SizeOf(TPackedPair), ' ',
+          SizeOf(TNested), ' ', SizeOf(TShort), ' ', SizeOf(TWithEnum));
+  Writeln(SizeOf(TWithSet), ' ', SizeOf(TWithDyn), ' ', SizeOf(TWithArr), ' ',
+          SizeOf(TShape), ' ', SizeOf(TTail));
+  Writeln(SizeOf(pair), ' ', SizeOf(shapes), ' ', SizeOf(Colour));
+end.

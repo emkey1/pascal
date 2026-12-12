@@ -1203,6 +1203,7 @@ static AST *pasRewritePredefinedPointerCast(AST *node) {
         if (at != TYPE_POINTER && at != TYPE_NIL) return node;
         free(node->token->value);
         node->token->value = strdup("__pas_view_pointer");
+        node->token->length = strlen(node->token->value);
         addChild(node, createNumberLiteral((long long)kCasts[i].type, TYPE_INTEGER, nodeLine(node)));
         setTypeAST(node, TYPE_POINTER);
         return node;
@@ -1311,6 +1312,7 @@ static AST *pasRewriteStringList(AST *node) {
             freeAST(pasDetach(&node->left));
             free(node->token->value);
             node->token->value = strdup("PscalStringListCreate");
+            node->token->length = strlen(node->token->value);
             setTypeAST(node, TYPE_POINTER);
             node->type_def = lookupType("tstringlist");
             return node;

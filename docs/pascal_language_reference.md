@@ -519,6 +519,19 @@ Types are defined in a `type` block.
       end;
     ```
 
+    `SizeOf` of a record is the size Free Pascal lays it out in on a 64-bit
+    target: each field starts at a multiple of its alignment (its size up to 8
+    for a number, 1 for a ShortString, 8 for a long string, pointer or dynamic
+    array, its element's for a fixed array, its widest field's for a record),
+    the arms of a variant part overlay one another from one offset, and the
+    size is rounded up to the record's widest alignment. A `packed record` has
+    no padding; `{$packrecords N}` or `{$A N}` caps each alignment at N bytes,
+    `{$A-}` packs every record, and `C`, `DEFAULT` or `NORMAL` restore the
+    natural layout. An enumeration takes 4 bytes, or 1 in `{$mode delphi}`;
+    `{$packenum N}` or `{$Z N}` sets it. `Move` and `FillChar` over a whole
+    record take that size. `Integer` is 32 bits in PSCAL (16 in Free Pascal's
+    default mode), so a record of `Integer` fields can be larger than there.
+
     As an extension, a record may embed one base record with `inherit`:
     ```pascal
     type

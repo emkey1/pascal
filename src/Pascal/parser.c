@@ -1399,9 +1399,32 @@ static void assignRecordFieldSlots(AST *fieldDecl, int baseSlot) {
     }
 }
 
+/* Variant parts are numbered within their record (for Free Pascal's
+ * SizeOf, which lays each arm from the same aligned offset): the field
+ * groups of arm A of part P get i_val = P << 16 | A. */
+static void tagVariantArmFields(AST *recordNode, int firstChild, int section, int arm) {
+    for (int i = firstChild; recordNode && i < recordNode->child_count; i++) {
+        AST *decl = recordNode->children[i];
+        if (decl && decl->type == AST_VAR_DECL && decl->i_val == 0) {
+            decl->i_val = (int)(((unsigned)section << 16) | ((unsigned)arm & 0xFFFFu));
+        }
+    }
+}
+
+/* Variant part numbers: unique across a run, so a part nested in another's
+ * arm (numbered first, as it is parsed first) never shares its number. */
+static PSCAL_THREAD_LOCAL unsigned gVariantSectionCounter = 0;
+
+static int nextVariantSection(void) {
+    gVariantSectionCounter = (gVariantSectionCounter % 0xFFFFu) + 1u;
+    return (int)gVariantSectionCounter;
+}
+
 static bool parseVariantRecordSection(Parser *parser, AST *recordNode, int *slotCursor) {
     int variantBaseSlot = slotCursor ? *slotCursor : 0;
     int maxVariantSlot = variantBaseSlot;
+    int variantSection = nextVariantSection();
+    int variantArm = 0;
 
     eat(parser, TOKEN_CASE);
 
@@ -1483,9 +1506,11 @@ static bool parseVariantRecordSection(Parser *parser, AST *recordNode, int *slot
         eat(parser, TOKEN_LPAREN);
 
         int armSlotCursor = variantBaseSlot;
+        int armFirstChild = recordNode->child_count;
         if (!parseRecordMembers(parser, recordNode, TOKEN_RPAREN, &armSlotCursor)) {
             return false;
         }
+        tagVariantArmFields(recordNode, armFirstChild, variantSection, ++variantArm);
         if (armSlotCursor > maxVariantSlot) {
             maxVariantSlot = armSlotCursor;
         }
@@ -3061,7 +3086,15 @@ AST *typeSpecifier(Parser *parser, int allowAnonymous) {
         if (nextTok) freeToken(nextTok);
         if (layoutOnly) {
             eat(parser, initialTokenType);
-            return typeSpecifier(parser, allowAnonymous);
+            AST *packedType = typeSpecifier(parser, allowAnonymous);
+            /* A packed record has no padding between its fields (SizeOf;
+             * pascalRecordTypePack reads this spelling). */
+            if (packedType && packedType->type == AST_RECORD_TYPE && packedType->token) {
+                free(packedType->token->value);
+                packedType->token->value = strdup("packed record");
+                packedType->token->length = strlen("packed record");
+            }
+            return packedType;
         }
     }
 
@@ -3208,6 +3241,14 @@ AST *typeSpecifier(Parser *parser, int allowAnonymous) {
         eat(parser, TOKEN_END);
         setTypeAST(node, TYPE_RECORD);
         node->i_val = recordSlotCursor;
+        if (pscalLexerPackRecords() > 0 && node->token) {
+            /* {$packrecords N}: fields aligned to at most N bytes */
+            char spelled[32];
+            snprintf(spelled, sizeof(spelled), "record/%d", pscalLexerPackRecords());
+            free(node->token->value);
+            node->token->value = strdup(spelled);
+            node->token->length = strlen(spelled);   /* copyToken copies length bytes */
+        }
         // Flow continues to the end, return node
 
     } else if (initialTokenType == TOKEN_INTERFACE) {
