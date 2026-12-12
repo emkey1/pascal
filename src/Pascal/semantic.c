@@ -1111,6 +1111,17 @@ static AST *desugarNodeInner(AST *node, VarType currentFunctionType, ThrowDesuga
             return err;
         }
     }
+    /* UniqueString(s): Free Pascal gives s a copy of its own when it shares
+     * its text. A PSCAL string is copied before any write that would be
+     * seen through another reference (s[i] := c, @s[i], PChar(s)), so there
+     * is nothing left to do. */
+    if (node->type == AST_PROCEDURE_CALL && !node->left && node->token && node->token->value &&
+        strcasecmp(node->token->value, "uniquestring") == 0 && node->child_count == 1 &&
+        !lookupProcedure("uniquestring")) {
+        AST *noop = newASTNode(AST_NOOP, NULL);
+        freeAST(node);
+        return noop;
+    }
     /* Inc(Byte(c)) / Dec(Word(x)): Free Pascal steps the variable through an
      * ordinal cast of it; the step is the variable's own. */
     if (node->type == AST_PROCEDURE_CALL && !node->left && node->token && node->token->value &&

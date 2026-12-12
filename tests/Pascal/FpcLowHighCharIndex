@@ -1,0 +1,15 @@
+program FpcLowHighCharIndex;
+type col = (red, green, blue);
+var
+  sc: array['a'..'e'] of Integer;
+  ec: array[col] of Integer;
+  bc: array[Boolean] of Integer;
+  c: Char;
+begin
+  writeln(Low(sc), ' ', High(sc));
+  writeln(Low(ec), ' ', High(ec));
+  writeln(Low(bc), ' ', High(bc));
+  for c := Low(sc) to High(sc) do sc[c] := Ord(c);
+  writeln(sc['c']);
+  writeln(Ord(High(sc)) - Ord(Low(sc)));
+end.

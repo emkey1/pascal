@@ -1,0 +1,27 @@
+program FpcPointerOnePastEnd;
+{$mode objfpc}
+type tw = Word; pw = ^Word;
+var
+  Sieve: array of Word;
+  st: array[0..4] of Integer;
+  pSieve: pw;
+  pi: ^Integer;
+  i, svLimit: Integer;
+begin
+  svLimit := 5;
+  SetLength(Sieve, svLimit + 1);
+  for i := 0 to svLimit do Sieve[i] := i * 10;
+  pSieve := @Sieve[svLimit + 1];
+  for i := -svLimit - 1 to -1 do write(pSieve[i], ' ');
+  writeln;
+  pSieve[-1] := 99;
+  writeln(Sieve[svLimit]);
+  pi := @st[5];
+  for i := 0 to 4 do st[i] := i + 1;
+  for i := -5 to -1 do write(pi[i], ' ');
+  writeln;
+  pi := @st[2];
+  writeln(pi[-2], ' ', pi[2]);
+  dec(pi, 2);
+  writeln(pi^);
+end.

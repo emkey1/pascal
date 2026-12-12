@@ -1,6 +1,6 @@
 program FpcPCharErrors;
-{ A PChar moved past the #0 after its string's last character is an error
-  (fpc reads whatever memory follows). }
+{ A PChar may be moved before or past its string, as in fpc; reading
+  through it there is an error (fpc reads whatever memory is there). }
 {$H+}
 var p: PChar; s: string;
 begin
@@ -8,5 +8,8 @@ begin
   p := PChar(s);
   Inc(p, 3); Writeln(Ord(p^));
   Inc(p);
+  Dec(p, 2); Writeln(p^);
+  Inc(p, 2);
+  Writeln(Ord(p^));
   Writeln('not reached');
 end.

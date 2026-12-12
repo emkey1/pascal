@@ -1,0 +1,14 @@
+program FpcPointerPastEndErrors;
+{ @a[High(a)+1] is allowed, as in fpc, and can be indexed back into the
+  array; reading through it as it is, is an error. }
+var
+  a: array of Integer;
+  p: ^Integer;
+begin
+  SetLength(a, 3);
+  a[0] := 1; a[1] := 2; a[2] := 3;
+  p := @a[3];
+  Writeln(p[-1]);
+  Writeln(p^);
+  Writeln('not reached');
+end.

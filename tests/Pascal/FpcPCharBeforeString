@@ -1,0 +1,21 @@
+program FpcPCharBeforeString;
+{$mode objfpc}{$H+}
+function f(const s: string): string;
+var
+  pI: PChar;
+  j: Integer;
+begin
+  result := s;
+  UniqueString(result);
+  pI := @result[1];
+  dec(pI);
+  for j := 1 to Length(result) do
+    if pI[j] = 'a' then pI[j] := 'A';
+  writeln(pI[1]);
+end;
+var w: string;
+begin
+  w := 'ban';
+  w := w + 'ana';
+  writeln(f(w));
+end.

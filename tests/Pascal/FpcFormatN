@@ -1,0 +1,9 @@
+program FpcFormatN;
+{$mode delphi}
+uses sysutils;
+const v: array[0..13] of Double = (0, 0.004, 0.005, 0.5, 1.5, 2.675, 9.995, 99999.95, 999.999, 123456789.125, 1e15, 0.000123, 7, 1234.5);
+var i: Integer;
+begin
+  for i := 0 to High(v) do
+    writeln(Format('%.0n %.1n %.2n %.3n %n %12.1n| %-12.2n|', [v[i], v[i], v[i], v[i], -v[i], v[i], v[i]]));
+end.
