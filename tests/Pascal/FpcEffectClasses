@@ -1,0 +1,35 @@
+program FpcEffectClasses;
+{ The effect class of each Free Pascal parity builtin, as AetherBuiltinInfo
+  reports it: file, process and thread routines are effectful; heap and
+  computation routines are pure. }
+
+procedure Show(const Name: string);
+var
+  Info: string;
+begin
+  Info := AetherBuiltinInfo(Name);
+  if Pos('"effectful":true', Info) > 0 then
+    WriteLn(Name, ' effectful')
+  else if Pos('"effectful":false', Info) > 0 then
+    WriteLn(Name, ' pure')
+  else
+    WriteLn(Name, ' ? ', Info);
+end;
+
+begin
+  Show('seek'); Show('filepos'); Show('settextbuf'); Show('fileread');
+  Show('eoln'); Show('seekeof'); Show('seekeoln');
+  Show('runerror'); Show('assert');
+  Show('gettickcount'); Show('gettickcount64');
+  Show('getcurrentthreadid'); Show('closethread'); Show('threadswitch');
+  Show('waitforthreadterminate');
+  Show('interlockedincrement'); Show('interlockeddecrement');
+  Show('interlockedexchange'); Show('interlockedexchangeadd');
+  Show('interlockedcompareexchange'); Show('interlockedincrement64');
+  Show('interlockeddecrement64'); Show('interlockedexchange64');
+  Show('interlockedexchangeadd64'); Show('interlockedcompareexchange64');
+  Show('getmem'); Show('allocmem'); Show('freemem'); Show('fillchar');
+  Show('strnew'); Show('stralloc'); Show('strdispose'); Show('strcopy');
+  Show('popcnt'); Show('roldword'); Show('hexstr'); Show('frac');
+  Show('comparestr'); Show('syserrormessage');
+end.
