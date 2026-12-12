@@ -2877,6 +2877,37 @@ AST *constDeclaration(Parser *parser) {
     }
 
     Value const_eval_result = evaluateCompileTimeValue(val_node);
+    /* A typed constant of a real type has that type: `D: Double = 100` is
+     * 100.0 (it was the integer 100, so D:10:2 printed 100). A Currency
+     * written as a decimal literal takes the literal's digits exactly. */
+    if (type_node && isRealType(type_node->var_type) && IS_NUMERIC(const_eval_result) &&
+        VALUE_TYPE(const_eval_result) != type_node->var_type) {
+        Value typed;
+        memset(&typed, 0, sizeof(typed));
+        SET_VALUE_TYPE(&typed, type_node->var_type);
+        AST *lit = val_node;
+        bool negative = false;
+        if (lit->type == AST_UNARY_OP && lit->token && lit->left &&
+            (lit->token->type == TOKEN_MINUS || lit->token->type == TOKEN_PLUS)) {
+            negative = lit->token->type == TOKEN_MINUS;
+            lit = lit->left;
+        }
+        int64_t raw = 0;
+        if (type_node->var_type == TYPE_CURRENCY && lit->type == AST_NUMBER && lit->token &&
+            pscalCurrencyFromDecimalText(lit->token->value, negative, &raw)) {
+            typed.bits = (uint64_t)raw;
+        } else if (isRealType(VALUE_TYPE(const_eval_result))) {
+            SET_REAL_VALUE(&typed, AS_REAL(const_eval_result));
+        } else {
+            if (type_node->var_type == TYPE_CURRENCY) {
+                SET_INT_VALUE(&typed, AS_INTEGER(const_eval_result));
+            } else {
+                SET_REAL_VALUE(&typed, (long double)AS_INTEGER(const_eval_result));
+            }
+        }
+        freeValue(&const_eval_result);
+        const_eval_result = typed;
+    }
 
     // BUG WAS HERE: Do NOT freeToken(cn) here. It is used below.
 

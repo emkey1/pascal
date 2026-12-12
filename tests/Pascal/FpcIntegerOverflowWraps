@@ -1,0 +1,9 @@
+program FpcIntegerOverflowWraps;
+var a: UInt64; b: Int64; i: LongInt; w: LongWord; c: Cardinal;
+begin
+  a := High(UInt64); a := a + 1; Writeln(a);
+  a := 1 shl 62; a := a * 8; Writeln(a);
+  b := High(Int64); b := b + 1; Writeln(b);
+  i := High(LongInt); i := i + 1; Writeln(i);
+  w := 0; w := w - 1; Writeln(w);
+end.

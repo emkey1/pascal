@@ -1,0 +1,22 @@
+program FpcCurrencyCompare;
+{$mode objfpc}
+uses SysUtils;
+var c, d: Currency; r: Double; i: Integer; s: string; code: Integer; i64: Int64;
+begin
+  c := 1.5; r := 0.00005; Writeln((c * r):0:4); Writeln((c + r):0:4); r := 0.00007; Writeln((c + r):0:4); Writeln((c * r):0:4);
+  c := 2; r := 0.33333; Writeln((c * r):0:5);
+  c := -2.6; Writeln(Round(c)); c := -2.4; Writeln(Round(c)); c := -3.5; Writeln(Round(c)); c := -0.5; Writeln(Round(c)); c := 3.5; Writeln(Round(c));
+  c := -2.5; Writeln(Trunc(c)); c := -2.9999; Writeln(Trunc(c));
+  c := 100000; d := 100000; c := c * d; Writeln(c:0:2);
+  Str(c, s); Writeln('[', s, ']'); c := 3.25; Str(c:0:1, s); Writeln('[', s, ']'); Str(c:8:3, s); Writeln('[', s, ']');
+  Writeln(CurrToStr(3.25), ' ', FloatToStr(c), ' ', CurrToStr(-0.0001), ' ', CurrToStr(100));
+  Val('12.34567', c, code); Writeln(c:0:4, ' ', code);
+  Writeln(Format('%.2f', [c]));
+  c := 7; r := c; Writeln(r:0:3); i64 := Trunc(c); Writeln(i64);
+  c := 1.25; Writeln(c < 1.3, ' ', c >= 1.25, ' ', c <> 1.25);
+  c := 12345.678; Writeln(c:10:2, '|'); Writeln(c:3:1, '|');
+  c := 0.001; c := c / 3; Writeln(c:0:4);
+  c := 1; c := c - 0.00005; Writeln(c:0:4);
+  i := 5; c := i; c := c * 0.1; Writeln(c:0:4);
+  Writeln(StrToCurr('3.14159'):0:4);
+end.

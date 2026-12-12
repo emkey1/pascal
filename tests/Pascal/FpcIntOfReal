@@ -1,0 +1,5 @@
+program FpcIntOfReal;
+var r: Double;
+begin
+  r := 7.9; Writeln(Int(r):0:1); Writeln(Int(-7.9):0:1); Writeln(Int(r));
+end.

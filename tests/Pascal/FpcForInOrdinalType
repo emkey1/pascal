@@ -1,0 +1,9 @@
+program FpcForInOrdinalType;
+type TR = 3..6; TC = (Red, Green, Blue); TRR = TR;
+var i: Integer; c: TC; s: Integer;
+begin
+  for i in TR do Write(i, ' '); Writeln;
+  for i in TRR do Write(i, ' '); Writeln;
+  for c in TC do Write(Ord(c), ' '); Writeln;
+  s := 0; for i in TR do begin if i = 5 then Break; s := s + i; end; Writeln(s);
+end.

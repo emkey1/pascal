@@ -1,0 +1,7 @@
+program FpcOverflowChecksOn;
+{$Q+}
+var b: Int64;
+begin
+  Writeln('before');
+  b := High(Int64); b := b + 1; Writeln(b);
+end.

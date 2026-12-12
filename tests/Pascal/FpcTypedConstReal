@@ -1,0 +1,6 @@
+program FpcTypedConstReal;
+const D: Double = 100; C: Currency = 100; M: Currency = -922337203685477.5807; E: Currency = 1.23456;
+var s: string;
+begin
+  str(D:10:2, s); writeln(s); str(C:10:2, s); writeln(s); writeln(M:0:4); writeln(E:0:4); writeln(C);
+end.

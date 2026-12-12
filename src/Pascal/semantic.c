@@ -1361,6 +1361,36 @@ static AST *desugarForInNode(AST *node) {
 
     VarType ct = collection->var_type;
     bool isString = (ct == TYPE_STRING || ct == TYPE_UNICODE_STRING);
+    /* for x in T do, T a subrange or enumerated type (Free Pascal): every
+     * value of T in order, for x := Low(T) to High(T) do. */
+    if (ct != TYPE_ARRAY && ct != TYPE_SET && !isString && collection->type == AST_VARIABLE &&
+        collection->token && collection->token->value) {
+        AST *t = lookupType(collection->token->value);
+        t = resolveTypeAliasLocal(t);
+        if (t && t->type == AST_TYPE_DECL && t->left) t = resolveTypeAliasLocal(t->left);
+        AST *first = NULL, *last = NULL;
+        if (t && t->type == AST_SUBRANGE && t->left && t->right) {
+            first = copyAST(t->left);
+            last = copyAST(t->right);
+        } else if (t && t->type == AST_ENUM_TYPE && t->child_count > 0 &&
+                   t->children[0] && t->children[0]->token &&
+                   t->children[t->child_count - 1] && t->children[t->child_count - 1]->token) {
+            first = createVarRef(t->children[0]->token->value, TYPE_ENUM, t, line);
+            last = createVarRef(t->children[t->child_count - 1]->token->value, TYPE_ENUM, t, line);
+        }
+        if (first && last) {
+            AST *loop = newASTNode(AST_FOR_TO, NULL);
+            setLeft(loop, first);
+            setRight(loop, last);
+            setExtra(loop, body);
+            addChild(loop, loopVar);
+            node->extra = NULL; node->children[0] = NULL; node->child_count = 0;
+            freeAST(node);
+            return loop;
+        }
+        if (first) freeAST(first);
+        if (last) freeAST(last);
+    }
     if (ct != TYPE_ARRAY && ct != TYPE_SET && !isString) {
         return forInError(node, "FOR ... IN needs an array, a set or a string to go through.");
     }

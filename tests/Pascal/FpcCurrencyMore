@@ -1,0 +1,25 @@
+program FpcCurrencyMore;
+var c, d: Currency; r: Double; i: Integer; e: Extended; s: Single;
+begin
+  c := 1.5; d := 2; r := 2; i := 2; e := 2; s := 2;
+  Writeln(c + d); Writeln(c * d); Writeln(c / d); Writeln(c - i); Writeln(c * i); Writeln(c / i);
+  Writeln(c + r); Writeln(c * r); Writeln(c * e); Writeln(c * s); Writeln(i / c);
+  Writeln(-c); Writeln(Abs(c)); Writeln(Sqr(c)); Writeln(Sqrt(c)); Writeln(Int(c)); Writeln(Frac(c));
+  c := 0.0001; d := 0.5; Writeln((c * d):0:4);
+  c := 0.0003; Writeln((c * d):0:4);
+  c := -0.0003; Writeln((c * d):0:4);
+  c := 0.0001; d := 1.5; Writeln((c * d):0:4);
+  c := 0.0001; d := 2.5; Writeln((c * d):0:4);
+  c := 1234567.8901; Writeln(c); Writeln(c:0:4); Writeln(c:0:2); Writeln(c:0:0);
+  c := 0.125; Writeln(c:0:2); c := 0.135; Writeln(c:0:2); c := 0.5; Writeln(c:0:0); c := 1.5; Writeln(c:0:0); c := 2.5; Writeln(c:0:0);
+  c := -0.125; Writeln(c:0:2);
+  c := 0; Writeln(c); c := -1.25; Writeln(c); Writeln(c:15); Writeln(c:8); Writeln(c:1);
+  c := 900000000000000; Writeln(c);
+  c := 12; d := 5; Writeln(c / d:0:4); c := 2; d := 3; Writeln(c / d);
+  c := 10; d := 3; c := c / d; Writeln(c);
+  c := 1; i := 3; c := c / i; Writeln(c);
+  c := 5.55555; Writeln(Round(c)); Writeln(Trunc(c)); c := -2.5; Writeln(Round(c)); c := 2.5; Writeln(Round(c)); c := 0.5; Writeln(Round(c));
+  c := 7; i := Trunc(c / 2); Writeln(i);
+  Writeln(c = 7, ' ', c = 7.0, ' ', c > i);
+  c := 0.0001; c := c * c; Writeln(c);
+end.

@@ -1,0 +1,15 @@
+program FpcFillCharWholeMultiDim;
+{ FillChar over a whole two-dimensional array clears every row; an inline
+  routine whose body uses WITH is called normally. }
+type TRec = record a, b: Integer; end;
+var m: array[0..2, 0..3] of UInt64; i, j: Integer; r: TRec;
+procedure SetRec(var x: TRec; v: Integer); inline;
+begin
+  with x do begin a := v; b := v * 2; end;
+end;
+begin
+  for i := 0 to 2 do for j := 0 to 3 do m[i, j] := i * 10 + j;
+  FillChar(m, SizeOf(m), 0);
+  for i := 0 to 2 do begin for j := 0 to 3 do Write(m[i, j], ' '); Writeln; end;
+  SetRec(r, 21); Writeln(r.a, ' ', r.b);
+end.
