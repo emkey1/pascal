@@ -77,6 +77,8 @@ The language supports a variety of built-in data types:
 | `Single` | `TYPE_FLOAT` | 32-bit floating-point number. |
 | `Real`, `Double` | `TYPE_DOUBLE` | 64-bit floating-point number. |
 | `Extended` | `TYPE_LONG_DOUBLE` | Extended precision floating-point number. |
+| `Currency` | `TYPE_CURRENCY` | Free Pascal's fixed-point money type: a 64-bit count of ten-thousandths. `+`, `-`, `*` and comparisons are exact, `/` gives a `Double`, `Round` and `Trunc` are exact, and `Write`/`Str` print it as fpc does. A product out of range is a run-time error rather than fpc's wrapped value. |
+| `PChar`, `PAnsiChar` | `TYPE_POINTER` | `^Char` used as a C string; see "PChar" below. |
 | `Char`, `AnsiChar` | `TYPE_CHAR` | Unicode code point. |
 | `String`, `AnsiString` | `TYPE_STRING` | Dynamic-length or fixed-length string. `AnsiString`, `RawByteString` and `UTF8String` are other names for `String`, and `ShortString` for `String[255]`. |
 | `UnicodeString`, `WideString` | `TYPE_UNICODE_STRING` | A string of Unicode characters. |
@@ -86,6 +88,22 @@ The language supports a variety of built-in data types:
 | `MStream` | `TYPE_MEMORYSTREAM` | A dynamic in-memory stream of bytes. |
 
 Each of Free Pascal's other type names above is that name only while the program declares no type of its own by it. `packed` and `bitpacked` before `record`, `array`, `set` or `file` are accepted: they change only how Free Pascal lays a value out in memory, never what it holds.
+
+Integer arithmetic wraps on overflow, as in Free Pascal by default. `{$Q+}` or
+`{$OVERFLOWCHECKS ON}` makes an overflow a run-time error.
+
+**PChar.** A `PChar` is a `^Char` read as a C string, up to its `#0`. A PChar into
+a string pins the string, so writing through it changes the string; a PChar into
+an array of `Char` steps over its elements. `p[i]`, `Inc`/`Dec`, `p + n`,
+`q - p`, `PChar(x)`, `p := 'text'`, `s := p`, `s + p`, `p = s`, `Write(p)` and
+`Length(p)` work as in fpc, and PChar and string parameters convert into each
+other. A PChar may step before or past its string; reading or writing through it
+there is the error. The Strings unit's routines are built in, with or without
+`uses Strings`: `StrLen`, `StrPas`, `StrCopy`, `StrPCopy`, `StrLCopy`,
+`StrPLCopy`, `StrCat`, `StrComp`, `StrIComp`, `StrLComp`, `StrLIComp`, `StrEnd`,
+`StrScan`, `StrPos`, `StrUpper`, `StrLower`, `StrNew`, `StrAlloc` and
+`StrDispose`. These routines are Pascal's only; the other front ends keep the
+names for their own use.
 
 `ThreadSpawnBuiltin` and `ThreadPoolSubmit` expose the VM's worker pool directly.  The standard `Threading` unit provides small helpers so you can forward thread names or queue-only flags without hand-crafting records.  For example, `SpawnBuiltinNamed('delay', 'worker')` wraps `ThreadSpawnBuiltin` with a name, while `ThreadOptionsQueue('loader')` returns a record suitable for queuing a job via `ThreadPoolSubmit`.  Additional wrappers such as `ThreadStatusOk(t, true)` and `ThreadStatsCount` mirror the VM builtins for checking results and sampling pool metrics.
 
@@ -693,7 +711,9 @@ any other name gets a warning. A program's own routine takes a name a unit
 also has (the unit's stays reachable as `Unit.Name`).
 
 Names available with no declaration and no `uses` clause: `MaxInt` and
-`MaxLongint` (2147483647), `ErrOutput` (standard error, as `StdErr`), and
+`MaxLongint` (2147483647), `LineEnding` and `sLineBreak` (the line break
+`Writeln` writes, a single LF on every host PSCAL runs on, as in Free Pascal on
+Linux and macOS), `ErrOutput` (standard error, as `StdErr`), and
 `ExitCode`, the program's status when its main block ends or `Halt` is called
 with no status. The SysUtils conversions listed below, `SameText`, `IsNaN`,
 `IsInfinite`, `IsZero`, `SameValue`, `BoolToStr`, `StrToBool`, `IntToHex`, `GetTempDir` and `DeleteFile` also need no `uses` line: the unit is loaded when a program names
@@ -726,6 +746,29 @@ refused with a compile error.
 
 A unit that several units and the program all use is loaded once.
 
+Library units that come with PSCAL (`lib/pascal`) and follow Free Pascal's:
+
+- **SysUtils**, which also loads by itself on first use, adds to the conversions
+  below: `CurrToStr`, `StrToCurr`, `StrToCurrDef`; dates and times as a
+  `TDateTime` (a `Double` of days): `Now`, `Date`, `Time`, `EncodeDate`,
+  `DecodeDate`, `EncodeTime`, `DecodeTime`, `DayOfWeek`, `DateToStr`,
+  `TimeToStr`, `DateTimeToStr`, `FormatDateTime` and `GetLocalTime` (a
+  `TSystemTime` record).
+- **Math**: `ArcTan2`, `Hypot`, `Ceil64`, `Floor64`, `Cot`/`Cotan`, `Sec`,
+  `Csc`, `DegToRad`, `RadToDeg`, `GradToRad`, `RadToGrad`, `CycleToRad`,
+  `RadToCycle`, `IntPower`, `Ldexp`, `Log2`, `LogN`, `Sign`, `EnsureRange`,
+  `InRange`, `RandomRange`, `MinValue`, `MaxValue`, `MinIntValue`,
+  `MaxIntValue`, `Sum`, `SumInt`, `SumOfSquares`, `Mean`, `Variance`, `StdDev`,
+  `PopnVariance`, `PopnStdDev`, `SquaredDeviations`, and `GetPrecisionMode` /
+  `SetPrecisionMode` (accepted; arithmetic stays Double).
+- **StrUtils**: `Numb2USA(S)` puts a comma between each group of three digits
+  counted from the right (`'1234567'` gives `'1,234,567'`).
+- **md5**: Free Pascal's RFC 1321 unit: `MD5String`, `MD5File`, `MD5Print`,
+  `MD5Match`, the `MDString`/`MDFile`/`MDPrint`/`MDMatch` forms with a
+  `TMDVersion`, and the `TMDDigest` type.
+- **Strings**: present so `uses Strings` compiles; its routines are the built-in
+  PChar routines above.
+
 A field can be read straight off a function's record result, as in `CurrentToken(State).Kind` or
 `MakePair(1, 2).Left.Name`; the function runs once for each such read.
 
@@ -733,14 +776,16 @@ A field can be read straight off a function's record result, as in `CurrentToken
 
 The Pascal front end exposes the PSCAL VM's built-ins, including:
 
-- File I/O: `Assign`, `Reset`, `Rewrite`, `Read`, `ReadLn`, `Write`, `WriteLn`, `Close`, `EOF`, `IOResult`, etc.
+- File I/O: `Assign`, `Reset`, `Rewrite`, `Read`, `ReadLn`, `Write`, `WriteLn`, `Close`, `EOF`, `IOResult`, etc. `Eoln([F])` is true at a line end or the end of the file; `SeekEof([F])` and `SeekEoln([F])` first skip blanks and tabs (`SeekEof` line ends too). `Input` is a real text file: `Assign(Input, Name); Reset(Input)` redirects `Read`, `ReadLn`, `Eof` and `Eoln`. `SetTextBuf(F, Buf)` is accepted and does nothing. SysUtils' `FileRead(Handle, Buf, Count)` reads up to `Count` bytes from a host file descriptor (0 is standard input) into an array of bytes or chars and returns how many it read, or -1.
 - String operations: `Length`, `Copy`, `Pos`, `StringOfChar`, `Concat`, `UpCase`, `ReadKey`, conversions (`IntToStr`, `RealToStr`).
 - Ordinals: `Ord`, `Chr`, `Succ`, `Pred`, `Low`, `High`, `Inc`, `Dec`. `Succ` and `Pred` give the next and the previous value of an integer, `Char`, `Boolean` or enumerated value, of the same type; stepping past the type's last or first value is a run-time error. They always take an argument, so a program may still name its own variables or fields `pred` and `succ`.
 - From SysUtils, with or without `uses SysUtils`: `StrToInt`, `StrToInt64`, `StrToFloat` (they raise `EConvertError` on text that is not a number, for a `try`..`except` to catch), `StrToIntDef`, `StrToInt64Def`, `StrToFloatDef` (a fallback value instead), `TryStrToInt`, `TryStrToInt64`, `TryStrToFloat` (a `Boolean` result and a `var` parameter), `FloatToStr`, and `UpperCase`, `LowerCase`, `Trim`. Blanks around a number are allowed and `'$FF'` is hexadecimal.
 - Math: `Sin`, `Cos`, `Tan`, `Sqrt`, `Ln`, `Exp`, `Abs`, `Odd`, `Round`, `Trunc`, `Frac`, `Random`.
 - Free Pascal's System routines: `Include(S, X)` and `Exclude(S, X)` (the same as `S += [X]` and `S -= [X]`), `Concat(S1, S2, ...)` of strings and characters, `Lo(X)` and `Hi(X)` (the low and high half of `X` by its own size: nibbles of a `Byte`, bytes of a `Word`, words of a 32-bit integer, 32-bit halves of a 64-bit one), `HexStr(Value, Digits)` and `BinStr(Value, Digits)`, `RunError(Code)` (ends the program with status `Code`), and `Assert(Condition [, Message])`, which ends the program with status 227 and the message on standard error when the condition is false and assertions are on (see Comments). `IntToHex(Value, Digits)` comes with SysUtils, loaded on its first use.
 - Typed files: `file of T`, where `T` is a scalar or a record, is binary and open for reading and writing after `Reset` or `Rewrite`, as Free Pascal's default `FileMode` opens it. `Seek(F, N)` moves to element `N` (counting from 0), `FilePos(F)` is the current element and `FileSize(F)` the number of elements. A record is stored field by field: a string field as Free Pascal stores a `ShortString` (a length byte, then the `N` bytes of `string[N]`, or 255 for `string`), an enumeration in 4 bytes and a nested record by its own fields. SysUtils adds `GetTempDir` (`$TMPDIR`, or `/tmp/`, with a trailing delimiter) and `DeleteFile(Name)`, which is False when the file does not exist or cannot be removed. Like `Pred` and `Succ`, `Lo`, `Hi`, `Frac`, `Concat`, `HexStr` and `BinStr` always take arguments, so a variable of one of those names is still the program's own.
-- Memory: `New`, `Dispose`.
+- Memory: `New`, `Dispose`; `GetMem(P, Size)` and `AllocMem` allocate what `P` points to, as `New` does (the size is not used), `GetMem(Size)` gives an untyped pointer to one cell, and `FreeMem(P)` frees it. `FillChar(X, Count, Value)` fills whole elements of an array or record (from `a[i]` on) with the byte pattern `Value`, read back as each element's type; a string's characters are refused (use `StringOfChar`). These are cells of the VM, not raw bytes.
+- Bit routines from Free Pascal's System unit, with the width in the name: `BsfByte`/`BsfWord`/`BsfDWord`/`BsfQWord` and the `Bsr` forms (index of the lowest or highest set bit, 255 when none is set), `RolByte` .. `RolQWord` and `RorByte` .. `RorQWord` (rotate by an optional count, 1 by default), `SarShortInt`, `SarSmallInt`, `SarLongInt`, `SarInt64` (arithmetic shift right), `PopCnt` (set bits, at the argument's own width) and `SwapEndian` (byte order reversed, at the argument's own width).
+- Time: `GetTickCount` and `GetTickCount64` give milliseconds on a monotonic clock, for measuring intervals.
 - Console/text: `GotoXY`, `TextColor`, `TextBackground`, `ClrScr`, `WhereX`, `WhereY`.
 - Concurrency (see below): `spawn`, `join`, `mutex`, `rcmutex`, `lock`, `unlock`, `destroy`.
 - SDL-based graphics/sound (when built with `-DSDL=ON`): e.g., `InitGraph`, `InitGraph3D`, `CloseGraph`, `CloseGraph3D`, `UpdateScreen`, `GLClearColor`, `GLClear`, `GLClearDepth`, `GLMatrixMode`, `GLLoadIdentity`, `GLTranslatef`, `GLRotatef`, `GLScalef`, `GLBegin`/`GLEnd`, `GLColor3f`, `GLColor4f`, `GLVertex3f`, `GLNormal3f`, `GLLineWidth`, `GLDepthMask`, `GLDepthFunc`, `GLEnable`, `GLDisable`, `GLCullFace`, `GLShadeModel`, `GLLightfv`, `GLMaterialfv`, `GLMaterialf`, `GLColorMaterial`, `GLBlendFunc`, `GLViewport`, `GLDepthTest`, `GLSwapWindow`, `GLSetSwapInterval`, `SetRGBColor`, `DrawLine`, `FillRect`, `FillCircle`, `CreateTexture`, `UpdateTexture`, `DestroyTexture`, text helpers like `InitTextSystem(FontFileName, FontSize)`, `OutTextXY`, and audio: `InitSoundSystem`, `LoadSound`, `PlaySound`, `IsSoundPlaying`, `FreeSound`, `QuitSoundSystem`.

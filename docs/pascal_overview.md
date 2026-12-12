@@ -163,6 +163,7 @@ Builtins are implemented in C and exposed to Pascal through a lookup table【F:s
 * **Random numbers** – `randomize`, `random`.
 * **System utilities** – `paramcount`, `paramstr`, `exit`, `ioresult`.
 * **DOS compatibility** – directory and environment calls (`dosFindfirst`, `dosGetenv`, ...).
+* **Free Pascal System routines** – `Concat`, `Lo`/`Hi`, `HexStr`/`BinStr`, `Frac`, `Assert`, `RunError`, `Eoln`/`SeekEof`/`SeekEoln`, `Seek`/`FilePos` on typed files, `GetMem`/`FreeMem`/`FillChar`, `GetTickCount64`, the bit routines (`PopCnt`, `SwapEndian`, `Bsf*`, `Bsr*`, `Rol*`, `Ror*`, `Sar*`), `BeginThread` and the `Interlocked*` atomics, and the Strings unit's PChar routines (`StrLen`, `StrCopy`, `StrComp`, …). They are Pascal's own: the other front ends do not see them. The language reference gives each one's meaning.
 
 Example:
 
@@ -254,7 +255,9 @@ Common utility routines【F:lib/pascal/sysutils.pl†L1-L132】.
 
 * `UpperCase`, `LowerCase`, `Trim`, `QuotedStr`
 * `StrToInt`, `StrToInt64`, `StrToFloat` (raise on text that is not a number), `StrToIntDef`, `StrToInt64Def`, `StrToFloatDef`, `TryStrToInt`, `TryStrToInt64`, `TryStrToFloat`, `FloatToStr`
-* `FileExists`
+* `FileExists`, `DeleteFile`, `GetTempDir`
+* `IntToHex`, `BoolToStr`/`StrToBool`, `SameText`, `SameValue`, `IsZero`, `IsNaN`, `IsInfinite`, `CurrToStr`/`StrToCurr`
+* Dates and times: `Now`, `Date`, `Time`, `EncodeDate`/`DecodeDate`, `EncodeTime`/`DecodeTime`, `DayOfWeek`, `DateToStr`, `TimeToStr`, `DateTimeToStr`, `FormatDateTime`, `GetLocalTime`
 
 Example:
 ```pascal
@@ -276,6 +279,10 @@ FILE NOT FOUND
 % pascal check_file
 FILE FOUND
 ```
+
+### Math, StrUtils, md5 and Strings
+
+Free Pascal's units of these names: Math (`ArcTan2`, `Hypot`, `IntPower`, `Log2`, `LogN`, `Sign`, `EnsureRange`, `InRange`, `RandomRange`, `MinValue`/`MaxValue`, `Sum`, `Mean`, `Variance`, `StdDev`, angle conversions and more), StrUtils (`Numb2USA`), md5 (`MD5String`, `MD5File`, `MD5Print`, `MD5Match`) and Strings (the PChar routines, which are built in). The language reference lists them in full.
 
 ## Summary
 Pscal offers a Pascal environment with a modular architecture, a rich set of builtins, and reusable units for console I/O, math, string handling and system access. These tools make it suitable both for educational purposes and for experimenting with Pascal‑like language design.
