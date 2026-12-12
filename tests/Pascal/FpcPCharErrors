@@ -1,0 +1,12 @@
+program FpcPCharErrors;
+{ A PChar moved past the #0 after its string's last character is an error
+  (fpc reads whatever memory follows). }
+{$H+}
+var p: PChar; s: string;
+begin
+  s := 'ab'; s := s + 'c';
+  p := PChar(s);
+  Inc(p, 3); Writeln(Ord(p^));
+  Inc(p);
+  Writeln('not reached');
+end.

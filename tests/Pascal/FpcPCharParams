@@ -1,0 +1,26 @@
+program FpcPCharParams;
+{$mode objfpc}{$H+}
+uses SysUtils;
+function CountA(p: PChar): Integer;
+begin
+  Result := 0;
+  while p^ <> #0 do begin if p^ = 'a' then Inc(Result); Inc(p); end;
+end;
+procedure Up(p: PChar);
+begin
+  while p^ <> #0 do begin p^ := UpCase(p^); Inc(p); end;
+end;
+function Show(const s: string): string; begin Result := '[' + s + ']'; end;
+var s: string; p: PChar; buf: array[0..31] of Char;
+begin
+  Writeln(CountA('banana'));
+  s := 'abracadabra'; Writeln(CountA(PChar(s)));
+  s := 'mixed'; s := s + ' Case'; Up(PChar(s)); Writeln(s);
+  p := PChar(s); Writeln(Show(p));
+  Writeln(Show(StrPas(p)));
+  StrPCopy(buf, 'hello'); Up(buf); Writeln(buf);
+  Writeln(StrPas(buf));
+  p := 'abc'; Writeln(p:6, '|');
+  if p = 'abc' then Writeln('eq');
+  Writeln(Length(p));
+end.

@@ -1,0 +1,19 @@
+program FpcPCharBasics;
+{$mode objfpc}{$H+}
+uses SysUtils, Strings;
+var p, q: PChar; s: string; a: array[0..15] of Char; i: Integer;
+begin
+  p := 'hello';
+  Writeln(p);
+  Writeln(StrLen(p));
+  Writeln(p[1]);
+  Writeln(p^);
+  Inc(p); Writeln(p);
+  s := 'world'; p := PChar(s); Writeln(p); Writeln(Length(p));
+  s := p; Writeln(s);
+  StrPCopy(a, 'abc'); Writeln(a); Writeln(StrPas(a));
+  q := @a[0]; Writeln(q); q := a; Writeln(StrLen(q));
+  p := nil; Writeln(p = nil);
+  p := 'xyz'; i := 0; while p[i] <> #0 do Inc(i); Writeln(i);
+  s := 'ab' + PChar('cd'); Writeln(s);
+end.

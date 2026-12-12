@@ -1,0 +1,10 @@
+program FpcCharPointerArith;
+type PC = ^Char;
+var p, q: PC; a: array[0..15] of Char; s: string;
+begin
+  a[0] := 'x'; a[1] := 'y'; a[2] := #0;
+  p := @a[0]; Writeln(p^); Inc(p); Writeln(p^); p^ := 'Z'; Writeln(a[1]);
+  p := @a[0]; Writeln(p[1]); p[2] := 'w'; Writeln(a[2]);
+  q := p; Inc(q, 2); Writeln(q - p); Writeln(q = p); Dec(q, 2); Writeln(q = p);
+  p := a; Writeln(p^);
+end.

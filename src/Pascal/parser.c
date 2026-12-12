@@ -3053,6 +3053,10 @@ AST *typeSpecifier(Parser *parser, int allowAnonymous) {
             {"preal", "real"},         {"pextended", "extended"}, {"pnativeint", "int64"},
             {"pnativeuint", "uint64"}, {"pptrint", "int64"},      {"pptruint", "uint64"},
             {"psizeint", "int64"},     {"psizeuint", "uint64"},
+            /* A PChar is ^Char; what makes it a C string (the run of
+             * characters to a #0) is in the VM's pointer operations and the
+             * Str* routines, and in PChar(s). */
+            {"pchar", "char"},         {"pansichar", "char"},
         };
         for (size_t i = 0; i < sizeof(kFpcPointerTypes) / sizeof(kFpcPointerTypes[0]); i++) {
             if (strcasecmp(initialToken->value, kFpcPointerTypes[i][0]) != 0) continue;

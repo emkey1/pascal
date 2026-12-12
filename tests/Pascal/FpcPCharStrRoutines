@@ -1,0 +1,17 @@
+program FpcPCharStrRoutines;
+{$mode objfpc}{$H+}
+uses Strings;
+var p, q: PChar; s: string; a: array[0..15] of Char; i: Integer;
+begin
+  s := 'wor'; s := s + 'ld'; p := PChar(s); Writeln(StrPas(p)); Writeln(StrLen(p));
+  Writeln(p^); Inc(p); Writeln(p^); Writeln(p[1]); Writeln(StrPas(p));
+  p := PChar(s); p^ := 'W'; Writeln(s);
+  i := 0; while p[i] <> #0 do Inc(i); Writeln(i);
+  q := p; Inc(q, 3); Writeln(q - p); Writeln(StrPas(q + 1));
+  StrPCopy(a, 'abc'); Writeln(StrPas(a)); q := @a[0]; Writeln(StrLen(q)); q := a; Writeln(StrPas(q));
+  StrCat(a, 'def'); Writeln(StrPas(a));
+  Writeln(StrComp('abc', 'abd') < 0, ' ', StrIComp('ABC', 'abc'));
+  Writeln(StrPas(StrScan(PChar(s), 'r')));
+  Writeln(StrPas(StrPos(PChar(s), 'or')));
+  p := nil; Writeln(p = nil); Writeln(StrLen(p));
+end.
