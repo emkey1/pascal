@@ -89,6 +89,8 @@ The language supports a variety of built-in data types:
 
 Each of Free Pascal's other type names above is that name only while the program declares no type of its own by it. `packed` and `bitpacked` before `record`, `array`, `set` or `file` are accepted: they change only how Free Pascal lays a value out in memory, never what it holds.
 
+PSCAL Pascal has no classes, `object` types or generics. A `class` or `object` type, a generic type (`TList<T> = ...`, `specialize`) and the units built on them (`Generics.Collections`, `Generics.Defaults`, `fgl`, `Contnrs`, `Rtti`) are refused at compile time, with that reason. A record can have methods. A unit name may be dotted, and Delphi's `System.` prefix is dropped (`System.SysUtils` is `SysUtils`).
+
 Integer arithmetic wraps on overflow, as in Free Pascal by default. `{$Q+}` or
 `{$OVERFLOWCHECKS ON}` makes an overflow a run-time error.
 

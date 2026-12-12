@@ -1,0 +1,1 @@
+Parser error at line 4, column 13: unit 'generics.collections' is not available: it is built on classes and generics, which PSCAL Pascal does not have

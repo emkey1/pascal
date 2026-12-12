@@ -1,0 +1,7 @@
+program FpcNamespacedUnit;
+{ Delphi's namespaced unit names: System.SysUtils is SysUtils. }
+uses
+  System.SysUtils;
+begin
+  Writeln(UpperCase('namespaced'), ' ', IntToStr(42));
+end.

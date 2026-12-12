@@ -1,0 +1,8 @@
+program FpcClassesRefused;
+{ A class type is refused with the reason, not a parse error. }
+type
+  TShape = class
+    Width: LongInt;
+  end;
+begin
+end.

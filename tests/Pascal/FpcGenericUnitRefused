@@ -1,0 +1,6 @@
+program FpcGenericUnitRefused;
+{ A unit built on generic classes is refused with the reason. }
+uses
+  SysUtils, Generics.Collections;
+begin
+end.

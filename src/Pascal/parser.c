@@ -84,6 +84,7 @@ static AST *parseStatementListUntil(Parser *parser, TokenType terminator, const 
 static AST *parseStatementListUntilEither(Parser *parser, TokenType terminatorA, TokenType terminatorB, const char *contextName);
 static void errorParserAt(int line, int column, const char *msg);
 static void errorParserHere(Parser *parser, const char *msg);
+static char *parseUsesUnitName(Parser *parser);
 static AST *tryStatement(Parser *parser);
 static AST *parseAnonymousSpawnProcedure(Parser *parser);
 static AST *parseAnonymousRoutineLiteral(Parser *parser);
@@ -1790,10 +1791,9 @@ static void parseUnitUsesClause(Parser *parser_for_this_unit, int recursion_dept
         while (parser_for_this_unit->current_token &&
                parser_for_this_unit->current_token->type == TOKEN_IDENTIFIER) {
             // ... (logic to parse unit names into list) ...
-            char* temp_unit_name = strdup(parser_for_this_unit->current_token->value);
+            char* temp_unit_name = parseUsesUnitName(parser_for_this_unit);
             listAppend(unit_list_for_this_unit, temp_unit_name);
             free(temp_unit_name);
-            eat(parser_for_this_unit, TOKEN_IDENTIFIER);
             if (parser_for_this_unit->current_token &&
                 parser_for_this_unit->current_token->type == TOKEN_COMMA) {
                 eat(parser_for_this_unit, TOKEN_COMMA);
@@ -2352,6 +2352,46 @@ static bool pascalSourceNeedsSysUtils(Parser *parser, List *unit_list) {
 /* Loads one unit a program uses: finds its file, parses it, compiles it and
  * links its names in. `implicit` is for SysUtils loaded because the program
  * names one of its routines without a uses clause. */
+/* A unit name in a uses clause: an identifier, or Free Pascal's dotted
+ * form (Generics.Collections, System.SysUtils). Returns a malloc'd name.
+ * Units built on classes and generics, which PSCAL Pascal does not have,
+ * are refused here with that reason rather than skipped. */
+static char *parseUsesUnitName(Parser *parser) {
+    int line = 0, column = 0;
+    currentTokenPosition(parser, &line, &column);
+    char name[MAX_SYMBOL_LENGTH * 2];
+    snprintf(name, sizeof(name), "%s", parser->current_token->value);
+    eat(parser, TOKEN_IDENTIFIER);
+    while (parser->current_token && parser->current_token->type == TOKEN_PERIOD) {
+        Token *next = peekToken(parser);
+        bool more = next && tokenIsIdentifierLike(next);
+        if (next) freeToken(next);
+        if (!more) break;
+        eat(parser, TOKEN_PERIOD);
+        size_t used = strlen(name);
+        snprintf(name + used, sizeof(name) - used, ".%s", parser->current_token->value);
+        eat(parser, parser->current_token->type);
+    }
+    static const char *const kClassUnits[] = { "generics.collections", "generics.defaults", "fgl",
+                                                "contnrs", "rtti", "system.generics.collections",
+                                                "system.generics.defaults" };
+    for (size_t i = 0; i < sizeof(kClassUnits) / sizeof(kClassUnits[0]); i++) {
+        if (strcasecmp(name, kClassUnits[i]) == 0) {
+            char msg[MAX_SYMBOL_LENGTH * 2 + 128];
+            snprintf(msg, sizeof(msg),
+                     "unit '%s' is not available: it is built on classes and generics, which PSCAL Pascal does not have",
+                     name);
+            errorParserAt(line, column, msg);
+        }
+    }
+    /* Delphi's namespaced RTL names: System.SysUtils is SysUtils,
+     * System.Math is Math. */
+    if (strncasecmp(name, "system.", 7) == 0 && name[7] != '\0') {
+        return strdup(name + 7);
+    }
+    return strdup(name);
+}
+
 static void pascalLoadProgramUnit(Parser *main_parser, const char *unit_name, BytecodeChunk *chunk, bool implicit) {
     
     char lower_used_unit_name[MAX_SYMBOL_LENGTH];
@@ -2534,13 +2574,12 @@ static AST *buildProgramASTAfterHeader(Parser *main_parser, BytecodeChunk* chunk
 
         while (main_parser->current_token &&
                main_parser->current_token->type == TOKEN_IDENTIFIER) {
-            char* temp_unit_name_original_case = strdup(main_parser->current_token->value);
+            char* temp_unit_name_original_case = parseUsesUnitName(main_parser);
             if (!temp_unit_name_original_case) { /* Malloc error */ }
 
             listAppend(unit_list, temp_unit_name_original_case);
             free(temp_unit_name_original_case);
 
-            eat(main_parser, TOKEN_IDENTIFIER);
             if (main_parser->current_token &&
                 main_parser->current_token->type == TOKEN_COMMA) {
                 eat(main_parser, TOKEN_COMMA);
@@ -3471,6 +3510,20 @@ AST *typeSpecifier(Parser *parser, int allowAnonymous) {
             } else {
                 // User-defined type reference
                 AST *userType = lookupType(typeNameCopy);
+                if (!userType && (strcasecmp(typeNameCopy, "class") == 0 || strcasecmp(typeNameCopy, "object") == 0)) {
+                    char err_msg[160];
+                    snprintf(err_msg, sizeof(err_msg),
+                             "'%s' types are not supported: PSCAL Pascal has no classes or objects (a record can have methods)",
+                             typeNameCopy);
+                    free(typeNameCopy);
+                    errorParserHere(parser, err_msg);
+                    return NULL;
+                }
+                if (!userType && (strcasecmp(typeNameCopy, "specialize") == 0 || strcasecmp(typeNameCopy, "generic") == 0)) {
+                    free(typeNameCopy);
+                    errorParserHere(parser, "PSCAL Pascal has no generics");
+                    return NULL;
+                }
                 if (!userType) {
                     char err_msg[128]; snprintf(err_msg, sizeof(err_msg), "Undefined type '%s'", typeNameCopy);
                     errorParser(parser, err_msg);
@@ -3582,6 +3635,12 @@ AST *typeDeclaration(Parser *parser) {
 
     // Now eat the ORIGINAL token; eatInternal will free it
     eat(parser, TOKEN_IDENTIFIER);
+    if (parser->current_token && parser->current_token->type == TOKEN_LESS) {
+        char msg[MAX_SYMBOL_LENGTH + 96];
+        snprintf(msg, sizeof(msg), "generic type '%s<...>': PSCAL Pascal has no generics",
+                 copiedTypeNameToken->value ? copiedTypeNameToken->value : "?");
+        errorParserHere(parser, msg);
+    }
     eat(parser, TOKEN_EQUAL);
 
     AST *typeDefNode = NULL;
