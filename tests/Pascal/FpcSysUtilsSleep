@@ -1,0 +1,13 @@
+program FpcSysUtilsSleep;
+{ SysUtils.Sleep(milliseconds), as in Free Pascal. }
+uses SysUtils;
+var
+  t0, t1: QWord;
+begin
+  t0 := GetTickCount64;
+  Sleep(200);
+  t1 := GetTickCount64;
+  Writeln('paused at least 190 ms: ', (t1 - t0) >= 190);
+  Sleep(0);
+  Writeln('done');
+end.
