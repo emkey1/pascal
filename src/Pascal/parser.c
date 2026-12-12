@@ -286,7 +286,10 @@ static AST *parseSubrangeType(Parser *parser) {
     }
     eat(parser, TOKEN_DOTDOT);
 
-    AST *upper = expression(parser);
+    /* A simple expression, not a full one: in `P: set of 0..255 = [...]` and
+     * `var v: 1..9 = 5` the `=` starts the initial value, it is not a
+     * comparison inside the bound. */
+    AST *upper = simpleExpression(parser);
     if (!upper || upper->type == AST_NOOP) {
         errorParser(parser, "Invalid upper bound expression for subrange type");
         freeAST(lower);
@@ -2855,9 +2858,10 @@ AST *constDeclaration(Parser *parser) {
         return NULL;
     }
 
-    if (type_node && pascalInitHoldsRecord(val_node)) {
-        /* A typed constant of a record type (or an array of records) is, as in
-         * Free Pascal, a variable with an initial value. */
+    if (type_node && (pascalInitHoldsRecord(val_node) || val_node->type == AST_SET ||
+                      type_node->var_type == TYPE_SET)) {
+        /* A typed constant of a record type (or an array of records) or of a
+         * set type is, as in Free Pascal, a variable with an initial value. */
         if (!parser->current_token || parser->current_token->type != TOKEN_SEMICOLON) {
             errorParser(parser, "Expected ';' after constant declaration");
             freeToken(cn);
