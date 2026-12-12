@@ -3057,6 +3057,8 @@ AST *typeSpecifier(Parser *parser, int allowAnonymous) {
              * characters to a #0) is in the VM's pointer operations and the
              * Str* routines, and in PChar(s). */
             {"pchar", "char"},         {"pansichar", "char"},
+            /* PPChar = ^PChar: the base is built below. */
+            {"ppchar", "char"},        {"ppansichar", "char"},
         };
         for (size_t i = 0; i < sizeof(kFpcPointerTypes) / sizeof(kFpcPointerTypes[0]); i++) {
             if (strcasecmp(initialToken->value, kFpcPointerTypes[i][0]) != 0) continue;
@@ -3066,10 +3068,17 @@ AST *typeSpecifier(Parser *parser, int allowAnonymous) {
             freeToken(baseTok);
             AST *known = lookupType(kFpcPointerTypes[i][1]);
             setTypeAST(baseNode, known ? known->var_type : TYPE_VOID);
+            bool pointerToPChar = strncasecmp(initialToken->value, "pp", 2) == 0;
             eat(parser, initialTokenType);
             AST *ptrNode = newASTNode(AST_POINTER_TYPE, NULL);
             setRight(ptrNode, baseNode);
             setTypeAST(ptrNode, TYPE_POINTER);
+            if (pointerToPChar) {
+                AST *outer = newASTNode(AST_POINTER_TYPE, NULL);
+                setRight(outer, ptrNode);
+                setTypeAST(outer, TYPE_POINTER);
+                return outer;
+            }
             return ptrNode;
         }
     }

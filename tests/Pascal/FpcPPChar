@@ -1,0 +1,11 @@
+program FpcPPChar;
+{$mode objfpc}{$H+}
+var a: array[0..2] of PChar; pp: PPChar; s: string; p: PChar;
+begin
+  a[0] := 'one'; a[1] := 'two'; a[2] := nil;
+  pp := @a[0];
+  while pp^ <> nil do begin Writeln(pp^); Inc(pp); end;
+  pp := @a[0]; Writeln(pp[1]);
+  p := nil; s := p; Writeln(Length(s));
+  s := 'x' + a[1]; Writeln(s);
+end.
