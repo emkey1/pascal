@@ -1,0 +1,23 @@
+program NestedDynArrayRowStore;
+{ Storing a whole 2-D array into an element of an array of them, and a row
+  into an array of rows: element stores, not views through a pointer. }
+type
+  TRow = array of Integer;
+  TGrid = array of TRow;
+var
+  n: array of TGrid;
+  a: TGrid;
+  g: TGrid;
+  r: TRow;
+begin
+  SetLength(a, 2);
+  SetLength(a[0], 2); SetLength(a[1], 2);
+  a[0][0] := 1; a[0][1] := 2; a[1][0] := 3; a[1][1] := 4;
+  SetLength(n, 1);
+  n[0] := a;
+  n[0][1][1] := 9;
+  SetLength(r, 3); r[0] := 7; r[1] := 8; r[2] := 9;
+  SetLength(g, 1);
+  g[0] := r;
+  writeln(Length(n[0]), ' ', n[0][1][1], ' ', n[0][0][1], ' ', Length(g[0]), ' ', g[0][2]);
+end.
