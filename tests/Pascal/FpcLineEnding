@@ -1,0 +1,11 @@
+program FpcLineEnding;
+{$mode objfpc}{$H+}
+var
+  s: string;
+begin
+  s := 'one' + LineEnding + 'two' + sLineBreak + 'three';
+  writeln(s);
+  writeln(Length(LineEnding), ' ', Ord(LineEnding), ' ', Length(sLineBreak));
+  write('a', LineEnding);
+  writeln(Pos(LineEnding, s));
+end.

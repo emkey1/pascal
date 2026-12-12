@@ -1098,6 +1098,13 @@ static AST *desugarNodeInner(AST *node, VarType currentFunctionType, ThrowDesuga
             freeAST(node);
             return literal;
         }
+        /* The line break Writeln writes: one LF on the hosts PSCAL runs on,
+         * as in Free Pascal on Linux and macOS. */
+        if (strcasecmp(name, "LineEnding") == 0 || strcasecmp(name, "sLineBreak") == 0) {
+            AST *literal = createStringLiteral("\n", TYPE_STRING, nodeLine(node));
+            freeAST(node);
+            return literal;
+        }
         if (strcasecmp(name, "ErrOutput") == 0) {
             AST *err = createVarRef("stderr", TYPE_FILE, NULL, nodeLine(node));
             freeAST(node);
