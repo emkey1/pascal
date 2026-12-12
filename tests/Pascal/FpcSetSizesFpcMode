@@ -1,0 +1,10 @@
+program FpcSetSizesFpcMode;
+{ Outside Delphi mode a set is 4 bytes up to element 31, else 32. }
+type
+  E = (ea, eb, ec);
+  S1 = set of 0..7; S3 = set of 0..31; S4 = set of 0..39; S7 = set of Char;
+  S8 = set of E; S9 = set of 8..15; S10 = set of 40..47;
+begin
+  Writeln(SizeOf(S1), ' ', SizeOf(S3), ' ', SizeOf(S4), ' ', SizeOf(S7), ' ', SizeOf(S8), ' ',
+          SizeOf(S9), ' ', SizeOf(S10));
+end.

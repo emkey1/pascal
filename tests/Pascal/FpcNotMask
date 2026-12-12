@@ -1,0 +1,23 @@
+program FpcNotMask;
+{ not of an integer is bitwise at the operand's width, also inside an and
+  (x and not m clears m's bits); not of a constant cast folds as Int64. }
+var
+  x, y, z: UInt32;
+  b: Byte;
+  a: array of UInt32;
+  i: Integer;
+begin
+  x := 4294967295;
+  y := not (UInt32(1) shl 0);
+  Writeln(y);
+  z := x and not (UInt32(1) shl 1); Writeln(z);
+  z := x and not UInt32(4); Writeln(z);
+  x := 7; z := x and not 2; Writeln(z);
+  SetLength(a, 2);
+  a[1] := 255;
+  i := 3;
+  a[1] := a[1] and not (UInt32(1) shl (i and 31));
+  Writeln(a[1]);
+  b := 5;
+  Writeln(not b, ' ', b or not b, ' ', not UInt32(5), ' ', not Byte(5));
+end.

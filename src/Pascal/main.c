@@ -550,6 +550,7 @@ int PSCAL_PASCAL_ENTRY_SYMBOL(int argc, char *argv[]) {
     FrontendKind previousKind = frontendPushKind(FRONTEND_KIND_PASCAL);
     gPscalOptDisabled = false;
     pscalLexerResetOverflowChecksSeen();
+    pscalLexerResetPackedSets();
     int dump_ast_json_flag = 0;
     int dump_bytecode_flag = 0;
     int dump_bytecode_only_flag = 0;

@@ -1,0 +1,28 @@
+program FpcSetSizes;
+{$mode delphi}
+{ In Delphi mode a set takes the bytes its elements need; FillChar clears an
+  array of sets, and SizeOf counts the sets by their type. }
+const
+  Bits = 6;
+type
+  tIdx = 0..(1 shl Bits) - 1;
+  tSetBits = set of tIdx;
+  E = (ea, eb, ec);
+  S1 = set of 0..7; S2 = set of 0..15; S4 = set of 0..39; S7 = set of Char;
+  S8 = set of E; S10 = set of 40..47; S12 = set of 0..200;
+var
+  M: array of tSetBits;
+  F: array[0..2] of tSetBits;
+  s: tSetBits;
+begin
+  Writeln(SizeOf(S1), ' ', SizeOf(S2), ' ', SizeOf(S4), ' ', SizeOf(tSetBits), ' ', SizeOf(S7), ' ',
+          SizeOf(S8), ' ', SizeOf(S10), ' ', SizeOf(S12), ' ', SizeOf(F), ' ', SizeOf(s));
+  SetLength(M, 4);
+  Include(M[2], 5); Include(F[1], 9); s := [1, 2];
+  FillChar(M[0], Length(M) * SizeOf(tSetBits), 0);
+  FillChar(F, SizeOf(F), 0);
+  FillChar(s, SizeOf(s), 0);
+  Writeln(5 in M[2], ' ', 9 in F[1], ' ', 1 in s);
+  Include(M[3], 63);
+  Writeln(63 in M[3]);
+end.

@@ -342,6 +342,8 @@ value and is a value itself, not something to assign to.
   items inside `Format(..., [ ... ])` open-array argument lists. In that
   context the formatting still comes from the format string itself, so the
   underlying value is passed through unchanged.
+  In `Write` and `WriteLn`, a width is a minimum, as in Free Pascal: a string
+  longer than its width is written whole (`'Pascal':4` writes `Pascal`).
 * **Label declarations:** `label StartPoint, Retry1;` — must appear before the first statement inside a routine or block.
 * **`goto` Statements:** `goto StartPoint;` jumps to a label declared in the current routine.
 
@@ -689,6 +691,11 @@ variable.
     type
       TCharSet = set of char;
     ```
+
+    `SizeOf` of a set is Free Pascal's: in `{$mode delphi}` (or with
+    `{$packset 1}`) the bytes from its first element's to its last's, otherwise
+    4 bytes when no element is past 31 and 32 beyond. `FillChar` with 0 empties
+    a set, or every set of an array of them.
 * **Pointers:**
     ```pascal
     type

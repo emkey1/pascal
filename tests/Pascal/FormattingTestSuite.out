@@ -20,9 +20,9 @@ Val=0.0< :8:2 >    0.00< :5 > 0.0E+000<
 
 --- Testing String Formatting (:width) ---
 Short String Tests:
-Val=Hi< :5 >   Hi< :2 >Hi< :1 >H<
+Val=Hi< :5 >   Hi< :2 >Hi< :1 >Hi<
 Longer String Tests:
-Val=Pascal< :10 >    Pascal< :6 >Pascal< :4 >Pasc<
+Val=Pascal< :10 >    Pascal< :6 >Pascal< :4 >Pascal<
 
 --- Testing Other Types (Behavior May Vary) ---
 Char=X< :5 >    X<

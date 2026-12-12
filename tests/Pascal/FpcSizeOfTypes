@@ -1,0 +1,5 @@
+program FpcSizeOfTypes;
+{ SizeOf of the standard type names, as Free Pascal on a 64-bit target. }
+begin
+ Writeln(SizeOf(UInt32), SizeOf(LongWord), SizeOf(Int64), SizeOf(Cardinal), SizeOf(QWord), SizeOf(UInt64), SizeOf(Int32), SizeOf(UInt16), SizeOf(Int16), SizeOf(UInt8), SizeOf(Int8), SizeOf(NativeUInt), SizeOf(NativeInt), SizeOf(SmallInt), SizeOf(ShortInt), SizeOf(DWord), SizeOf(Single), SizeOf(Double), SizeOf(PtrUInt), SizeOf(SizeInt), SizeOf(Currency), SizeOf(Comp));
+end.

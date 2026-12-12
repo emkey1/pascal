@@ -92,7 +92,7 @@ begin
   write('Val=', s_short, '<');                     // Expected: Val=Hi<
   write(' :5 >', s_short:5, '<');                  // Expected:  :5 >   Hi< (Right-justified, padded left)
   write(' :2 >', s_short:2, '<');                  // Expected:  :2 >Hi<   (Exact width)
-  write(' :1 >', s_short:1, '<');                  // Expected:  :1 >H<    (Truncated right in standard Pascal) *Interpreter might differ*
+  write(' :1 >', s_short:1, '<');                  // Expected:  :1 >Hi<   (a width is a minimum, as in Free Pascal; ISO Pascal would cut to H)
   writeln;
 
   // Longer String
@@ -100,7 +100,7 @@ begin
   write('Val=', s_long, '<');                      // Expected: Val=Pascal<
   write(' :10 >', s_long:10, '<');                 // Expected:  :10 >    Pascal<
   write(' :6 >', s_long:6, '<');                   // Expected:  :6 >Pascal<
-  write(' :4 >', s_long:4, '<');                   // Expected:  :4 >Pasc< (Truncated right in standard Pascal) *Interpreter might differ*
+  write(' :4 >', s_long:4, '<');                   // Expected:  :4 >Pascal< (a width is a minimum, as in Free Pascal)
   writeln;
 end;
 

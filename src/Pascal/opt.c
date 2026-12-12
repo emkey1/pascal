@@ -151,8 +151,29 @@ static AST* foldBinary(AST* node) {
 // an xor with the type's all-ones value; -1 covers the signed types and
 // qword (an xor with a qword operand stays qword).
 static AST* rewriteIntegerNot(AST* node) {
-    if (!node || node->type != AST_UNARY_OP || !node->token || node->token->type != TOKEN_NOT ||
-        !node->left || !isIntegerFamilyType(node->left->var_type)) {
+    if (!node || node->type != AST_UNARY_OP || !node->token || node->token->type != TOKEN_NOT || !node->left) {
+        return node;
+    }
+    /* not UInt32(5), not Byte(5): Free Pascal folds an integer typecast of a
+     * constant to a plain constant first, so the not is Int64's: -6. */
+    AST* cast = node->left;
+    if (cast->type == AST_PROCEDURE_CALL && !cast->left && cast->child_count == 1 && cast->token &&
+        cast->token->value && isIntegerFamilyType(pascalCastTargetType(cast->token->value)) &&
+        cast->children[0] && cast->children[0]->type == AST_NUMBER && cast->children[0]->token &&
+        (cast->children[0]->token->type == TOKEN_INTEGER_CONST || cast->children[0]->token->type == TOKEN_HEX_CONST)) {
+        const Token* lit = cast->children[0]->token;
+        long long v = strtoll(lit->value, NULL, lit->type == TOKEN_HEX_CONST ? 16 : 10);
+        char buf[32];
+        snprintf(buf, sizeof(buf), "%lld", ~v);
+        Token* nt = newToken(TOKEN_INTEGER_CONST, buf, node->token->line, node->token->column);
+        AST* n = newASTNode(AST_NUMBER, nt);
+        freeToken(nt);
+        n->i_val = ~v;
+        setTypeAST(n, (~v >= INT_MIN && ~v <= INT_MAX) ? TYPE_INTEGER : TYPE_INT64);
+        freeAST(node);
+        return n;
+    }
+    if (!isIntegerFamilyType(node->left->var_type)) {
         return node;
     }
     const char* mask = "-1";
@@ -246,7 +267,18 @@ static AST* optimizeNode(AST* node) {
     node->child_count = j;
 
     switch (node->type) {
-        case AST_BINARY_OP: return foldBinary(node);
+        case AST_BINARY_OP:
+            /* `x and not m`: the not was typed Boolean when this and was
+             * typed, and is an integer xor now (rewriteIntegerNot), so the
+             * and is bitwise on integers, as ast.c types an and of two. */
+            if (node->token && (node->token->type == TOKEN_AND || node->token->type == TOKEN_OR) &&
+                node->var_type == TYPE_BOOLEAN && node->left && node->right &&
+                isIntegerFamilyType(node->left->var_type) && isIntegerFamilyType(node->right->var_type)) {
+                VarType lt = node->left->var_type, rt = node->right->var_type;
+                bool wide = lt == TYPE_INT64 || rt == TYPE_INT64 || lt == TYPE_UINT64 || rt == TYPE_UINT64;
+                setTypeAST(node, lt == rt ? lt : (wide ? TYPE_INT64 : TYPE_INTEGER));
+            }
+            return foldBinary(node);
         case AST_UNARY_OP: {
             AST* rewritten = rewriteIntegerNot(node);
             if (rewritten != node) return rewritten;
