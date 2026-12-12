@@ -1,0 +1,64 @@
+program FpcPointerToByteArrayView;
+{ A pointer to an array type of bytes set from an element's address
+  (p := @Bytes[k]) sees the bytes from element k on: indexing, Inc of an
+  element, and the whole array read and stored through p^. The same for a
+  pointer to an array type of LongWord. }
+type
+  TBytes4 = packed array[0..3] of Byte;
+  PBytes4 = ^TBytes4;
+  TArr = array[0..3] of Byte;
+  PArr = ^TArr;
+  T4 = array[0..3] of LongWord;
+var
+  Bytes: array[0..9] of Byte;
+  A: array[0..9] of LongWord;
+  p: PBytes4;
+  q: PArr;
+  pb: ^Byte;
+  t: TBytes4;
+  tb: TArr;
+  pw: ^T4;
+  tw: T4;
+  i: Integer;
+
+procedure Loc;
+var lp: PBytes4;
+begin
+  lp := @Bytes[6];
+  WriteLn(lp^[0] + lp^[3]);
+end;
+
+begin
+  for i := 0 to 9 do Bytes[i] := i * 3;
+  p := @Bytes[2];
+  for i := 0 to 3 do Write(p^[i], ' ');
+  WriteLn;
+  p^[1] := 99;
+  WriteLn(Bytes[3]);
+  q := @Bytes[5];
+  WriteLn(q^[0], ' ', q^[3]);
+  Inc(q^[2]);
+  WriteLn(Bytes[7]);
+  pb := @Bytes[4];
+  WriteLn(pb^);
+  Inc(pb);
+  WriteLn(pb^);
+  p := @Bytes[2];
+  t := p^;
+  WriteLn(t[0], ' ', t[3]);
+  Loc;
+  q := @Bytes[6];
+  tb := q^;
+  tb[0] := 200;
+  p^ := t;
+  q^ := tb;
+  for i := 0 to 9 do Write(Bytes[i], ' ');
+  WriteLn;
+  for i := 0 to 9 do A[i] := i * 10;
+  pw := @A[3];
+  tw := pw^;
+  WriteLn(tw[0], ' ', tw[3]);
+  tw[1] := 1000;
+  pw^ := tw;
+  WriteLn(A[4]);
+end.

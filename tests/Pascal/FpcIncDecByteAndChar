@@ -1,0 +1,26 @@
+program FpcIncDecByteAndChar;
+{ Inc and Dec of an element of a byte array and of a string's character,
+  and Val into a byte array element. }
+var
+  Bytes: array[0..9] of Byte;
+  s: string;
+  pb: ^Byte;
+  code: Integer;
+begin
+  Bytes[7] := 5;
+  Inc(Bytes[7]);
+  Inc(Bytes[7], 3);
+  Dec(Bytes[7]);
+  WriteLn(Bytes[7]);
+  pb := @Bytes[7];
+  Inc(pb^);
+  WriteLn(Bytes[7]);
+  s := 'abc';
+  Inc(s[2]);
+  Dec(s[3], 2);
+  WriteLn(s);
+  Val('42', Bytes[3], code);
+  WriteLn(Bytes[3], ' ', code);
+  Val('x', Bytes[3], code);
+  WriteLn(Bytes[3], ' ', code);
+end.
