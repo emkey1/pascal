@@ -1,0 +1,15 @@
+program FpcNumb2USA;
+{$mode delphi}
+uses SysUtils, StrUtils;
+var
+  n: Int64;
+begin
+  writeln(Numb2USA(''));
+  writeln(Numb2USA('7'));
+  writeln(Numb2USA('123'));
+  writeln(Numb2USA('1234'));
+  writeln(Numb2USA('1234567'));
+  writeln(Numb2USA('-1234'));
+  n := 10000000033;
+  writeln(Numb2USA(IntToStr(n)):16, '|');
+end.
