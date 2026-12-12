@@ -164,6 +164,7 @@ const char *PASCAL_USAGE =
     "     --dump-bytecode-only        Dump compiled bytecode and exit (no execution).\n"
     "     --dump-ext-builtins         List extended builtin inventory and exit.\n"
     "     --no-cache                  Compile fresh; neither read nor write cached bytecode.\n"
+    "     -O0                         Turn off compiler and VM optimizations (debugging, A/B timing); implies --no-cache.\n"
     "     --prune-cache               Remove cached bytecode whose source file is gone, then exit.\n"
     "     --verbose                 Print compilation/cache status messages.\n"
     "     --vm-trace-head=N           Trace first N VM instructions (also enabled by '{trace on}' in source).\n"
@@ -547,6 +548,8 @@ int PSCAL_PASCAL_ENTRY_SYMBOL(int argc, char *argv[]) {
     pascalInvalidateGlobalState();
 
     FrontendKind previousKind = frontendPushKind(FRONTEND_KIND_PASCAL);
+    gPscalOptDisabled = false;
+    pscalLexerResetOverflowChecksSeen();
     int dump_ast_json_flag = 0;
     int dump_bytecode_flag = 0;
     int dump_bytecode_only_flag = 0;
@@ -588,6 +591,13 @@ int PSCAL_PASCAL_ENTRY_SYMBOL(int argc, char *argv[]) {
             prune_cache_flag = 1;
         } else if (strcmp(argv[i], "--no-cache") == 0) {
             no_cache_flag = 1;
+        } else if (strcmp(argv[i], "-O0") == 0) {
+            // Cached bytecode may come from an optimizing compile, so -O0
+            // neither reads nor writes the cache.
+            gPscalOptDisabled = true;
+            no_cache_flag = 1;
+        } else if (strcmp(argv[i], "-O") == 0 || strcmp(argv[i], "-O1") == 0) {
+            gPscalOptDisabled = false;
         } else if (strcmp(argv[i], "--verbose") == 0) {
             verbose_flag = 1;
         } else if (strncmp(argv[i], "--vm-trace-head=", 16) == 0) {
