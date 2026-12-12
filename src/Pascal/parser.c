@@ -1725,6 +1725,32 @@ static AST *parseInterfaceType(Parser *parser) {
 
     return node;
 }
+/* The units this compilation has already loaded, by lower-case name. A unit
+ * the program and one of its units both use (SysUtils, typically) is loaded
+ * once: loading it again declared each of its routines a second time. */
+static PSCAL_THREAD_LOCAL List *gPascalLoadedUnits = NULL;
+
+static void pascalResetLoadedUnits(void) {
+    if (gPascalLoadedUnits) {
+        freeList(gPascalLoadedUnits);
+        gPascalLoadedUnits = NULL;
+    }
+}
+
+/* True if the unit was loaded already; otherwise records it as loaded. */
+static bool pascalUnitAlreadyLoaded(const char *lower_name) {
+    if (!gPascalLoadedUnits) {
+        gPascalLoadedUnits = createList();
+    }
+    for (int i = 0; i < listSize(gPascalLoadedUnits); i++) {
+        if (strcmp(listGet(gPascalLoadedUnits, i), lower_name) == 0) {
+            return true;
+        }
+    }
+    listAppend(gPascalLoadedUnits, (char *)lower_name);
+    return false;
+}
+
 /* A unit's uses clause: before its interface (PSCAL's own units), or right
  * after `interface` or `implementation` (Free Pascal's). Each unit named is
  * parsed, compiled and linked; the clause joins the unit's children. */
@@ -1796,6 +1822,10 @@ static void parseUnitUsesClause(Parser *parser_for_this_unit, int recursion_dept
             }
 
             char *nested_unit_path = findUnitFile(lower_nested_name);
+            if (nested_unit_path && pascalUnitAlreadyLoaded(lower_nested_name)) {
+                free(nested_unit_path);
+                continue;
+            }
             if (!nested_unit_path) {
                 if (!isUnitDocumented(lower_nested_name)) {
                     fprintf(stderr, "Warning: unit '%s' not found. Skipping.\n", nested_unit_name);
@@ -2307,6 +2337,10 @@ static void pascalLoadProgramUnit(Parser *main_parser, const char *unit_name, By
     }
 
     char *unit_file_path = findUnitFile(lower_used_unit_name);
+    if (unit_file_path && pascalUnitAlreadyLoaded(lower_used_unit_name)) {
+        free(unit_file_path);
+        return;
+    }
     if (!unit_file_path) {
         /* A unit there is no file for is not an error: most of what a
          * Free Pascal program takes from SysUtils, StrUtils or Math is built
@@ -2399,6 +2433,7 @@ static AST *buildProgramASTAfterHeader(Parser *main_parser, BytecodeChunk* chunk
                                       Token *copiedProgToken, AST *prog_name_node);
 
 AST *buildProgramAST(Parser *main_parser, BytecodeChunk* chunk) {
+    pascalResetLoadedUnits();
     main_parser->current_unit_name_context = NULL;
     main_parser->current_routine = NULL;
     resetCompilerConstants();

@@ -1,0 +1,4 @@
+L9: Type error: TStringList's Count cannot be assigned to.
+L10: Type error: TStringList has no 'objects' in PSCAL Pascal (no objects, owned objects or custom sorts).
+L11: Type error: TStringList's Names cannot be assigned to.
+Compilation failed with errors.

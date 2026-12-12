@@ -1,0 +1,32 @@
+Add returned 0, 3
+unsorted (4): [pear] [apple] [fig] [kiwi]
+edited (4): [banana] [fig] [kiwi] [apple]
+IndexOf FIG 1, grape -1
+assigned (4): [Avocado] [fig!] [kiwi] [apple]
+AVOCADO FIG! KIWI APPLE 
+sorted (4): [apple] [Avocado] [fig!] [kiwi]
+sorted add (5): [apple] [Avocado] [cherry] [fig!] [kiwi]
+Find cherry TRUE 2
+Find date FALSE 3
+dupAccept (6): [apple] [apple] [Avocado] [cherry] [fig!] [kiwi]
+case sensitive IndexOf APPLE -1, apple 0, Avocado 2, avocado -1
+text (4): [alpha] [beta] [] [gamma]
+alpha
+beta
+
+gamma
+commatext (5): [one] [two, three] [four] [five] []
+one,"two, three",four,five,
+strict (4): [a b] [c] [] [d e]
+a b;c;;d e
+values (3): [name=Ada] [lang=Free Pascal] [year=1970]
+lang -> Free Pascal, year , none []
+IndexOfName 2
+v
+addstrings (5): [x] [name=Ada] [lang=Free Pascal] [year=1970] [k:v]
+assign equals TRUE 4
+reloaded (4): [name=Ada] [lang=Free Pascal] [year=1970] [k:v]
+freed TRUE
+via TStrings 1
+EStringListError: List index (99) out of bounds
+EFOpenError: Unable to open file "no-such-dir/no-such-file.txt": No such file or directory

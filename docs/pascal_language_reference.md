@@ -705,6 +705,27 @@ starting `Index` elements in (counting from 0), each element copied as an assign
 As in Free Pascal, `Index` and `Count` are clamped to the array, so a slice past the end is shorter
 or empty rather than an error.
 
+`uses Classes` gives Free Pascal's `TStringList` (and `TStrings`, the same
+type), although PSCAL has no classes. The unit (`lib/pascal/classes.pl`)
+defines it as a pointer to a record with methods, and the front end turns the
+class syntax a program uses into calls on that record: `TStringList.Create`,
+`Free`, `FreeAndNil`, `L[i]`, `for S in L`, the methods (`Add`, `Append`,
+`AddPair`, `AddStrings`, `AddText`, `Assign`, `Clear`, `Delete`, `Insert`,
+`Exchange`, `Move`, `IndexOf`, `IndexOfName`, `Find`, `Equals`, `Sort`,
+`LoadFromFile`, `SaveToFile`, `BeginUpdate`, `EndUpdate`) and the properties
+(`Count`, `Capacity`, `Text`, `CommaText`, `DelimitedText`, `Delimiter`,
+`QuoteChar`, `StrictDelimiter`, `NameValueSeparator`, `Sorted`, `Duplicates`,
+`CaseSensitive`, `Strings[]`, `Names[]`, `Values[]`, `ValueFromIndex[]`). They
+behave as Free Pascal 3.2.2's do, errors included (`EStringListError`,
+`EFOpenError`, `EFCreateError`, with the same messages). Two differences:
+`Sort` is a stable merge sort, so strings that compare equal (`apple` and
+`Apple` in a list that is not case sensitive) keep their order, where Free
+Pascal's quicksort, with its random pivot, may swap them; and objects
+(`Objects[]`, `AddObject`), owned objects and custom sort functions are
+refused with a compile error.
+
+A unit that several units and the program all use is loaded once.
+
 A field can be read straight off a function's record result, as in `CurrentToken(State).Kind` or
 `MakePair(1, 2).Left.Name`; the function runs once for each such read.
 

@@ -1,0 +1,116 @@
+program FpcStringList;
+{$mode objfpc}{$H+}
+uses Classes, SysUtils;
+
+var
+  L, M: TStringList;
+  T: TStrings;
+  S: string;
+  i, Idx: Integer;
+
+procedure Show(const Title: string; X: TStringList);
+var
+  K: Integer;
+begin
+  Write(Title, ' (', X.Count, '):');
+  for K := 0 to X.Count - 1 do
+    Write(' [', X[K], ']');
+  Writeln;
+end;
+
+begin
+  L := TStringList.Create;
+  try
+    i := L.Add('pear');
+    L.Add('apple');
+    L.Append('fig');
+    Writeln('Add returned ', i, ', ', L.Add('kiwi'));
+    Show('unsorted', L);
+    L.Insert(1, 'banana');
+    L.Delete(0);
+    L.Exchange(0, 1);
+    L.Move(0, 3);
+    Show('edited', L);
+    Writeln('IndexOf FIG ', L.IndexOf('FIG'), ', grape ', L.IndexOf('grape'));
+    L[0] := 'Avocado';
+    L.Strings[1] := L.Strings[1] + '!';
+    Show('assigned', L);
+    for S in L do
+      Write(UpperCase(S), ' ');
+    Writeln;
+
+    L.Sorted := True;
+    Show('sorted', L);
+    L.Add('cherry');
+    L.Add('KIWI');
+    Show('sorted add', L);
+    Writeln('Find cherry ', L.Find('cherry', Idx), ' ', Idx);
+    Writeln('Find date ', L.Find('date', Idx), ' ', Idx);
+    L.Duplicates := dupAccept;
+    L.Add('apple');
+    Show('dupAccept', L);
+    L.Sorted := False;
+    L.CaseSensitive := True;
+    Writeln('case sensitive IndexOf APPLE ', L.IndexOf('APPLE'), ', apple ', L.IndexOf('apple'), ', Avocado ', L.IndexOf('Avocado'), ', avocado ', L.IndexOf('avocado'));
+
+    L.Clear;
+    L.Text := 'alpha' + LineEnding + 'beta' + LineEnding + LineEnding + 'gamma';
+    Show('text', L);
+    Write(L.Text);
+    L.CommaText := 'one,"two, three", four five ,';
+    Show('commatext', L);
+    Writeln(L.CommaText);
+    L.Delimiter := ';';
+    L.StrictDelimiter := True;
+    L.DelimitedText := 'a b;c;;d e';
+    Show('strict', L);
+    L.QuoteChar := '''';
+    Writeln(L.DelimitedText);
+
+    L.Clear;
+    L.Add('name=Ada');
+    L.Add('lang=Pascal');
+    L.Values['year'] := '1970';
+    L.Values['lang'] := 'Free Pascal';
+    Show('values', L);
+    Writeln(L.Names[1], ' -> ', L.ValueFromIndex[1], ', year ', L.Values['YEAR'], ', none [', L.Values['none'], ']');
+    Writeln('IndexOfName ', L.IndexOfName('year'));
+    L.NameValueSeparator := ':';
+    L.Add('k:v');
+    Writeln(L.Values['k']);
+
+    M := TStringList.Create;
+    M.Add('x');
+    M.AddStrings(L);
+    Show('addstrings', M);
+    M.Assign(L);
+    Writeln('assign equals ', M.Equals(L), ' ', M.Count);
+    M.SaveToFile('fpcstringlist.tmp');
+    M.Clear;
+    M.LoadFromFile('fpcstringlist.tmp');
+    Show('reloaded', M);
+    DeleteFile('fpcstringlist.tmp');
+    FreeAndNil(M);
+    Writeln('freed ', M = nil);
+
+    T := TStringList.Create;
+    T.Add('via TStrings');
+    Writeln(T[0], ' ', T.Count);
+    T.Free;
+
+    try
+      Writeln(L[99]);
+    except
+      on E: EStringListError do
+        Writeln(E.ClassName, ': ', E.Message);
+    end;
+    try
+      L.LoadFromFile('no-such-dir/no-such-file.txt');
+    except
+      on E: EStreamError do
+        Writeln(E.ClassName, ': ', E.Message);
+    end;
+  finally
+    L.Free;
+  end;
+end.

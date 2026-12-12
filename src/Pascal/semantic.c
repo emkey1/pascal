@@ -1053,6 +1053,251 @@ static bool astNamesVariable(AST *node, const char *name) {
     return false;
 }
 
+
+/* ---- TStringList ----
+ *
+ * The Classes unit (lib/pascal/classes.pl) defines TStringList as a pointer
+ * to the record TPscalStringListData, whose methods do the work. A Free
+ * Pascal program uses it with class syntax; here that becomes calls:
+ *   TStringList.Create           PscalStringListCreate
+ *   L.Free / FreeAndNil(L)       PscalStringListFree(L) (then L := nil)
+ *   L[i], L.Strings[i]           L.PscGet(i), and L.PscPut(i, v) when written
+ *   L.Text, L.Count ...          L.PscGetText, L.PscSetText(v) ...
+ *   L.Names[i], L.Values[n] ...  L.PscGetName(i), L.PscSetValue(n, v) ...
+ *   for S in L do                a loop over L.PscGet(i) while i < Count
+ * A list is recognised by its type: a pointer to TPscalStringListData. */
+typedef struct {
+    const char *name;
+    const char *getter;
+    const char *setter;
+    VarType type;
+    bool indexed;
+} PasStringListProperty;
+
+static const PasStringListProperty kPasStringListProps[] = {
+    { "Count", "PscGetCount", NULL, TYPE_INTEGER, false },
+    { "Capacity", "PscGetCapacity", "PscSetCapacity", TYPE_INTEGER, false },
+    { "Text", "PscGetText", "PscSetText", TYPE_STRING, false },
+    { "CommaText", "PscGetCommaText", "PscSetCommaText", TYPE_STRING, false },
+    { "DelimitedText", "PscGetDelimitedText", "PscSetDelimitedText", TYPE_STRING, false },
+    { "Delimiter", "PscGetDelimiter", "PscSetDelimiter", TYPE_CHAR, false },
+    { "QuoteChar", "PscGetQuoteChar", "PscSetQuoteChar", TYPE_CHAR, false },
+    { "StrictDelimiter", "PscGetStrictDelimiter", "PscSetStrictDelimiter", TYPE_BOOLEAN, false },
+    { "NameValueSeparator", "PscGetNameValueSeparator", "PscSetNameValueSeparator", TYPE_CHAR, false },
+    { "Sorted", "PscGetSorted", "PscSetSorted", TYPE_BOOLEAN, false },
+    { "Duplicates", "PscGetDuplicates", "PscSetDuplicates", TYPE_ENUM, false },
+    { "CaseSensitive", "PscGetCaseSensitive", "PscSetCaseSensitive", TYPE_BOOLEAN, false },
+    { "Strings", "PscGet", "PscPut", TYPE_STRING, true },
+    { "Names", "PscGetName", NULL, TYPE_STRING, true },
+    { "Values", "PscGetValue", "PscSetValue", TYPE_STRING, true },
+    { "ValueFromIndex", "PscGetValueFromIndex", "PscSetValueFromIndex", TYPE_STRING, true },
+};
+
+static const PasStringListProperty *pasStringListProperty(const char *name) {
+    if (!name) return NULL;
+    for (size_t i = 0; i < sizeof(kPasStringListProps) / sizeof(kPasStringListProps[0]); i++) {
+        if (strcasecmp(kPasStringListProps[i].name, name) == 0) return &kPasStringListProps[i];
+    }
+    return NULL;
+}
+
+static bool pasTypeIsStringList(AST *t) {
+    for (int guard = 0; t && guard < 32; guard++) {
+        if ((t->type == AST_TYPE_REFERENCE || t->type == AST_VARIABLE) && t->token && t->token->value) {
+            AST *resolved = lookupType(t->token->value);
+            if (!resolved || resolved == t) return false;
+            t = resolved;
+            continue;
+        }
+        if (t->type == AST_TYPE_DECL) {
+            t = t->left;
+            continue;
+        }
+        if (t->type == AST_POINTER_TYPE) {
+            AST *base = t->right;
+            return base && base->token && base->token->value &&
+                   strcasecmp(base->token->value, "TPscalStringListData") == 0;
+        }
+        return false;
+    }
+    return false;
+}
+
+static bool pasExprIsStringList(AST *e) {
+    if (!e || e->var_type != TYPE_POINTER) return false;
+    return pasTypeIsStringList(e->type_def);
+}
+
+/* `TStringList` (or `TStrings`) written where a value is: the type itself. */
+static bool pasNamesStringListType(AST *e) {
+    if (!e || e->type != AST_VARIABLE || !e->token || !e->token->value || e->left || e->child_count) {
+        return false;
+    }
+    AST *t = lookupType(e->token->value);
+    return t && pasTypeIsStringList(t);
+}
+
+static AST *pasStringListCall(AST *receiver, const char *method, VarType type, int line) {
+    Token *tok = newToken(TOKEN_IDENTIFIER, method, line, 0);
+    AST *call = newASTNode(AST_PROCEDURE_CALL, tok);
+    freeToken(tok);
+    setLeft(call, receiver);
+    setTypeAST(call, type);
+    if (type == TYPE_ENUM) {
+        call->type_def = lookupType("tduplicates");
+    }
+    return call;
+}
+
+static AST *pasStringListError(AST *node, const char *fmt, const char *name) {
+    fprintf(stderr, "L%d: Type error: ", nodeLine(node));
+    fprintf(stderr, fmt, name ? name : "");
+    fprintf(stderr, "\n");
+    pascal_semantic_error_count++;
+    freeAST(node);
+    return newASTNode(AST_NOOP, NULL);
+}
+
+/* Takes the child out of its parent's slot so the parent can be freed. */
+static AST *pasDetach(AST **slot) {
+    AST *child = *slot;
+    *slot = NULL;
+    if (child) child->parent = NULL;
+    return child;
+}
+
+static AST *pasDetachChild(AST *parent, int i) {
+    AST *child = parent->children[i];
+    parent->children[i] = NULL;
+    if (child) child->parent = NULL;
+    return child;
+}
+
+/* Returns the rewritten node, or node itself when it is not list syntax. */
+static AST *pasRewriteStringList(AST *node) {
+    int line = nodeLine(node);
+    /* L[i] := v, L.Strings[i] := v, L.Values[n] := v, L.Text := v ... */
+    if (node->type == AST_ASSIGN && node->left && node->right) {
+        AST *lhs = node->left;
+        if (lhs->type == AST_ARRAY_ACCESS && lhs->child_count == 1) {
+            const PasStringListProperty *prop = NULL;
+            AST **recvSlot = NULL;
+            if (pasExprIsStringList(lhs->left)) {
+                prop = pasStringListProperty("strings");
+                recvSlot = &lhs->left;
+            } else if (lhs->left && lhs->left->type == AST_FIELD_ACCESS && lhs->left->token &&
+                       pasExprIsStringList(lhs->left->left)) {
+                prop = pasStringListProperty(lhs->left->token->value);
+                if (!prop || !prop->indexed) {
+                    return node;
+                }
+                recvSlot = &lhs->left->left;
+            }
+            if (prop) {
+                if (!prop->setter) {
+                    return pasStringListError(node, "TStringList's %s cannot be assigned to.", prop->name);
+                }
+                AST *call = pasStringListCall(pasDetach(recvSlot), prop->setter, TYPE_VOID, line);
+                addChild(call, pasDetachChild(lhs, 0));
+                addChild(call, pasDetach(&node->right));
+                freeAST(node);
+                return call;
+            }
+        }
+        if (lhs->type == AST_FIELD_ACCESS && lhs->token && pasExprIsStringList(lhs->left)) {
+            const PasStringListProperty *prop = pasStringListProperty(lhs->token->value);
+            if (prop && !prop->indexed) {
+                if (!prop->setter) {
+                    return pasStringListError(node, "TStringList's %s cannot be assigned to.", prop->name);
+                }
+                AST *call = pasStringListCall(pasDetach(&lhs->left), prop->setter, TYPE_VOID, line);
+                addChild(call, pasDetach(&node->right));
+                freeAST(node);
+                return call;
+            }
+        }
+        return node;
+    }
+    /* L[i], L.Strings[i], L.Names[i], L.Values[n] ... read */
+    if (node->type == AST_ARRAY_ACCESS && node->child_count == 1) {
+        if (pasExprIsStringList(node->left)) {
+            AST *call = pasStringListCall(pasDetach(&node->left), "PscGet", TYPE_STRING, line);
+            addChild(call, pasDetachChild(node, 0));
+            freeAST(node);
+            return call;
+        }
+        if (node->left && node->left->type == AST_FIELD_ACCESS && node->left->token &&
+            pasExprIsStringList(node->left->left)) {
+            const PasStringListProperty *prop = pasStringListProperty(node->left->token->value);
+            if (prop && prop->indexed) {
+                AST *call = pasStringListCall(pasDetach(&node->left->left), prop->getter, prop->type, line);
+                addChild(call, pasDetachChild(node, 0));
+                freeAST(node);
+                return call;
+            }
+        }
+        return node;
+    }
+    /* L.Count, L.Text ... read; TStringList.Create */
+    if (node->type == AST_FIELD_ACCESS && node->token && node->token->value) {
+        if (strcasecmp(node->token->value, "create") == 0 && pasNamesStringListType(node->left)) {
+            AST *call = newASTNode(AST_PROCEDURE_CALL, NULL);
+            Token *tok = newToken(TOKEN_IDENTIFIER, "PscalStringListCreate", line, 0);
+            call->token = tok;
+            setTypeAST(call, TYPE_POINTER);
+            call->type_def = lookupType("tstringlist");
+            freeAST(node);
+            return call;
+        }
+        if (pasExprIsStringList(node->left)) {
+            const PasStringListProperty *prop = pasStringListProperty(node->token->value);
+            if (prop && !prop->indexed) {
+                AST *call = pasStringListCall(pasDetach(&node->left), prop->getter, prop->type, line);
+                freeAST(node);
+                return call;
+            }
+            if (prop && prop->indexed) {
+                return pasStringListError(node, "TStringList's %s needs an index.", prop->name);
+            }
+            AST *data = lookupType("TPscalStringListData");
+            if (strcasecmp(node->token->value, "free") != 0 &&
+                !findRecordMethod(data, node->token->value) && !findRecordFieldDecl(data, node->token->value)) {
+                return pasStringListError(node, "TStringList has no '%s' in PSCAL Pascal (no objects, owned objects or custom sorts).",
+                                          node->token->value);
+            }
+        }
+    }
+    if (node->type == AST_PROCEDURE_CALL && node->token && node->token->value) {
+        const char *name = node->token->value;
+        /* TStringList.Create() */
+        if (strcasecmp(name, "create") == 0 && node->child_count == 0 && pasNamesStringListType(node->left)) {
+            freeAST(pasDetach(&node->left));
+            free(node->token->value);
+            node->token->value = strdup("PscalStringListCreate");
+            setTypeAST(node, TYPE_POINTER);
+            node->type_def = lookupType("tstringlist");
+            return node;
+        }
+        /* L.Free */
+        if (strcasecmp(name, "free") == 0 && node->child_count == 0 && pasExprIsStringList(node->left)) {
+            AST *call = createCallStatement("PscalStringListFree", pasDetach(&node->left), line);
+            freeAST(node);
+            return call;
+        }
+        /* FreeAndNil(L) */
+        if (strcasecmp(name, "freeandnil") == 0 && !node->left && node->child_count == 1 &&
+            pasExprIsStringList(node->children[0]) && !lookupProcedure("freeandnil")) {
+            AST *target = pasDetachChild(node, 0);
+            AST *both = newASTNode(AST_COMPOUND, NULL);
+            addChild(both, createCallStatement("PscalStringListFree", copyAST(target), line));
+            addChild(both, createAssignment(target, createNilLiteral(TYPE_POINTER, line), line));
+            freeAST(node);
+            return both;
+        }
+    }
+    return node;
+}
+
 static AST *desugarNodeInner(AST *node, VarType currentFunctionType, ThrowDesugarMode throwMode);
 
 static AST *desugarNode(AST *node, VarType currentFunctionType, ThrowDesugarMode throwMode) {
@@ -1071,6 +1316,13 @@ static AST *desugarNode(AST *node, VarType currentFunctionType, ThrowDesugarMode
 }
 
 static AST *desugarNodeInner(AST *node, VarType currentFunctionType, ThrowDesugarMode throwMode) {
+    if (node->type == AST_ASSIGN || node->type == AST_ARRAY_ACCESS ||
+        node->type == AST_FIELD_ACCESS || node->type == AST_PROCEDURE_CALL) {
+        node = pasRewriteStringList(node);
+        if (node->type == AST_NOOP) {
+            return node;
+        }
+    }
     if (node->type == AST_TRY) {
         return desugarTryNode(node, currentFunctionType, throwMode);
     }
@@ -1375,6 +1627,38 @@ static AST *desugarForInNode(AST *node) {
     AST *body = node->extra;
     if (!loopVar || !collection || !body) {
         return forInError(node, "FOR ... IN is incomplete.");
+    }
+
+    if (pasExprIsStringList(collection)) {
+        /* As Free Pascal's TStrings enumerator: the count is read again
+         * before each step, and the index moves on before the body runs. */
+        AST *decls = forInScopeDecls(node);
+        char indexName[48];
+        snprintf(indexName, sizeof(indexName), "__forin_index_%d", ++gForInCounter);
+        if (!forInDeclareHidden(decls, indexName, TYPE_INTEGER, line)) {
+            return forInError(node, "FOR ... IN is not supported here.");
+        }
+        node->left = NULL;
+        AST *init = createAssignment(createVarRef(indexName, TYPE_INTEGER, NULL, line),
+                                     createNumberLiteral(0, TYPE_INTEGER, line), line);
+        AST *test = createBinary(TOKEN_LESS, "<", createVarRef(indexName, TYPE_INTEGER, NULL, line),
+                                 pasStringListCall(copyAST(collection), "PscGetCount", TYPE_INTEGER, line), line);
+        setTypeAST(test, TYPE_BOOLEAN);
+        AST *get = pasStringListCall(collection, "PscGet", TYPE_STRING, line);
+        addChild(get, createVarRef(indexName, TYPE_INTEGER, NULL, line));
+        AST *loopBody = newASTNode(AST_COMPOUND, NULL);
+        addChild(loopBody, createAssignment(loopVar, get, line));
+        addChild(loopBody, createCallStatement("inc", createVarRef(indexName, TYPE_INTEGER, NULL, line), line));
+        addChild(loopBody, body);
+        AST *loop = newASTNode(AST_WHILE, NULL);
+        setLeft(loop, test);
+        setRight(loop, loopBody);
+        AST *both = newASTNode(AST_COMPOUND, NULL);
+        addChild(both, init);
+        addChild(both, loop);
+        node->extra = NULL; node->children[0] = NULL; node->child_count = 0;
+        freeAST(node);
+        return both;
     }
 
     VarType ct = collection->var_type;

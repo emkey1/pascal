@@ -1,0 +1,13 @@
+program FpcStringListUnsupported;
+{$mode objfpc}{$H+}
+uses Classes;
+var
+  L: TStringList;
+begin
+  L := TStringList.Create;
+  L.Add('a');
+  L.Count := 3;
+  Writeln(L.Objects[0] = nil);
+  L.Names[0] := 'x';
+  L.Free;
+end.
