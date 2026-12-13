@@ -435,7 +435,7 @@ int runProgram(const char *source, const char *programName, const char *displayN
                         pascalInstallSigint(vm);
 #endif
                         if (s_native_flag && !gPscalOptDisabled && vm->trace_head_instructions <= 0) {
-                            vmNativePrepare(&chunk, verbose_flag != 0);
+                            vmNativePrepare(&chunk, procedure_table, verbose_flag != 0);
                         }
                         InterpretResult result_vm =
                             interpretBytecode(vm, &chunk, globalSymbols, constGlobalSymbols, procedure_table, 0);
