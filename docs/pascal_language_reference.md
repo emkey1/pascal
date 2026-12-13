@@ -574,13 +574,23 @@ Types are defined in a `type` block.
       end;
     ```
 
-    Variant arms share overlapping storage slots, so fields from different arms
-    refer to the same underlying record storage just as they do in classic
-    Pascal variant records. A value here keeps its type, so the arms do not
-    reinterpret each other's bytes: using an arm whose kind differs from the
-    one stored last (a pointer after a Boolean, say, as `New(R.P)` does)
-    starts that arm from its type's zero value. Arms of the same kind, such
-    as two integer types, share the value.
+    Variant arms overlay one another's bytes, as in Free Pascal: a field
+    reads what the other arms last stored there, laid out as `SizeOf` lays
+    them out (little-endian) and reinterpreted as its own type. With
+    `case byte of 0: (l: longint); 1: (lo, hi: word)`, storing `l := 70000`
+    makes `lo` 4464 and `hi` 1. This holds for integers of every width,
+    Char, Boolean, enumerations, reals, Currency, sets, static arrays,
+    short strings and records made of those. Arms of other types (pointers,
+    long strings, dynamic arrays, classes) are not reinterpreted: such an
+    arm shares its value with arms of its own kind, and using one whose kind
+    differs from the one stored last (a pointer after a Boolean, say, as
+    `New(R.P)` does) starts it from its type's zero value. A short string
+    holding a NUL byte reads up to the NUL. A pointer to one variant field
+    (a VAR parameter, `@r.f`) sees the other arms' stores made before it was
+    taken, and its stores reach the other arms, as long as no other variant
+    field of that record is used between taking it and storing through it;
+    otherwise the field reads what the other arm stored and the stores
+    through the pointer are lost, a difference from Free Pascal.
 
     Delphi-style named record constructors are also accepted as an extension in
     expression context when the target record type is known from the assignment

@@ -1,0 +1,154 @@
+program VariantOverlayBytes;
+{ The arms of a variant part share their bytes, as in Free Pascal: a field
+  reads whatever the other arms last stored there, reinterpreted as its own
+  type (integers of other widths, chars, booleans, enumerations, reals,
+  sets, static arrays, short strings and records of those). Copies,
+  by-value and VAR parameters, with, and arrays of such records keep the
+  overlay. Expected output is fpc's (little-endian). }
+{$mode objfpc}
+type
+  TColor = (cRed, cGreen, cBlue, cWhite);
+  TPair = record lo, hi: word; end;
+  TV = record
+    case tag: longint of
+      0: (i: longint);
+      1: (w: word);
+  end;
+  TW = record
+    case byte of
+      0: (l: longint);
+      1: (lo, hi: word);
+      2: (b: array[0..3] of byte);
+      3: (c: array[0..3] of char);
+      4: (pair: TPair);
+      5: (s: set of 0..31);
+      6: (sm: smallint; sb: shortint);
+      7: (bo: boolean);
+      8: (col: TColor);
+      9: (ch: char);
+  end;
+  TR = record
+    case byte of
+      0: (d: double);
+      1: (q: int64);
+      2: (f: single; fl: longint);
+      3: (dw: array[0..1] of longword);
+  end;
+  TS = record
+    case byte of
+      0: (str: string[7]);
+      1: (raw: array[0..7] of byte);
+      2: (len: byte; first: char);
+  end;
+  TFig = record
+    name: string[10];
+    case kind: byte of
+      0: (radius: longint);
+      1: (w, h: smallint);
+  end;
+
+procedure Bump(var x: longint);
+begin
+  x := x + $10001;
+end;
+
+function HalfW(f: TFig): smallint;
+begin
+  HalfW := f.w div 2;
+  f.radius := 0;
+end;
+
+procedure ShowW(const x: TW);
+begin
+  writeln('const ', x.lo, ' ', x.hi, ' ', x.b[0]);
+end;
+
+var
+  v: TV;
+  x, y: TW;
+  r: TR;
+  s: TS;
+  a, g: TFig;
+  arr: array[1..3] of TW;
+  k: integer;
+begin
+  v.tag := 1;
+  v.i := 70000;
+  writeln(v.w, ' ', v.i);
+  v.w := 1;
+  writeln(v.i);
+
+  x.l := $12345678;
+  writeln(x.lo, ' ', x.hi);
+  writeln(x.b[0], ' ', x.b[1], ' ', x.b[2], ' ', x.b[3]);
+  writeln(x.pair.lo, ' ', x.pair.hi);
+  writeln(x.sm, ' ', x.sb);
+  x.hi := 0;
+  writeln(x.l);
+  x.b[3] := $80;
+  writeln(x.l);
+  x.l := $41424344;
+  writeln(x.c[0], x.c[1], x.c[2], x.c[3], ' ', x.ch);
+  x.c[0] := 'z';
+  writeln(x.l);
+  x.l := 0;
+  x.s := [0, 3, 31];
+  writeln(x.l);
+  x.l := 6;
+  writeln(1 in x.s, ' ', 2 in x.s, ' ', 3 in x.s);
+  x.l := 2;
+  writeln(ord(x.col), ' ', x.col = cBlue);
+  x.col := cWhite;
+  writeln(x.l);
+  x.l := 1;
+  writeln(x.bo);
+  x.l := 0;
+  writeln(x.bo);
+  x.ch := 'A';
+  writeln(x.l);
+  x.pair.hi := 2;
+  writeln(x.l);
+
+  r.d := 1.0;
+  writeln(r.q);
+  writeln(r.dw[0], ' ', r.dw[1]);
+  r.q := 4611686018427387904;
+  writeln(r.d:0:1);
+  r.f := 1.0;
+  writeln(r.dw[0]);
+  r.dw[0] := 1077936128;
+  writeln(r.f:0:1);
+
+  s.str := 'hello';
+  writeln(s.raw[0], ' ', s.raw[1], ' ', s.raw[5], ' ', s.len, ' ', s.first);
+  s.len := 3;
+  writeln(s.str);
+  s.raw[0] := 2;
+  s.raw[2] := ord('E');
+  writeln(s.str, ' ', length(s.str));
+
+  a.name := 'box';
+  a.kind := 1;
+  a.radius := $00030002;
+  writeln(a.w, ' ', a.h);
+  g := a;
+  g.w := 10;
+  writeln(a.w, ' ', g.w, ' ', g.radius, ' ', a.radius);
+  writeln(HalfW(g), ' ', g.radius);
+  Bump(g.radius);
+  writeln(g.w, ' ', g.h, ' ', g.name);
+  with g do
+  begin
+    h := -1;
+    writeln(radius);
+  end;
+
+  for k := 1 to 3 do
+    arr[k].l := k * $10001;
+  for k := 1 to 3 do
+    writeln(arr[k].lo, ' ', arr[k].hi);
+  arr[2].hi := 7;
+  y := arr[2];
+  writeln(y.l, ' ', arr[2].l);
+  ShowW(y);
+end.

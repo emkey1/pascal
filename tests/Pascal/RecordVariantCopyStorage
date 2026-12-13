@@ -1,6 +1,6 @@
 program RecordVariantCopyStorage;
-{ A record's fields live in one block, and variant fields that overlay the
-  same storage share one cell (pscal-core RecordObj, 2026-10-20). A copy --
+{ A record's fields live in one block, and variant fields share their bytes
+  (pscal-core RecordObj, RecordOverlay). A copy --
   assignment, a by-value parameter, an element of a copied array -- must
   keep that sharing within the copy and never with the original, and a VAR
   parameter naming one variant field must reach the others. }
