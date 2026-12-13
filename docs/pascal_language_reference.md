@@ -585,12 +585,11 @@ Types are defined in a `type` block.
     arm shares its value with arms of its own kind, and using one whose kind
     differs from the one stored last (a pointer after a Boolean, say, as
     `New(R.P)` does) starts it from its type's zero value. A short string
-    holding a NUL byte reads up to the NUL. A pointer to one variant field
-    (a VAR parameter, `@r.f`) sees the other arms' stores made before it was
-    taken, and its stores reach the other arms, as long as no other variant
-    field of that record is used between taking it and storing through it;
-    otherwise the field reads what the other arm stored and the stores
-    through the pointer are lost, a difference from Free Pascal.
+    holding a NUL byte reads up to the NUL. Pointers to a variant field or
+    to an element of one (a VAR parameter, `@r.f`, `@r.bytes[k]`) read and
+    write the shared bytes too, in order with stores to the other arms. A
+    variant part nested in an arm starts where that arm has got to, as
+    `SizeOf` counts it.
 
     Delphi-style named record constructors are also accepted as an extension in
     expression context when the target record type is known from the assignment

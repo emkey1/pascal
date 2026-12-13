@@ -1,0 +1,36 @@
+program VariantNestedParts;
+{ A variant part nested in an arm of another starts where that arm has got
+  to, as in Free Pascal: SizeOf, and the bytes the arms share. Expected
+  output is fpc's (little-endian). }
+{$mode objfpc}
+type
+  TN = record
+    case a: byte of
+      0: (x: byte;
+          case b: byte of
+            0: (y: longint);
+            1: (z: word; zz: byte));
+      1: (q: int64);
+      2: (raw: array[0..11] of byte);
+  end;
+  TM = record
+    k: word;
+    case byte of
+      0: (c: char; case byte of 0: (d: double); 1: (e: array[0..7] of byte));
+      1: (l: longint; m: longint; n: longint);
+  end;
+var t: TN; u: TM; i: integer;
+begin
+  writeln(SizeOf(TN), ' ', SizeOf(TM));
+  t.q := 0;
+  t.x := 1; t.b := 2; t.y := $01020304;
+  for i := 0 to 11 do write(t.raw[i], ' ');
+  writeln;
+  writeln(t.z, ' ', t.zz, ' ', t.q);
+  t.raw[8] := $FF;
+  writeln(t.y, ' ', t.z);
+  u.d := 1.0;
+  writeln(u.e[7], ' ', u.l, ' ', u.m, ' ', u.n);
+  u.c := 'A';
+  writeln(u.l);
+end.

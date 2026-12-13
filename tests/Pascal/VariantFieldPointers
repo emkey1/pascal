@@ -1,0 +1,105 @@
+program VariantFieldPointers;
+{ Pointers to variant fields (@r.f, VAR parameters, an element of an array
+  arm, a record arm passed VAR, Inc) read and write the bytes the arms share
+  in order, interleaved with stores to the other arms, as in Free Pascal.
+  Expected output is fpc's (little-endian). }
+{$mode objfpc}
+type
+  TV = record
+    case byte of
+      0: (i: longint);
+      1: (w: word);
+      2: (b: array[0..3] of byte);
+  end;
+  PL = ^longint;
+  PV = ^TV;
+  TIn = record
+    case byte of
+      0: (q: int64);
+      1: (a, b: longint);
+  end;
+  TOut = record
+    case byte of
+      0: (inn: TIn);
+      1: (raw: array[0..7] of byte);
+  end;
+var
+  arr: array[1..2] of TV;
+  pvr: PV;
+  o: TOut;
+  pp: PL;
+  v, g: TV;
+  p: PL;
+  pb: ^byte;
+
+procedure SetBoth(var x: longint; var r: TV);
+begin
+  writeln('in ', r.w);
+  x := $00050006;
+  writeln('in2 ', r.w, ' ', r.b[2]);
+  r.w := 9;
+  writeln('in3 ', x);
+end;
+
+procedure Bump(var x: longint);
+begin
+  x := x + $10001;
+end;
+
+procedure SetIn(var t: TIn);
+begin
+  t.a := $01020304;
+  t.b := -1;
+end;
+
+procedure Fill(var a: array of byte);
+var k: integer;
+begin
+  for k := 0 to high(a) do a[k] := k + 1;
+end;
+
+begin
+  v.i := 70000;
+  p := @v.i;
+  writeln(v.w);
+  p^ := 5;
+  writeln(v.w, ' ', v.i);
+  v.w := 3;
+  p^ := p^ + $10000;
+  writeln(v.i, ' ', v.w);
+  v.w := 7;
+  writeln(p^);
+  SetBoth(v.i, v);
+  writeln(v.i);
+  Fill(v.b);
+  writeln(v.i);
+  pb := @v.b[1];
+  v.i := 0;
+  pb^ := 2;
+  writeln(v.i);
+  Inc(v.w, 2);
+  writeln(v.i);
+  g := v;
+  p := @g.i;
+  v.i := 1;
+  writeln(p^, ' ', g.w);
+  arr[2].i := 0;
+  Bump(arr[2].i);
+  writeln(arr[2].w, ' ', arr[1].w);
+  New(pvr);
+  pvr^.i := 2;
+  Bump(pvr^.i);
+  writeln(pvr^.w, ' ', pvr^.b[2]);
+  pp := @pvr^.i;
+  pvr^.w := 1;
+  writeln(pp^);
+  Dispose(pvr);
+  p := @v.i;
+  g.i := 123456;
+  v := g;
+  writeln(p^, ' ', v.w);
+  v.w := 0;
+  writeln(p^);
+  SetIn(o.inn);
+  writeln(o.raw[0], ' ', o.raw[3], ' ', o.raw[4], ' ', o.inn.q);
+end.
