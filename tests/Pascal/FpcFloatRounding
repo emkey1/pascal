@@ -1,0 +1,16 @@
+program rnd;
+{$mode objfpc}{$H+}
+uses SysUtils;
+const V: array[1..8] of Double = (46.995, 0.125, 2.675, 1.005, 0.5, 1.5, 2.5, 1234567.8945);
+var i: Integer; s: string; f: Single;
+begin
+  for i := 1 to 8 do
+  begin
+    Str(V[i]:0:2, s);
+    Writeln(V[i]:0:2, ' ', s, ' ', Format('%.2f', [V[i]]), ' ', FloatToStrF(V[i], ffFixed, 15, 2),
+            ' ', Format('%8.3f', [V[i]]), ' ', V[i]:0:0, ' ', FloatToStr(V[i]), ' ', Format('%.1e', [V[i]]), ' ', Format('%n', [V[i]]));
+  end;
+  f := 2.675;
+  Writeln(f:0:2, ' ', Format('%.2f', [f]));
+  Writeln(Format('%.20f', [0.01]), ' ', Format('%.17f', [0.1]), ' ', 0.1:0:20);
+end.

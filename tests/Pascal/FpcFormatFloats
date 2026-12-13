@@ -1,0 +1,16 @@
+program fmt;
+{$mode objfpc}{$H+}
+uses SysUtils;
+const V: array[1..7] of Double = (46.995, -0.125, 2.675, 1234567.8945, 0.0001234, 1e20, 0);
+var i: Integer;
+begin
+  for i := 1 to 7 do
+  begin
+    Writeln('[', Format('%f', [V[i]]), '] [', Format('%e', [V[i]]), '] [', Format('%g', [V[i]]), '] [',
+            Format('%.3e', [V[i]]), '] [', Format('%12.4e', [V[i]]), '] [', Format('%-10.2f', [V[i]]), '] [',
+            Format('%10.1f', [V[i]]), '] [', Format('%.3g', [V[i]]), '] [', Format('%.0f', [V[i]]), '] [', Format('%m', [V[i]]), '] [', Format('%.0e', [V[i]]), ']');
+  end;
+  Writeln(FloatToStrF(2.675, ffFixed, 15, 2), ' ', FloatToStrF(1234.5678, ffNumber, 15, 1), ' ', FloatToStrF(2.675, ffExponent, 4, 2), ' ', FloatToStrF(2.675, ffGeneral, 3, 0), ' ', FloatToStrF(0.000012345, ffGeneral, 15, 0));
+  Writeln(FloatToStrF(46.995, ffFixed, 3, 2), ' ', FloatToStrF(1e20, ffFixed, 15, 2), ' ', FloatToStrF(-2.5, ffFixed, 15, 0), ' ', FloatToStrF(12.5, ffCurrency, 15, 2));
+  Writeln(FormatFloat('0.00', 2.675), ' ', FormatFloat('#,##0.00', 1234567.8945), ' ', FormatFloat('0.###', 1.0005));
+end.

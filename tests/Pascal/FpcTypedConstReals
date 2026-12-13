@@ -1,0 +1,8 @@
+program tca;
+const V: array[1..2] of Double = (0.5, 2.5);
+  W: Double = 0.5;
+var d: Double; a: array[1..2] of Double;
+begin
+  d := 0.5; a[1] := 0.5;
+  Writeln(V[1], '|', W, '|', d, '|', a[1], '|', V[2]);
+end.

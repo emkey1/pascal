@@ -1,0 +1,17 @@
+program su;
+{$mode objfpc}{$H+}
+uses SysUtils, StrUtils;
+var s: string;
+begin
+  Writeln(ReverseString('hello'), '|', DupeString('ab', 3), '|', LeftStr('abcdef', 2), '|', RightStr('abcdef', 2), '|', MidStr('abcdef', 2, 3), '|');
+  Writeln(PadLeft('7', 3), '|', PadRight('x', 3), '|', PadCenter('ab', 7), '|', AddChar('0', '42', 5), '|', AddCharR('.', 'ab', 5), '|');
+  Writeln(StartsStr('ab', 'abc'), StartsText('AB', 'abc'), EndsStr('bc', 'abc'), EndsText('BC', 'abc'), ContainsStr('hello', 'll'), ContainsText('HELLO', 'll'));
+  Writeln(PosEx('a', 'banana', 3), ' ', RPos('an', 'banana'), ' ', NPos('a', 'banana', 3), ' ', PosEx('z', 'banana'));
+  Writeln(StuffString('abcdef', 2, 3, 'XY'), '|', Copy2Symb('key=val', '='), '|', DelSpace(' a b c '), '|', DelSpace1('a   b  c'), '|', DelChars('a-b-c', '-'), '|');
+  s := 'one two three';
+  Writeln(Copy2SpaceDel(s), '|', s, '|', WordCount('  the quick, brown fox ', StdWordDelims), ' ', ExtractWord(3, 'the quick, brown fox', StdWordDelims), ' ', WordPosition(2, 'ab cd', [' ']));
+  Writeln(ReplaceStr('aXbXc', 'X', '--'), '|', ReplaceText('aXbxc', 'x', '_'), '|', IndexStr('b', ['a','b','c']), ' ', IndexText('B', ['a','b']), ' ', MatchStr('q', ['a']), ' ', AnsiMatchText('A', ['a']));
+  Writeln(TrimSet('xxabcxx', ['x']), '|', TrimLeftSet('  a ', [' ']), '|', IsEmptyStr('   ', [' ']));
+  Writeln(Hex2Dec('FF'), ' ', Hex2Dec('$1A'), ' ', Dec2Numb(255, 4, 2), ' ', Numb2Dec('777', 8), ' ', IntToBin(10, 8), ' ', IntToRoman(1994), ' ', RomanToInt('MCMXCIV'));
+  Writeln(Tab2Space('a'#9'b', 4), '|', RPosEx('a', 'banana', 3));
+end.

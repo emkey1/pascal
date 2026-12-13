@@ -1,0 +1,13 @@
+program gen;
+{$mode objfpc}{$H+}
+uses SysUtils;
+var k: Integer; x: Double;
+begin
+  x := 1.2345e-12;
+  for k := -12 to 20 do
+  begin
+    Writeln(k, ' ', FloatToStrF(x, ffGeneral, 15, 0), ' ', FloatToStrF(x, ffGeneral, 3, 0), ' ', FloatToStrF(x, ffGeneral, 7, 2), ' ', FloatToStr(-x), ' ', Format('%g|%.2g|%10.4g', [x, x, x]));
+    x := x * 10;
+  end;
+  Writeln(FloatToStr(1.0), ' ', FloatToStr(100), ' ', FloatToStr(0.1), ' ', FloatToStr(1/3), ' ', FloatToStr(2/3), ' ', FloatToStr(1e15), ' ', FloatToStr(1e16), ' ', FloatToStr(123456789012345678.0));
+end.

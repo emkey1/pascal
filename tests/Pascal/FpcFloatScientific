@@ -1,0 +1,11 @@
+program sci;
+{$mode objfpc}{$H+}
+uses SysUtils;
+const V: array[1..7] of Double = (2.675, 1.005, 0.125, 46.995, 9.995, 1234567.8945, 0.5);
+var i: Integer; f: Single;
+begin
+  for i := 1 to 7 do
+    Writeln(V[i]:9, '|', V[i]:10, '|', V[i]:11, '|', V[i]:13, '|', V[i]:20, '|', Format('%x|%X|%5.3d', [255, 255, 7]));
+  f := 2.675; Writeln(f:9, '|', f:10, '|', f:12, '|', f);
+  f := 1.005; Writeln(f:9, '|', f:10, '|', f:12, '|', f);
+end.

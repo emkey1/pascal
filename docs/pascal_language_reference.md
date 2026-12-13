@@ -797,7 +797,20 @@ Library units that come with PSCAL (`lib/pascal`) and follow Free Pascal's:
   `TDateTime` (a `Double` of days): `Now`, `Date`, `Time`, `EncodeDate`,
   `DecodeDate`, `EncodeTime`, `DecodeTime`, `DayOfWeek`, `DateToStr`,
   `TimeToStr`, `DateTimeToStr`, `FormatDateTime` and `GetLocalTime` (a
-  `TSystemTime` record).
+  `TSystemTime` record); `FloatToStrF(X, Format, Precision, Digits)` with
+  `TFloatFormat` (`ffGeneral`, `ffExponent`, `ffFixed`, `ffNumber`,
+  `ffCurrency`, the currency sign `$` after the amount, as Free Pascal's default
+  settings have it).
+
+Floats are formatted as Free Pascal formats them, digit for digit: `Write`
+and `Str` (`X:W:D` and `X:W`), `FloatToStr`, `FloatToStrF`,
+`FormatFloat(Pattern, X)` (the `0`, `#`, `.`, `,`, `E+`/`E-`, quoted text and
+`;` sections of a pattern) and `Format`'s `%e`, `%f`, `%g`, `%n` and `%m`.
+`Format` also takes `%n:` argument indexes and `*` for a width or precision,
+and writes `%x` in capitals. `FormatFloat(X, Decimals)`, with the number first,
+is PSCAL's own form (`X` with that many decimals). `string(X)` (and
+`AnsiString(X)`) turns a Char, a string or a PChar into a string; anything
+else is refused, as Free Pascal refuses it.
 - **Math**: `ArcTan2`, `Hypot`, `Ceil64`, `Floor64`, `Cot`/`Cotan`, `Sec`,
   `Csc`, `DegToRad`, `RadToDeg`, `GradToRad`, `RadToGrad`, `CycleToRad`,
   `RadToCycle`, `IntPower`, `Ldexp`, `Log2`, `LogN`, `Sign`, `EnsureRange`,
@@ -806,7 +819,17 @@ Library units that come with PSCAL (`lib/pascal`) and follow Free Pascal's:
   `PopnVariance`, `PopnStdDev`, `SquaredDeviations`, and `GetPrecisionMode` /
   `SetPrecisionMode` (accepted; arithmetic stays Double).
 - **StrUtils**: `Numb2USA(S)` puts a comma between each group of three digits
-  counted from the right (`'1234567'` gives `'1,234,567'`).
+  counted from the right (`'1234567'` gives `'1,234,567'`); `ReverseString`,
+  `DupeString`, `LeftStr`, `RightStr`, `MidStr`, `PadLeft`, `PadRight`,
+  `PadCenter`, `AddChar`, `AddCharR`, `StartsStr`, `EndsStr`, `StartsText`,
+  `EndsText`, `ContainsStr`, `ContainsText`, `PosEx`, `RPos`, `RPosEx`, `NPos`,
+  `StuffString`, `Copy2Symb`, `Copy2SymbDel`, `Copy2Space`, `Copy2SpaceDel`,
+  `DelSpace`, `DelSpace1`, `DelChars`, `Tab2Space`, `ReplaceStr`, `ReplaceText`,
+  `IndexStr`, `IndexText`, `MatchStr`, `MatchText`, `WordCount`,
+  `WordPosition`, `ExtractWord` (with `StdWordDelims` and `TSysCharSet`),
+  `IsEmptyStr`, `TrimSet`, `TrimLeftSet`, `TrimRightSet`, `Hex2Dec`,
+  `Dec2Numb`, `Numb2Dec`, `IntToBin`, `IntToRoman`, `RomanToInt`, and the
+  `Ansi` forms of the start, end, contains, replace, index and match routines.
 - **md5**: Free Pascal's RFC 1321 unit: `MD5String`, `MD5File`, `MD5Print`,
   `MD5Match`, the `MDString`/`MDFile`/`MDPrint`/`MDMatch` forms with a
   `TMDVersion`, and the `TMDDigest` type.

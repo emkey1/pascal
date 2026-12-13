@@ -282,7 +282,7 @@ FILE FOUND
 
 ### Math, StrUtils, md5 and Strings
 
-Free Pascal's units of these names: Math (`ArcTan2`, `Hypot`, `IntPower`, `Log2`, `LogN`, `Sign`, `EnsureRange`, `InRange`, `RandomRange`, `MinValue`/`MaxValue`, `Sum`, `Mean`, `Variance`, `StdDev`, angle conversions and more), StrUtils (`Numb2USA`), md5 (`MD5String`, `MD5File`, `MD5Print`, `MD5Match`) and Strings (the PChar routines, which are built in). The language reference lists them in full.
+Free Pascal's units of these names: Math (`ArcTan2`, `Hypot`, `IntPower`, `Log2`, `LogN`, `Sign`, `EnsureRange`, `InRange`, `RandomRange`, `MinValue`/`MaxValue`, `Sum`, `Mean`, `Variance`, `StdDev`, angle conversions and more), StrUtils (`Numb2USA`, `ReverseString`, `DupeString`, `LeftStr`, `RightStr`, `PosEx`, `ReplaceStr`, `ExtractWord`, `IntToRoman` and the rest of its string routines), md5 (`MD5String`, `MD5File`, `MD5Print`, `MD5Match`) and Strings (the PChar routines, which are built in). The language reference lists them in full.
 
 ## Summary
 Pscal offers a Pascal environment with a modular architecture, a rich set of builtins, and reusable units for console I/O, math, string handling and system access. These tools make it suitable both for educational purposes and for experimenting with Pascal‑like language design.

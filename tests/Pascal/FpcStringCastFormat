@@ -1,0 +1,13 @@
+program sc;
+{$mode objfpc}{$H+}
+uses SysUtils, StrUtils;
+var c: Char; s: string; i: Integer;
+begin
+  c := 'Q';
+  s := string(c) + 'x';
+  Writeln(s, ' ', Length(string(c)), ' ', string('ab') + 'c');
+  Writeln(Format('[%*d] [%-*s] [%.*f]', [6, 42, 5, 'ab', 2, 3.14159]));
+  Writeln(ReverseString('hello'), ' ', DupeString('ab', 3), ' ', LeftStr('abcdef', 2), ' ', RightStr('abcdef', 2), ' ', PadLeft('7', 3), PadRight('x', 3), '|');
+  i := 255;
+  Writeln(Format('%5.2f%%', [12.345]), ' ', Format('%0:s-%0:s', ['r']), ' ', Format('%3x', [i]));
+end.
