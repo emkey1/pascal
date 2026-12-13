@@ -1,0 +1,26 @@
+program FpcEnumNameCase;
+{$mode objfpc}
+uses SysUtils;
+type
+  TColor = (cRed, cGreen, BLUE, yellow);
+  TShape = record
+    Kind: (skCircle, skSquareBox);
+    Color: TColor;
+  end;
+var
+  c: TColor;
+  s: string;
+  sh: TShape;
+  w: (wNorth, WEST);
+begin
+  for c := Low(TColor) to High(TColor) do
+    writeln(Ord(c), ' ', c);
+  Str(BLUE, s);
+  writeln('Str: ', s);
+  sh.Kind := skSquareBox;
+  sh.Color := cred;
+  writeln(sh.Kind, ' ', sh.Color);
+  w := west;
+  writeln(w, ' ', Succ(wNorth));
+  writeln(cGreen:10, '|');
+end.

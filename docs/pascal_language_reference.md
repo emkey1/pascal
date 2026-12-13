@@ -728,6 +728,11 @@ variable.
     An enumeration can also be written in place, without a type name, as Free
     Pascal allows: `var Size: (Small, Medium, Large);`, a record field
     `Kind: (kA, kB);`, or `set of (sA, sB, sC)`.
+
+    `Write`, `WriteLn` and `Str` give a value's name spelled as its
+    declaration spells it (`cGreen`), however the program spells it where
+    it uses it. With a width, `WriteLn(c:10)`, the name is right-justified
+    like any other field; Free Pascal left-justifies this one type.
 * **Sets:**
     ```pascal
     type

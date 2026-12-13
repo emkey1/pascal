@@ -6596,7 +6596,7 @@ AST *factor(Parser *parser) {
 
         buffer[bufferLen] = '\0';
 
-        Token combinedToken;
+        Token combinedToken = {0};
         combinedToken.type = TOKEN_STRING_CONST;
         combinedToken.value = buffer;
         combinedToken.length = bufferLen;
