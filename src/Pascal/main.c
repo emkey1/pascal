@@ -5,6 +5,7 @@
  * to 2.22 under the Unlicense.
  */
 
+#include "vm/vm_native.h"
 #include "lexer/lexer.h"
 #include "parser.h"
 #include "Pascal/semantic.h"
@@ -48,6 +49,7 @@
 static PSCAL_THREAD_LOCAL int s_vm_trace_head = 0;
 /* --bundle: where the program goes as one executable; NULL to run it. */
 static PSCAL_THREAD_LOCAL const char *s_bundle_out = NULL;
+static PSCAL_THREAD_LOCAL int s_native_flag = 0;
 
 #ifndef PSCAL_NO_CLI_ENTRYPOINTS
 static void pascalApplyBgRedirectionFromEnv(void) {
@@ -167,6 +169,8 @@ const char *PASCAL_USAGE =
     "     --dump-bytecode-only        Dump compiled bytecode and exit (no execution).\n"
     "     --dump-ext-builtins         List extended builtin inventory and exit.\n"
     "     --no-cache                  Compile fresh; neither read nor write cached bytecode.\n"
+    "     --native                    Translate the program to C, compile it with the system C compiler\n"
+    "                                 (cached in ~/.pscal/native_cache) and run that; the VM if it fails.\n"
     "     -O0                         Turn off compiler and VM optimizations (debugging, A/B timing); implies --no-cache.\n"
     "     --prune-cache               Remove cached bytecode whose source file is gone, then exit.\n"
     "     --verbose                 Print compilation/cache status messages.\n"
@@ -430,6 +434,9 @@ int runProgram(const char *source, const char *programName, const char *displayN
 #if defined(PSCAL_TARGET_IOS)
                         pascalInstallSigint(vm);
 #endif
+                        if (s_native_flag && !gPscalOptDisabled && vm->trace_head_instructions <= 0) {
+                            vmNativePrepare(&chunk, verbose_flag != 0);
+                        }
                         InterpretResult result_vm =
                             interpretBytecode(vm, &chunk, globalSymbols, constGlobalSymbols, procedure_table, 0);
                         if (result_vm == INTERPRET_OK && !vmRunWasInterrupted(vm)) {
@@ -628,6 +635,8 @@ int PSCAL_PASCAL_ENTRY_SYMBOL(int argc, char *argv[]) {
             bundle_flag = 1;
         } else if (strcmp(argv[i], "-o") == 0 && i + 1 < argc) {
             bundle_out = argv[++i];
+        } else if (strcmp(argv[i], "--native") == 0) {
+            s_native_flag = 1;
         } else if (strncmp(argv[i], "--vm-trace-head=", 16) == 0) {
             s_vm_trace_head = atoi(argv[i] + 16);
         } else if (pscalFxIsCliFlag(argv[i])) {
