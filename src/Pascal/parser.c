@@ -91,6 +91,7 @@ static AST *parseAnonymousRoutineLiteral(Parser *parser);
 static AST *raiseStatement(Parser *parser);
 static AST *withStatement(Parser *parser);
 static AST *parsePostfixSelectors(Parser *parser, AST *node);
+static AST *parsePostfixHelperTail(Parser *parser, AST *node);
 static AST *parseRecordConstructor(Parser *parser);
 static AST *cloneBuiltinTypeNode(VarType type, int line);
 static AST *inferInlineForVarType(AST *expr, int line);
@@ -866,6 +867,10 @@ static AST *parsePostfixSelectors(Parser *parser, AST *node) {
         if (parser->current_token->type == TOKEN_PERIOD) {
             eat(parser, TOKEN_PERIOD); // Consume '.'
             Token *field_token_snapshot = parser->current_token;
+            /* string.Join: a keyword is a member name after the dot. */
+            if (field_token_snapshot && field_token_snapshot->type == TOKEN_JOIN) {
+                field_token_snapshot->type = TOKEN_IDENTIFIER;
+            }
             if (!tokenIsIdentifierLike(field_token_snapshot)) {
                 errorParser(parser, "Expected field name after '.'");
                 // 'node' is the AST built so far (the record variable); return it.
@@ -918,6 +923,33 @@ static AST *parsePostfixSelectors(Parser *parser, AST *node) {
             // For parsing, we just build the structure.
             node = deref_node; // The dereference_node is now the current 'node'
         }
+    }
+    return node;
+}
+
+/* Selectors and helper-method calls after a value that factor() otherwise
+ * returns at once (True.ToString). */
+static AST *parsePostfixHelperTail(Parser *parser, AST *node) {
+    node = parsePostfixSelectors(parser, node);
+    while (node && parser->current_token && parser->current_token->type == TOKEN_LPAREN &&
+           node->type == AST_FIELD_ACCESS && node->left) {
+        node->type = AST_PROCEDURE_CALL;
+        eat(parser, TOKEN_LPAREN);
+        if (parser->current_token && parser->current_token->type != TOKEN_RPAREN) {
+            AST* args = exprList(parser);
+            if (!args || args->type == AST_NOOP) { errorParser(parser, "Bad arg list"); return node; }
+            if (args->type == AST_COMPOUND) {
+                for (int i = 0; i < args->child_count; i++) {
+                    if (args->children[i]) { args->children[i]->parent = NULL; addChild(node, args->children[i]); }
+                    args->children[i] = NULL;
+                }
+                args->child_count = 0;
+            }
+            freeAST(args);
+        }
+        if (!parser->current_token || parser->current_token->type != TOKEN_RPAREN) { errorParser(parser, "Expected ) after args"); return node; }
+        eat(parser, TOKEN_RPAREN);
+        node = parsePostfixSelectors(parser, node);
     }
     return node;
 }
@@ -6393,6 +6425,9 @@ AST *factor(Parser *parser) {
         
         // >>> ADD THIS LINE BACK <<<
         node->i_val = (initialTokenType == TOKEN_TRUE) ? 1 : 0;
+        if (parser->current_token && parser->current_token->type == TOKEN_PERIOD) {
+            return parsePostfixHelperTail(parser, node);   /* True.ToString */
+        }
 
         #ifdef DEBUG
         if(dumpExec && node && node->token) { // Added NULL checks for node and node->token
@@ -6442,6 +6477,9 @@ AST *factor(Parser *parser) {
                               ? TYPE_FLOAT : TYPE_REAL;
         }
         setTypeAST(node, literalType);
+        if (parser->current_token && parser->current_token->type == TOKEN_PERIOD) {
+            return parsePostfixHelperTail(parser, node);   /* 12.ToString */
+        }
         return node; // <<< RETURN IMMEDIATELY
 
     } else if (initialTokenType == TOKEN_STRING_CONST) {
@@ -6535,7 +6573,11 @@ AST *factor(Parser *parser) {
         }
         free(buffer);
         setTypeAST(node, literalType);
-        return node; // <<< RETURN IMMEDIATELY
+        /* 'ab'.PadRight(5): a helper method on a literal of two or more
+         * characters (a one-character literal is a Char, which has none). */
+        if (!(parser->current_token && parser->current_token->type == TOKEN_PERIOD && bufferLen != 1)) {
+            return node; // <<< RETURN IMMEDIATELY
+        }
 
     } else if (initialTokenType == TOKEN_IDENTIFIER) {
         /* F.Field, F[i], F^ with F a function that takes no arguments: the
@@ -6811,6 +6853,32 @@ AST *factor(Parser *parser) {
     node = parsePostfixSelectors(parser, node);
     if (!node || node->type == AST_NOOP) {
         return newASTNode(AST_NOOP, NULL);
+    }
+    /* IntToStr(n).PadLeft(6), s.PadLeft(5).Trim, (a + b).ToString: a method
+     * call on a value, Free Pascal's type helpers. The call's left is the
+     * receiver, as for a record's method. */
+    while (parser->current_token && parser->current_token->type == TOKEN_LPAREN &&
+           node->type == AST_FIELD_ACCESS && node->left) {
+        node->type = AST_PROCEDURE_CALL;
+        eat(parser, TOKEN_LPAREN);
+        if (parser->current_token && parser->current_token->type != TOKEN_RPAREN) {
+            AST* args = exprList(parser);
+            if (!args || args->type == AST_NOOP) { errorParser(parser, "Bad arg list"); return node; }
+            if (args->type == AST_COMPOUND) {
+                for (int i = 0; i < args->child_count; i++) {
+                    if (args->children[i]) { args->children[i]->parent = NULL; addChild(node, args->children[i]); }
+                    args->children[i] = NULL;
+                }
+                args->child_count = 0;
+            }
+            freeAST(args);
+        }
+        if (!parser->current_token || parser->current_token->type != TOKEN_RPAREN) { errorParser(parser, "Expected ) after args"); return node; }
+        eat(parser, TOKEN_RPAREN);
+        node = parsePostfixSelectors(parser, node);
+        if (!node || node->type == AST_NOOP) {
+            return newASTNode(AST_NOOP, NULL);
+        }
     }
 
     while (parser->current_token &&

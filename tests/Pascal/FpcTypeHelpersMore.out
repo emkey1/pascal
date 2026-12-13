@@ -1,0 +1,18 @@
+-1 1 3 3 5 3 3
+2 4 FALSE TRUE TRUE TRUE
+[banana][banana**][na][]
+[abx] abx [cZd]
+4:<a><><b><>
+3:<a>< b><c>
+3:<a><b><c>
+4:<one><two><><three>
+a, b  TRUE 31 TRUE
+[xx  ][abc][xxabc][a..]
+'abc' 'it''s' "abc" q z
+TRUE 36 2.5 100.0 32 TRUE 2
+o 5 H HELLO WORLD mixed aXXc baa
+3 a adef 2
+200 -5 FFFF 18446744073709551615 000000FF FF 07 FFFFFFFD
+1.5 0.666666686534882 0 -1 -1 0 1 TRUE 255.0
+255 0 -128 9223372036854775807 65535 4294967295 -2147483648 4 1 18 FALSE 0
+FALSE 1 12 005 TRUE 0.66

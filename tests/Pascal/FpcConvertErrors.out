@@ -1,0 +1,7 @@
+EConvertError: "x1y" is an invalid integer
+EConvertError: "zz" is an invalid integer
+EConvertError: "1.2.3" is an invalid float
+EConvertError: "q" is an invalid float
+EConvertError: "maybe" is not a valid boolean.
+18446744073709551615 18446744073709551615
+FALSE 0 FALSE 0 FALSE 0.0

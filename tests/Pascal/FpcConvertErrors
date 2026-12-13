@@ -1,0 +1,27 @@
+program FpcConvertErrors;
+{$mode objfpc}{$H+}
+{ EConvertError messages as Free Pascal gives them, TryStrTo* clearing the
+  variable on failure, and IntToStr of a QWord past Int64's range. }
+uses SysUtils;
+procedure T(n: Integer);
+begin
+  try
+    case n of
+      1: StrToInt('x1y');
+      2: StrToInt64('zz');
+      3: StrToFloat('1.2.3');
+      4: StrToCurr('q');
+      5: StrToBool('maybe');
+    end;
+  except
+    on E: Exception do Writeln(E.ClassName, ': ', E.Message);
+  end;
+end;
+var i: Integer; q: QWord; i64: Int64; r: Double;
+begin
+  for i := 1 to 5 do T(i);
+  q := 18446744073709551615;
+  Writeln(IntToStr(q), ' ', q);
+  i := 255; i64 := 7; r := 2.5;
+  Writeln(TryStrToInt('x', i), ' ', i, ' ', TryStrToInt64('', i64), ' ', i64, ' ', TryStrToFloat('z', r), ' ', r:0:1);
+end.

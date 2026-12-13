@@ -1,0 +1,37 @@
+program FpcFormatSettings;
+{$mode objfpc}{$H+}
+uses SysUtils;
+var fs: TFormatSettings; i: Integer; d: TDateTime;
+begin
+  with DefaultFormatSettings do
+  begin
+    Writeln('[', DecimalSeparator, '][', ThousandSeparator, '][', CurrencyString, '] ', CurrencyFormat, ' ', NegCurrFormat, ' ', CurrencyDecimals);
+    Writeln('[', DateSeparator, '][', TimeSeparator, '][', ListSeparator, '][', ShortDateFormat, '][', LongDateFormat, '][', ShortTimeFormat, '][', LongTimeFormat, '][', TimeAMString, '][', TimePMString, '] ', TwoDigitYearCenturyWindow);
+    for i := 1 to 12 do Write(ShortMonthNames[i], ' ', LongMonthNames[i], ' ');
+    Writeln;
+    for i := 1 to 7 do Write(ShortDayNames[i], ' ', LongDayNames[i], ' ');
+    Writeln;
+  end;
+  d := EncodeDate(2024, 3, 7) + EncodeTime(14, 5, 9, 0);
+  Writeln(FloatToStr(1234.5), ' ', Format('%.2f %n %m %d %e %g', [1234.567, 1234567.891, 1234.5, 42, 1234.5, 0.5]), ' ', FormatFloat('#,##0.00', 1234567.891), ' ', CurrToStr(12.5), ' ', DateToStr(d), ' ', TimeToStr(d), ' ', FormatDateTime('c', d));
+  DefaultFormatSettings.DecimalSeparator := ',';
+  DefaultFormatSettings.ThousandSeparator := '.';
+  DefaultFormatSettings.CurrencyString := 'EUR';
+  DefaultFormatSettings.CurrencyFormat := 3;
+  DefaultFormatSettings.NegCurrFormat := 8;
+  DefaultFormatSettings.CurrencyDecimals := 1;
+  DefaultFormatSettings.DateSeparator := '/';
+  DefaultFormatSettings.TimeSeparator := '.';
+  DefaultFormatSettings.ShortDateFormat := 'dd/mm/yyyy';
+  DefaultFormatSettings.LongTimeFormat := 'hh:nn';
+  Writeln(FloatToStr(1234.5), ' ', Format('%.2f %n %m %m %d %e %g', [1234.567, 1234567.891, 1234.5, -7.25, 42, 1234.5, 0.5]), ' ', FormatFloat('#,##0.00', 1234567.891), ' ', CurrToStr(12.5), ' ', DateToStr(d), ' ', TimeToStr(d), ' ', FormatDateTime('c', d), ' ', FormatDateTime('yyyy/mm/dd hh:nn', d));
+  Writeln(StrToFloat('3,25'):0:2, ' ', FloatToStrF(1234.5, ffFixed, 15, 2), ' ', FloatToStrF(1234.5, ffNumber, 15, 2), ' ', FloatToStrF(1234.5, ffCurrency, 15, 2), ' ', Format('%8.1f|', [2.25]));
+  fs := DefaultFormatSettings;
+  fs.DecimalSeparator := '.';
+  Writeln(FloatToStr(1.5, fs), ' ', Format('%.1f', [2.5], fs), ' ', StrToFloat('1.25', fs):0:2, ' ', FormatFloat('0.0', 3.5, fs), ' ', FloatToStr(1.5));
+  try
+    Writeln(StrToFloat('1.25'));
+  except
+    on E: EConvertError do Writeln('E: ', E.Message);
+  end;
+end.

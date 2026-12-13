@@ -2,4 +2,4 @@
 True False
 -1
 TRUE FALSE TRUE FALSE
-EConvertError: 'maybe' is not a valid boolean value
+EConvertError: "maybe" is not a valid boolean.

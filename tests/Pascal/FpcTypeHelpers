@@ -1,0 +1,20 @@
+program FpcTypeHelpers;
+{$mode objfpc}{$H+}{$modeswitch typehelpers}
+uses SysUtils;
+var s: string; n: Integer; d: Double; b: Boolean; a: TStringArray; i: Integer;
+begin
+  s := '  Hello, World  ';
+  n := 42; d := 3.5; b := True;
+  Writeln('[', s.Trim, '] [', s.ToUpper, '] [', s.Trim.ToLower, '] ', s.Length);
+  Writeln('[', IntToStr(n).PadLeft(6), '] [', 'ab'.PadRight(5, '.'), ']');
+  Writeln(s.IndexOf('o'), ' ', s.LastIndexOf('o'), ' ', s.Contains('World'), ' ', s.Trim.StartsWith('Hel'), ' ', s.Trim.EndsWith('ld'));
+  Writeln('[', s.Substring(2, 5), '] [', s.Substring(9), '] [', s.Replace('l', 'L'), ']');
+  Writeln(n.ToString, ' ', n.ToHexString(4), ' ', d.ToString, ' ', b.ToString, ' ', '123'.ToInteger + 1, ' ', s.IsEmpty);
+  Writeln('[', s.Insert(2, 'XY'), '] [', s.Remove(0, 3), '] [', s.Remove(10), '] ', s.CountChar('l'), ' ', s.Trim.QuotedString);
+  a := 'a,b,,c'.Split([',']);
+  Writeln(Length(a));
+  for i := 0 to High(a) do Write('<', a[i], '>');
+  Writeln;
+  Writeln(string.Join('-', ['x', 'y', 'z']), ' ', s.Trim.Equals('Hello, World'), ' ', 'abc'.CompareTo('abd'), ' ', s.TrimLeft.Length, ' ', s.TrimRight.Length);
+  Writeln(s.Chars[2], ' ', 'abc'.ToCharArray[1], ' ', s.IndexOf('l', 5), ' ', '3.25'.ToDouble:0:2, ' ', s.Trim.ToUpperInvariant, ' ', n.MaxValue, ' ', Integer.MaxValue);
+end.

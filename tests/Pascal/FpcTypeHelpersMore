@@ -1,0 +1,35 @@
+program FpcTypeHelpersMore;
+{$mode objfpc}{$H+}{$modeswitch typehelpers}
+uses SysUtils;
+var s, t: string; a: TStringArray; i: Integer; b8: Byte; i64: Int64; w: Word; q: QWord; sg: Single; d: Double; bo: Boolean; c: Cardinal; si: SmallInt;
+procedure ShowA(const x: TStringArray);
+var k: Integer;
+begin
+  Write(Length(x), ':');
+  for k := 0 to High(x) do Write('<', x[k], '>');
+  Writeln;
+end;
+begin
+  s := 'banana';
+  Writeln(s.IndexOf('x'), ' ', s.IndexOf('an'), ' ', s.IndexOf('an', 2), ' ', s.IndexOf('a', 2, 2), ' ', s.LastIndexOf('a'), ' ', s.LastIndexOf('an'), ' ', s.LastIndexOf('a', 4));
+  Writeln(s.IndexOfAny(['n', 'x']), ' ', s.LastIndexOfAny(['b', 'n']), ' ', s.Contains(''), ' ', s.StartsWith(''), ' ', s.StartsWith('BAN', True), ' ', s.EndsWith('NA', True));
+  Writeln('[', s.PadLeft(3), '][', s.PadRight(8, '*'), '][', s.Substring(4, 10), '][', s.Substring(6), ']');
+  t := 'x';
+  Writeln('[', t.Insert(0, 'ab'), '] ', t, ' [', 'cd'.Insert(1, 'Z'), ']');
+  ShowA('a,,b,'.Split([',']));
+  ShowA('a, b;c'.Split([',', ';']));
+  ShowA('a--b--c'.Split(['--']));
+
+  ShowA('one two  three'.Split(' '));
+  Writeln(string.Join(', ', ['a', 'b']), ' ', string.Join('', []), ' ', string.IsNullOrEmpty(''), ' ', string.Compare('a', 'B'), ' ', string.Empty = '');
+  Writeln('[', '  xx  '.TrimLeft, '][', 'xxabcxx'.Trim(['x']), '][', 'xxabcxx'.TrimRight(['x']), '][', '..a..'.TrimLeft(['.']), ']');
+  Writeln('abc'.QuotedString, ' ', 'it''s'.QuotedString, ' ', 'abc'.QuotedString('"'), ' ', '''q'''.DeQuotedString, ' ', '"z"'.DeQuotedString('"'));
+  Writeln('True'.ToBoolean, ' ', '12'.ToInt64 * 3, ' ', '2.5'.ToSingle:0:1, ' ', '1e2'.ToExtended:0:1, ' ', 'abc'.CompareTo('ABC'), ' ', 'abc'.Equals('abc'), ' ', 'aXa'.CountChar('a'));
+  Writeln('Hello'.ToCharArray[4], ' ', Length('Hello'.ToCharArray), ' ', 'Hello'.Chars[0], ' ', 'hello world'.ToUpper, ' ', 'MiXeD'.ToLowerInvariant, ' ', 'abc'.Replace('b', 'XX'), ' ', 'aaa'.Replace('a', 'b', []));
+  Writeln('a.b.c'.LastDelimiter('.'), ' ', 'abc'.Remove(1), ' ', 'abcdef'.Remove(1, 2), ' ', 'xy'.Length);
+  b8 := 200; i64 := -5; w := 65535; q := 18446744073709551615; sg := 1.5; d := 2.0 / 3; bo := False; c := 7; si := -3; i := 255;
+  Writeln(b8.ToString, ' ', i64.ToString, ' ', w.ToHexString, ' ', q.ToString, ' ', i.ToHexString, ' ', i.ToHexString(1), ' ', c.ToHexString(2), ' ', si.ToHexString);
+  Writeln(sg.ToString, ' ', d.ToString, ' ', bo.ToString, ' ', bo.ToString(True), ' ', True.ToString(True), ' ', bo.ToInteger, ' ', True.ToInteger, ' ', i.ToBoolean, ' ', i.ToDouble:0:1);
+  Writeln(Byte.MaxValue, ' ', Byte.MinValue, ' ', ShortInt.MinValue, ' ', Int64.MaxValue, ' ', Word.MaxValue, ' ', Cardinal.MaxValue, ' ', i.MinValue, ' ', i.Size, ' ', b8.Size, ' ', Integer.Parse('17') + 1, ' ', Integer.TryParse('x', i), ' ', i);
+  Writeln(d.IsNan, ' ', i.ToString.Length, ' ', 12.ToString, ' ', IntToStr(5).PadLeft(3, '0'), ' ', Double.MaxValue > 1e300, ' ', d.ToString.Substring(0, 4));
+end.

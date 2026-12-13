@@ -3,4 +3,4 @@
 TRUE
 FALSE
 2.5
-EConvertError: 'abc' is not a valid floating point value
+EConvertError: "abc" is an invalid float

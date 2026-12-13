@@ -1,0 +1,16 @@
+program FpcTypeHelperLiterals;
+{$mode objfpc}{$H+}{$modeswitch typehelpers}
+uses SysUtils;
+var d, z: Double; i: Integer; bo: Boolean; s: string; e: Extended; sg: Single;
+begin
+  d := 2.0; d := d / 3; z := 0; bo := False; i := 7; e := 1.25; sg := 0.1;
+  Writeln(d.ToString, ' ', bo.ToString(False), ' ', True.ToString(False), ' ', True.ToString, ' ', bo.ToString(True));
+  Writeln(i.ToString.Length, ' ', IntToStr(5).PadLeft(3, '0'), ' ', d.ToString.Substring(0, 4), ' ', e.ToString, ' ', sg.ToString, ' ', d.IsNan, ' ', d.IsInfinity);
+  s := 'abc';
+  try
+    Writeln('x1'.ToInteger);
+  except
+    on Ex: EConvertError do Writeln('EConvert: ', Ex.Message);
+  end;
+  Writeln(s.Substring(5).Length, ' ', s.Substring(-1, 2), ' ', s.IndexOf(''), ' ', s.PadLeft(5, '-'), ' ', s.Insert(10, 'Q'), ' ', s);
+end.

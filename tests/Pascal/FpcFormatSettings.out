@@ -1,0 +1,9 @@
+[.][,][$] 1 5 2
+[-][:][,][d/m/y][dd" "mmmm" "yyyy][hh:nn][hh:nn:ss][AM][PM] 50
+Jan January Feb February Mar March Apr April May May Jun June Jul July Aug August Sep September Oct October Nov November Dec December 
+Sun Sunday Mon Monday Tue Tuesday Wed Wednesday Thu Thursday Fri Friday Sat Saturday 
+1234.5 1234.57 1,234,567.89 1,234.50$ 42 1.23450000000000E+003 0.5 1,234,567.89 12.5 7-3-24 14:05:09 7-3-24 14:05:09
+1234,5 1234,57 1.234.567,89 1.234,5 EUR -7,3 EUR 42 1,23450000000000E+003 0,5 1.234.567,89 12,5 07/03/2024 14.05 07/03/2024 14.05 2024/03/07 14.05
+3.25 1234,50 1.234,50 1.234,50 EUR      2,3|
+1.5 2.5 1.25 3.5 1,5
+E: "1.25" is an invalid float

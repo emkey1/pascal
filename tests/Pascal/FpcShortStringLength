@@ -1,0 +1,35 @@
+program FpcShortStringLength;
+{ s[0] is a ShortString's length byte, a Char; writing it sets the length,
+  and characters a shorter length cut off come back with a longer one.
+  A backslash in a literal is an ordinary character, as in Free Pascal.
+  A Char passed for a string parameter is a one-character string. }
+var s: string[20]; t: ShortString; n: Integer;
+
+function F(const S: string): Integer;
+begin
+  F := Pos('b', S) + Length(S);
+end;
+
+function G(S: string): Integer;
+begin
+  G := Pos(S, 'abc');
+end;
+
+begin
+  s := 'hello world';
+  Writeln(Ord(s[0]), ' ', Length(s));
+  s[0] := Chr(5);
+  Writeln('[', s, '] ', Length(s), ' ', Ord(s[0]));
+  t := 'abc';
+  t[0] := #2;
+  Writeln('[', t, ']');
+  t[0] := Chr(3);
+  Writeln('[', t, '] ', Ord(t[3]));
+  n := 3;
+  s[0] := Chr(n);
+  s := s + '!';
+  Writeln('[', s, '] ', Length(s));
+  Writeln(F('b'), ' ', G('c'));
+  s := 'a\n\t';
+  Writeln(Length(s), ' ', s, ' ', 'C:\dir\', ' ', Length('\\'));
+end.
