@@ -156,6 +156,20 @@ The language supports a standard set of operators with Pascal-like precedence.
 | 4 | `=`, `<>`, `<`, `<=`, `>`, `>=`, `in` | Relational operators |
 | 5 | `?:` | Ternary conditional operator extension |
 
+`shl` and `shr` work as in Free Pascal on a 64-bit target. A left operand of
+32 bits or fewer is shifted as a 32-bit value (a Byte or Word as a Cardinal, a
+ShortInt or SmallInt as a Longint) and an Int64 or QWord as a 64-bit one; the
+shift count is taken modulo that width, and `shr` always shifts zeros in, so
+`Longint($FCD3FDE0) shr 3` is `$1F9A7FBC` and `1 shl 63` is `$80000000`, a
+negative Longint. Shift an `Int64(1)` or a QWord to reach the upper 32 bits.
+
+A routine kept in a variable, a record field or an array element of a
+procedure type is called with its arguments after it (`Ops[i](a, b)`,
+`P^(x)`) and passed as it is to a procedure-type parameter (`Apply(Table[i].F,
+3)`). A procedure type's parameters may share a type (`function(a, b:
+Integer): Integer`). An argument whose procedure type takes a different number
+of parameters or gives a different result is refused.
+
 Compound assignments combine arithmetic with assignment. The parser recognises
 `+=` and `-=` and lowers them to `lhs := lhs + rhs` and `lhs := lhs - rhs`
 respectively; both forms require a numeric left-hand side.
@@ -768,6 +782,8 @@ an `Epsilon` of 0 (the default) means Free Pascal's tolerance for Double, 1E-12.
 starting `Index` elements in (counting from 0), each element copied as an assignment copies it.
 As in Free Pascal, `Index` and `Count` are clamped to the array, so a slice past the end is shorter
 or empty rather than an error.
+A static array of Char is the exception: as in Free Pascal it stands for the text it holds (up to
+its first `#0` when it starts at index 0), and `Copy` gives a string, counting `Index` from 1.
 
 `uses Classes` gives Free Pascal's `TStringList` (and `TStrings`, the same
 type), although PSCAL has no classes. The unit (`lib/pascal/classes.pl`)
@@ -818,6 +834,11 @@ else is refused, as Free Pascal refuses it.
   `MaxIntValue`, `Sum`, `SumInt`, `SumOfSquares`, `Mean`, `Variance`, `StdDev`,
   `PopnVariance`, `PopnStdDev`, `SquaredDeviations`, and `GetPrecisionMode` /
   `SetPrecisionMode` (accepted; arithmetic stays Double).
+- **IfThen(Cond, A, B)**, StrUtils' and Math's, is built in as one routine
+  for all their forms: the result is a string when either value is text, a
+  Double when either is real, an Int64 when either is 64-bit, an Integer
+  otherwise, and `B` defaults to `''` or 0. Both values are evaluated, as
+  for any function.
 - **StrUtils**: `Numb2USA(S)` puts a comma between each group of three digits
   counted from the right (`'1234567'` gives `'1,234,567'`); `ReverseString`,
   `DupeString`, `LeftStr`, `RightStr`, `MidStr`, `PadLeft`, `PadRight`,

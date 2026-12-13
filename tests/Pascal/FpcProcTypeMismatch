@@ -1,0 +1,11 @@
+program FpcProcTypeMismatch;
+{ A routine variable of another procedure type is refused as an argument. }
+type
+  TFunc = function(x: Double): Double;
+  TProc2 = procedure(a, b: Integer);
+var g: TProc2; r: Double;
+function Apply(f: TFunc; x: Double): Double; begin Apply := f(x); end;
+begin
+  r := Apply(g, 1.0);
+  Writeln(r);
+end.

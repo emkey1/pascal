@@ -3360,7 +3360,42 @@ AST *typeSpecifier(Parser *parser, int allowAnonymous) {
                     return NULL;
                 }
 
-                if (tokenIsIdentifierLike(parser->current_token)) {
+                /* `a, b: Integer`: several names sharing a type, each made its
+                 * own parameter below (an identifier before a comma that names
+                 * no type starts such a list; `procedure(Integer, Integer)`
+                 * lists bare types). */
+                AST* extraNames = NULL;
+                if (tokenIsIdentifierLike(parser->current_token) && parser->current_token->value &&
+                    !lookupType(parser->current_token->value) &&
+                    lookupBuiltinPascalTypeName(parser->current_token->value) == TYPE_VOID) {
+                    Token* nextTok = peekToken(parser);
+                    bool nameList = (nextTok && nextTok->type == TOKEN_COMMA);
+                    if (nextTok) freeToken(nextTok);
+                    if (nameList) {
+                        addChild(paramDecl, newASTNode(AST_VARIABLE, parser->current_token));
+                        eat(parser, parser->current_token->type);
+                        extraNames = newASTNode(AST_LIST, NULL);
+                        while (parser->current_token && parser->current_token->type == TOKEN_COMMA) {
+                            eat(parser, TOKEN_COMMA);
+                            if (!tokenIsIdentifierLike(parser->current_token)) {
+                                errorParser(parser, "Expected a parameter name after ','");
+                                freeAST(extraNames); freeAST(paramDecl); freeAST(paramsList);
+                                if (kwTok) freeToken(kwTok);
+                                return NULL;
+                            }
+                            addChild(extraNames, newASTNode(AST_VARIABLE, parser->current_token));
+                            eat(parser, parser->current_token->type);
+                        }
+                        if (!parser->current_token || parser->current_token->type != TOKEN_COLON) {
+                            errorParser(parser, "Expected ':' after parameter names");
+                            freeAST(extraNames); freeAST(paramDecl); freeAST(paramsList);
+                            if (kwTok) freeToken(kwTok);
+                            return NULL;
+                        }
+                        eat(parser, TOKEN_COLON);
+                    }
+                }
+                if (!extraNames && tokenIsIdentifierLike(parser->current_token)) {
                     Token* nextTok = peekToken(parser);
                     bool hasNameThenColon = (nextTok && nextTok->type == TOKEN_COLON);
                     if (nextTok) freeToken(nextTok);
@@ -3387,6 +3422,7 @@ AST *typeSpecifier(Parser *parser, int allowAnonymous) {
 
                 AST* paramType = typeSpecifier(parser, 1);
                 if (!paramType) {
+                    if (extraNames) freeAST(extraNames);
                     freeAST(paramDecl);
                     freeAST(paramsList);
                     if (kwTok) freeToken(kwTok);
@@ -3401,6 +3437,19 @@ AST *typeSpecifier(Parser *parser, int allowAnonymous) {
                 (void)isConst;
 
                 addChild(paramsList, paramDecl);
+                for (int en = 0; extraNames && en < extraNames->child_count; en++) {
+                    AST* more = newASTNode(AST_VAR_DECL, NULL);
+                    AST* nameNode = extraNames->children[en];
+                    extraNames->children[en] = NULL;
+                    if (nameNode) { nameNode->parent = NULL; addChild(more, nameNode); }
+                    AST* moreType = copyAST(paramType);
+                    setRight(more, moreType);
+                    more->type_def = moreType;
+                    setTypeAST(more, paramType->var_type);
+                    more->by_ref = byRef ? 1 : 0;
+                    addChild(paramsList, more);
+                }
+                if (extraNames) { extraNames->child_count = 0; freeAST(extraNames); }
 
                 if (!parser->current_token) {
                     errorParser(parser, "Expected ')' to close parameter type list");
@@ -6554,6 +6603,29 @@ AST *factor(Parser *parser) {
                 }
             }
              // Type annotation will set the function's return type later
+        }
+        /* Ops[i](a, b), P^(x): a call through an element or a dereference
+         * that holds a routine. The call has no name; its callee is left. */
+        else if (parser->current_token && parser->current_token->type == TOKEN_LPAREN &&
+                 (node->type == AST_ARRAY_ACCESS || node->type == AST_DEREFERENCE)) {
+            AST* callNode = newASTNode(AST_PROCEDURE_CALL, NULL);
+            setLeft(callNode, node);
+            node = callNode;
+            eat(parser, TOKEN_LPAREN);
+            if (parser->current_token && parser->current_token->type != TOKEN_RPAREN) {
+                AST* args = exprList(parser);
+                if (!args || args->type == AST_NOOP) { errorParser(parser, "Bad arg list"); return node; }
+                if (args->type == AST_COMPOUND) {
+                    for (int i = 0; i < args->child_count; i++) {
+                        if (args->children[i]) { args->children[i]->parent = NULL; addChild(node, args->children[i]); }
+                        args->children[i] = NULL;
+                    }
+                    args->child_count = 0;
+                }
+                freeAST(args);
+            }
+            if (!parser->current_token || parser->current_token->type != TOKEN_RPAREN) { errorParser(parser, "Expected ) after args"); return node; }
+            eat(parser, TOKEN_RPAREN);
         }
         // Check if lvalue returned a simple variable that might be a parameter-less function
         else if (node->type == AST_VARIABLE) {

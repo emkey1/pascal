@@ -1,0 +1,49 @@
+program FpcShiftWidths;
+{$mode objfpc}{$H+}
+{ shl and shr as Free Pascal does them on a 64-bit target: an operand of 32
+  bits or fewer is shifted as 32 bits with the count taken modulo 32, an
+  Int64 or QWord as 64 bits, and shr is always a logical shift. A static
+  array of Char given to Copy is the string it holds. A shift of two
+  constants is folded in 64 bits. }
+uses SysUtils;
+var
+  L: LongInt;
+  C: Cardinal;
+  B: Byte;
+  W: Word;
+  I64: Int64;
+  Q: QWord;
+  n: Integer;
+  Bits: array[0..7] of Char;
+  Name: array[1..5] of Char;
+  K: Integer;
+begin
+  L := LongInt($FCD3FDE0);
+  Writeln(IntToHex(L shr 3, 8), ' ', L shr 3, ' ', IntToHex(L shl 4, 8), ' ', L shl 4);
+  n := 63;
+  Q := 1;
+  Q := Q xor (1 shl n);
+  Writeln(IntToHex(Q, 16));
+  Q := 1;
+  Q := Q shl n;
+  Writeln(IntToHex(Q, 16), ' ', IntToHex(Q shr 62, 16));
+  n := 33;
+  Writeln(1 shl n, ' ', L shr n);
+  C := $F0000000;
+  Writeln(C shr 4, ' ', C shl 1);
+  B := 200;
+  W := 65000;
+  Writeln(B shl 4, ' ', W shl 20, ' ', B shr 1);
+  I64 := -8;
+  Writeln(I64 shr 1, ' ', I64 shl 2, ' ', I64 shr 64);
+  L := -1;
+  Writeln(L shr 28, ' ', (L shr 1) > 0);
+  for K := 0 to 7 do
+    if ((Ord('H') shr (7 - K)) and 1) = 1 then Bits[K] := '1' else Bits[K] := '0';
+  Writeln(Copy(Bits, 1, 4) + ' ' + Copy(Bits, 5, 4), ' ', Length(Copy(Bits, 3, 100)));
+  I64 := 1 shl 40;
+  Q := (1 shl 62) shr 60;
+  Writeln(I64, ' ', Q);
+  Name := 'Pasca';
+  Writeln('[', Copy(Name, 2, 3), ']');
+end.

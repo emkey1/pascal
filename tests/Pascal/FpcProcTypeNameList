@@ -1,0 +1,41 @@
+program FpcProcTypeNameList;
+{ A procedure type whose parameters share a type, procedure(a, b: Integer),
+  and calls through an array element or a pointer that holds a routine. }
+type
+  TBinOp = function(a, b: Integer): Integer;
+  TReport = procedure(const Name: string; x, y, z: Double);
+  PBinOp = ^TBinOp;
+
+function Add(a, b: Integer): Integer;
+begin
+  Add := a + b;
+end;
+
+function Mul(a, b: Integer): Integer;
+begin
+  Mul := a * b;
+end;
+
+procedure Show(const Name: string; x, y, z: Double);
+begin
+  Writeln(Name, ': ', x:0:1, ' ', y:0:1, ' ', z:0:1);
+end;
+
+var
+  Ops: array[1..2] of TBinOp;
+  R: TReport;
+  Reports: array[0..0] of TReport;
+  P: PBinOp;
+  i: Integer;
+begin
+  Ops[1] := @Add;
+  Ops[2] := @Mul;
+  for i := 1 to 2 do
+    Writeln(Ops[i](6, 7));
+  R := @Show;
+  R('point', 1, 2.5, -3);
+  Reports[0] := @Show;
+  Reports[0]('again', Ops[1](1, 2), Ops[2](Ops[1](1, 1), 5), 0.5);
+  P := @Ops[2];
+  Writeln(P^(3, 4) + Ops[1](10, 20));
+end.

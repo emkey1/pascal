@@ -1,0 +1,45 @@
+program FpcProcFieldArgument;
+{$mode objfpc}
+{ A routine kept in a record field, an array element or a variable of a
+  procedure type is passed on to a procedure-type parameter as it is. }
+type
+  TFunc = function(x: Double): Double;
+  TEntry = record
+    Name: string;
+    F: TFunc;
+  end;
+
+function Square(x: Double): Double;
+begin
+  Result := x * x;
+end;
+
+function Cube(x: Double): Double;
+begin
+  Result := x * x * x;
+end;
+
+function Apply(f: TFunc; x: Double): Double;
+begin
+  if f = nil then Result := -1 else Result := f(x);
+end;
+
+function Twice(f: TFunc; x: Double): Double;
+begin
+  Result := Apply(f, Apply(f, x));
+end;
+
+var
+  Table: array[1..2] of TEntry;
+  Fs: array[0..1] of TFunc;
+  G: TFunc;
+  i: Integer;
+begin
+  Table[1].Name := 'square'; Table[1].F := @Square;
+  Table[2].Name := 'cube';   Table[2].F := @Cube;
+  Fs[0] := @Cube; Fs[1] := @Square;
+  G := @Square;
+  for i := 1 to 2 do
+    Writeln(Table[i].Name, ' ', Apply(Table[i].F, 3):0:1, ' ', Twice(Table[i].F, 2):0:1);
+  Writeln(Apply(Fs[0], 2):0:1, ' ', Apply(Fs[1], 2):0:1, ' ', Apply(G, 5):0:1, ' ', Apply(nil, 1):0:1);
+end.

@@ -1,0 +1,23 @@
+program FpcIfThen;
+{$mode objfpc}{$H+}
+{ IfThen from StrUtils (strings) and Math (Integer, Int64, Double), with the
+  false value defaulting to '' or 0. }
+uses SysUtils, Math, StrUtils;
+var
+  i: Integer;
+  big: Int64;
+  s: string;
+  d: Double;
+begin
+  for i := 1 to 4 do
+    Write(IfThen(Odd(i), 'odd', 'even'), ' ');
+  Writeln;
+  s := IfThen(True, 'yes');
+  Writeln('[', s, '] [', IfThen(False, 'yes'), ']');
+  Writeln(IfThen(3 > 2, 10, 20) + 1, ' ', IfThen(False, 7));
+  big := 5000000000;
+  Writeln(IfThen(True, big, 1), ' ', IfThen(False, big, 2));
+  d := IfThen(i = 4, 2.5, 1.0);
+  Writeln(d:0:2, ' ', IfThen(False, 1.25, 3.5):0:2);
+  Writeln(Length(IfThen(i > 0, 'abc', 'de')));
+end.
