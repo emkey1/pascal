@@ -776,6 +776,100 @@ else
     harness_report FAIL "pascal_unit_beside_binary" "A unit in lib/pascal above the binary is found" "$details"
 fi
 
+# pascal --bundle writes the program as one executable: this binary with the
+# program's bytecode after it. The copy runs from another directory with no
+# source and no unit search path, takes every word as a parameter (options too),
+# passes halt's code on, and coerces an Integer argument for a Real parameter as
+# a compiled run does (nothing parsed in front of it supplies the types). Not in
+# the iOS flavour, where --bundle is refused.
+run_bundle_test() {
+    local work rc=0 out expected bundle_err
+    work=$(mktemp -d)
+    mkdir -p "$work/src" "$work/elsewhere"
+    cat > "$work/src/bundleunit.pl" <<'PAS'
+unit bundleunit;
+{ An interface variable and a try in a unit: the compiler enters both the
+  variable and the exception globals in its global table, with no DEFINE in the
+  code, so the bundle has to carry them (PSB3 GVAR). }
+interface
+var
+    Calls: integer;
+function Twice(n: integer): integer;
+function Safe(n: integer): integer;
+implementation
+function Twice(n: integer): integer;
+begin
+    Calls := Calls + 1;
+    Twice := n * 2;
+end;
+function Safe(n: integer): integer;
+begin
+    try
+        if n < 0 then raise 'negative';
+        Safe := n;
+    except
+        Safe := 0;
+    end;
+end;
+end.
+PAS
+    cat > "$work/src/bundled.pas" <<'PAS'
+program bundled;
+uses bundleunit;
+var
+    i: integer;
+procedure ShowReal(x: real);
+begin
+    writeln(x:0:1);
+end;
+begin
+    writeln('params ', ParamCount);
+    for i := 1 to ParamCount do
+        writeln('[', ParamStr(i), ']');
+    writeln(Twice(21));
+    writeln(Safe(-1), ' ', Safe(5), ' calls ', Calls);
+    ShowReal(2);
+    if (ParamCount > 0) and (ParamStr(1) = 'stop') then
+        halt(3);
+end.
+PAS
+    if ! bundle_err=$(cd "$work/src" && "$PASCAL_BIN" --bundle bundled.pas -o "$work/bundled" 2>&1); then
+        rm -rf "$work"
+        if printf '%s' "$bundle_err" | grep -q 'not available in the iOS app'; then
+            echo "SKIP"
+            return 0
+        fi
+        printf 'pascal --bundle failed: %s\n' "$bundle_err"
+        return 1
+    fi
+    mv "$work/bundled" "$work/elsewhere/copy"
+    rm -rf "$work/src"
+    out=$(cd "$work/elsewhere" && env -u PASCAL_LIB_DIR -u PSCAL_LIB_DIR ./copy -v "two words" 2>&1) || rc=$?
+    expected=$'params 2\n[-v]\n[two words]\n42\n0 5 calls 1\n2.0'
+    local issues=()
+    if [ "$rc" -ne 0 ] || [ "$out" != "$expected" ]; then
+        issues+=("exit $rc, output:\n$out")
+    fi
+    rc=0
+    (cd "$work/elsewhere" && ./copy stop >/dev/null 2>&1) || rc=$?
+    if [ "$rc" -ne 3 ]; then
+        issues+=("halt(3) gave exit $rc")
+    fi
+    rm -rf "$work"
+    if [ ${#issues[@]} -ne 0 ]; then
+        printf '%s\n' "${issues[@]}"
+        return 1
+    fi
+}
+
+if ! details=$(run_bundle_test); then
+    harness_report FAIL "pascal_bundle" "pascal --bundle writes a program that runs as one file" "$details"
+elif [ "$details" = "SKIP" ]; then
+    harness_report SKIP "pascal_bundle" "pascal --bundle writes a program that runs as one file" "--bundle is not available in this build"
+else
+    harness_report PASS "pascal_bundle" "pascal --bundle writes a program that runs as one file"
+fi
+
 if details=$(run_cache_staleness_test); then
     harness_report PASS "pascal_cache_staleness" "Cache invalidation honours matching timestamps"
 else

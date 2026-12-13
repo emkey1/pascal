@@ -37,6 +37,21 @@ This puts the `pascal` binary in `<prefix>/bin`, its library units in
 `<prefix>/share/doc/pascal`. The fetched dependency (pscal-core) declares no
 install rules, so only Pascal's own artifacts are installed.
 
+## One-file executables
+
+```sh
+pascal --bundle prog.pas -o prog
+./prog arg1 arg2
+```
+
+`--bundle` compiles the program and writes a copy of the `pascal` binary with the
+bytecode appended, instead of running it. The copy needs no compiler and no
+library units at run time; it takes the program's arguments. This is for
+distribution, not source protection: strings in the program stay readable.
+On macOS the appended data leaves the code signature invalid under strict
+checks; the file runs, but it cannot be re-signed or notarized. Not available in the iOS app. See
+[bundled executables](https://github.com/emkey1/pscal/blob/main/Docs/bundled_executables.md).
+
 ## Test
 
 The conformance corpus and the compiler regression suite live in

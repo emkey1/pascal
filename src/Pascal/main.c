@@ -24,6 +24,7 @@
 #include "compiler/bytecode_link.h"
 #include "compiler/compiler.h"
 #include "core/cache.h"
+#include "core/bundle.h"
 #include "symbol/symbol.h"
 #include "common/path_virtualization.h"
 #include <stdio.h>
@@ -45,6 +46,8 @@
 // ast.h is already included via globals.h or directly, no need for duplicate
 
 static PSCAL_THREAD_LOCAL int s_vm_trace_head = 0;
+/* --bundle: where the program goes as one executable; NULL to run it. */
+static PSCAL_THREAD_LOCAL const char *s_bundle_out = NULL;
 
 #ifndef PSCAL_NO_CLI_ENTRYPOINTS
 static void pascalApplyBgRedirectionFromEnv(void) {
@@ -168,6 +171,8 @@ const char *PASCAL_USAGE =
     "     --prune-cache               Remove cached bytecode whose source file is gone, then exit.\n"
     "     --verbose                 Print compilation/cache status messages.\n"
     "     --vm-trace-head=N           Trace first N VM instructions (also enabled by '{trace on}' in source).\n"
+    "     --bundle [-o <out>]         Write the program as one executable (this frontend plus its bytecode)\n"
+    "                                 instead of running it; <out> defaults to the source name without extension.\n"
     "   or: pascal (with no arguments to display version and usage)";
 
 static const char *const kPascalCompilerId = "pascal";
@@ -251,6 +256,7 @@ int runProgram(const char *source, const char *programName, const char *displayN
     bool overall_success_status = false;
     bool interrupted = false;
     bool used_cache = false;
+    bool bundle_written = false;
 
     // Note: stderr capture is handled at the top-level in main() only.
     // Avoid nested capture here to ensure early exits flush through main's handler.
@@ -317,7 +323,8 @@ int runProgram(const char *source, const char *programName, const char *displayN
                 }
             }
 
-            if (!no_cache_flag) {
+            /* A bundle takes the pre-link chunk a compile produces; a cached one comes back linked. */
+            if (!no_cache_flag && !s_bundle_out) {
                 used_cache = loadBytecodeFromCache(programName, kPascalCompilerId, frontend_path, dep_array, dep_count, &chunk);
                 if (!used_cache && verbose_flag) {
                     fprintf(stderr, "Cache miss: %s\n", pscalCacheLastLoadError());
@@ -340,6 +347,12 @@ int runProgram(const char *source, const char *programName, const char *displayN
                 if (compilation_ok_for_vm) {
                     finalizeBytecode(&chunk);
                     if (!no_cache_flag) saveBytecodeToCache(programName, kPascalCompilerId, &chunk);
+                    if (s_bundle_out) {
+                        overall_success_status = pscalBundleWrite(s_bundle_out, programName, &chunk, NULL, 0);
+                        bundle_written = true;
+                    }
+                }
+                if (compilation_ok_for_vm && !bundle_written) {
                     // VM 2.0 Phase 2b (plan §5.7): link AFTER saving to cache,
                     // never before -- the cached .bc must always hold the
                     // pre-link (name-indexed) representation, so a later
@@ -354,7 +367,7 @@ int runProgram(const char *source, const char *programName, const char *displayN
                         compilation_ok_for_vm = false;
                     }
                 }
-                if (compilation_ok_for_vm) {
+                if (compilation_ok_for_vm && !bundle_written) {
                     if (verbose_flag) {
                         fprintf(stderr, "Compilation successful. Bytecode size: %d bytes, Constants: %d\n",
                                 chunk.count, chunk.constants_count);
@@ -383,7 +396,7 @@ int runProgram(const char *source, const char *programName, const char *displayN
                 }
             }
 
-            if (compilation_ok_for_vm) {
+            if (compilation_ok_for_vm && !bundle_written) {
                 restoreProcedureConstructorAliases(procedure_table);
                 // VM 2.0 Phase 2a: the global-access cache side table
                 // (chunk.caches) is allocated lazily by interpretBytecode()'s
@@ -392,7 +405,9 @@ int runProgram(const char *source, const char *programName, const char *displayN
                 // array this replaced, which existed by this point already).
             }
 
-            if (compilation_ok_for_vm) {
+            if (bundle_written) {
+                /* Written, or the reason reported, above: nothing runs. */
+            } else if (compilation_ok_for_vm) {
                 if (dump_bytecode_only_flag) {
                     overall_success_status = true;
                 } else {
@@ -558,6 +573,10 @@ int PSCAL_PASCAL_ENTRY_SYMBOL(int argc, char *argv[]) {
     int verbose_flag = 0;
     int no_cache_flag = 0;
     int prune_cache_flag = 0;
+    int bundle_flag = 0;
+    const char *bundle_out = NULL;
+    char *bundle_default_out = NULL;
+    s_bundle_out = NULL;
     const char *sourceFile = NULL;
     const char *programName = argv[0]; // Default program name to executable name
     int pscal_params_start_index = 0; // Will be set after source file is identified
@@ -601,6 +620,10 @@ int PSCAL_PASCAL_ENTRY_SYMBOL(int argc, char *argv[]) {
             gPscalOptDisabled = false;
         } else if (strcmp(argv[i], "--verbose") == 0) {
             verbose_flag = 1;
+        } else if (strcmp(argv[i], "--bundle") == 0) {
+            bundle_flag = 1;
+        } else if (strcmp(argv[i], "-o") == 0 && i + 1 < argc) {
+            bundle_out = argv[++i];
         } else if (strncmp(argv[i], "--vm-trace-head=", 16) == 0) {
             s_vm_trace_head = atoi(argv[i] + 16);
         } else if (pscalFxIsCliFlag(argv[i])) {
@@ -656,6 +679,22 @@ int PSCAL_PASCAL_ENTRY_SYMBOL(int argc, char *argv[]) {
         fprintf(stderr, "Error: No source file specified.\n");
         fprintf(stderr, "%s\n", PASCAL_USAGE);
         PAS_RETURN(EXIT_FAILURE);
+    }
+
+    if (bundle_out && !bundle_flag) {
+        fprintf(stderr, "Error: -o names the output of --bundle.\n");
+        PAS_RETURN(EXIT_FAILURE);
+    }
+    if (bundle_flag) {
+        if (!pscalBundleTrailingArgs("pascal", argc, argv, pscal_params_start_index, &bundle_out)) {
+            PAS_RETURN(EXIT_FAILURE);
+        }
+        pscal_params_start_index = argc;
+        if (!bundle_out) {
+            bundle_default_out = pscalBundleDefaultOutput(sourceFile);
+            bundle_out = bundle_default_out;
+        }
+        s_bundle_out = bundle_out;
     }
 
     // Keep the path exactly as supplied on the command line for the
@@ -822,12 +861,66 @@ int PSCAL_PASCAL_ENTRY_SYMBOL(int argc, char *argv[]) {
     if (canonical_source_path) {
         free(canonical_source_path);
     }
+    s_bundle_out = NULL;
+    free(bundle_default_out);
     PAS_RETURN(result);
 }
 
 #ifndef PSCAL_NO_CLI_ENTRYPOINTS
+/* This executable is a bundle (core/bundle.h): run the program it carries, as
+ * runProgram() runs a cached one, with every word after argv[0] its argument. */
+static int pascalRunBundle(PscalBundle *bundle, int argc, char *argv[]) {
+    pascalInvalidateGlobalState();
+    FrontendKind previousKind = frontendPushKind(FRONTEND_KIND_PASCAL);
+    initSymbolSystem();
+    gParamCount = argc > 1 ? argc - 1 : 0;
+    gParamValues = argc > 1 ? &argv[1] : NULL;
+    gSuppressWriteSpacing = 1;
+    gUppercaseBooleans = 1;
+    registerAllBuiltins();
+    registerBuiltinFunction("mstreamappendbyte", AST_FUNCTION_DECL, NULL);
+
+    BytecodeChunk chunk;
+    initBytecodeChunk(&chunk);
+    int status = EXIT_FAILURE;
+    if (pscalBundleLoadChunk(bundle, &chunk)) {
+        VM *vm = (VM *)calloc(1, sizeof(VM));
+        if (!vm) {
+            fprintf(stderr, "Out of memory while creating VM.\n");
+        } else {
+            initVM(vm);
+            vmInitTerminalState();
+            vmSetVerboseErrors(true);
+            InterpretResult result = interpretBytecode(vm, &chunk, globalSymbols, constGlobalSymbols, procedure_table, 0);
+            if (vmRunWasInterrupted(vm)) {
+                status = 128 + SIGINT;
+            } else if (result == INTERPRET_OK) {
+                status = EXIT_SUCCESS;
+            } else {
+                fprintf(stderr, "--- VM execution Failed (%s) ---\n",
+                        result == INTERPRET_RUNTIME_ERROR ? "Runtime Error" : "Compile Error (VM stage)");
+                vmDumpStackInfo(vm);
+            }
+            freeVM(vm);
+            free(vm);
+        }
+    }
+    freeBytecodeChunk(&chunk);
+    pscalBundleFree(bundle);
+#ifdef SDL
+    sdlCleanupAtExit();
+#endif
+    PAS_RETURN(status);
+}
+#endif
+
+#ifndef PSCAL_NO_CLI_ENTRYPOINTS
 int main(int argc, char *argv[]) {
     pascalApplyBgRedirectionFromEnv();
+    PscalBundle bundle;
+    int bundled = pscalBundleOpenSelf(FRONTEND_KIND_PASCAL, &bundle);
+    if (bundled < 0) return EXIT_FAILURE;
+    if (bundled > 0) return pascalRunBundle(&bundle, argc, argv);
     return PSCAL_PASCAL_ENTRY_SYMBOL(argc, argv);
 }
 #endif
