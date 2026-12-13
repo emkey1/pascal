@@ -1,0 +1,7 @@
+sum 9.9375 solid 0 1 0 1 0 1 0 fixed 9 ch b
+sum 10.1875 solid 0 1 0 1 0 1 0 fixed 9 ch b
+sum 58.4375 solid 255 1 0 1 0 1 0 fixed 9 ch b
+local 15.0 99 0
+alias -7.0
+byte 200
+0 1 0 -1 0 

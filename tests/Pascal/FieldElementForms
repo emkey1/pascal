@@ -1,0 +1,82 @@
+program FieldElementForms;
+{ Elements of array fields reached through a VAR record parameter or a
+  local record, with the index computed on the stack, and elements of typed
+  constant arrays (the VM's FIELD_ELEM_* and CONST_ELEM_LOAD forms).
+  Expected output is fpc's. }
+{$mode objfpc}{$H+}
+const
+  CX: array[0..4] of LongInt = (0, 1, 0, -1, 0);
+  WG: array[1..3] of Double = (0.5, 0.25, 0.125);
+  CH: array[0..2] of Char = ('a', 'b', 'c');
+type
+  TDA = array of Double;
+  TBA = array of Byte;
+  TSim = record
+    N: LongInt;
+    F, G: TDA;
+    Solid: TBA;
+    Fixed: array[1..4] of Integer;
+  end;
+
+procedure Fill(var S: TSim; n: LongInt);
+var k: LongInt;
+begin
+  S.N := n;
+  SetLength(S.F, n);
+  SetLength(S.G, n);
+  SetLength(S.Solid, n);
+  for k := 0 to n - 1 do
+  begin
+    S.F[k * 1 + 0] := k * 1.5;
+    S.Solid[n - 1 - k] := k mod 2;
+    S.G[k] := S.F[k] + CX[k mod 5];
+  end;
+  for k := 1 to 4 do S.Fixed[k + 0] := k * k;
+end;
+
+procedure SwapFG(var S: TSim);
+var T: TDA;
+begin
+  T := S.F;
+  S.F := S.G;
+  S.G := T;
+end;
+
+procedure Show(const S: TSim);
+var k: LongInt; sum: Double;
+begin
+  sum := 0;
+  for k := 0 to S.N - 1 do sum := sum + S.F[k] * WG[1 + k mod 3];
+  write('sum ', sum:0:4, ' solid');
+  for k := 0 to S.N - 1 do write(' ', S.Solid[k + 0]);
+  writeln(' fixed ', S.Fixed[2 + 1], ' ch ', CH[S.N mod 3]);
+end;
+
+procedure LocalRec;
+var L: TSim; k: LongInt; alias: TDA;
+begin
+  Fill(L, 6);
+  for k := 0 to 5 do L.F[k + 0] := L.F[k] * 2;
+  L.Fixed[1 + 1] := 99;
+  writeln('local ', L.F[5]:0:1, ' ', L.Fixed[2], ' ', L.Solid[0 + 1]);
+  alias := L.F;
+  alias[0 + 1] := -7;
+  writeln('alias ', L.F[1]:0:1);
+  L.Solid[2 + 0] := 200;
+  writeln('byte ', L.Solid[2]);
+end;
+
+var S: TSim; i: LongInt;
+begin
+  Fill(S, 7);
+  Show(S);
+  SwapFG(S);
+  Show(S);
+  S.F[3 + 0] := 100.0;
+  S.Solid[0 + 0] := 255;
+  Show(S);
+  LocalRec;
+  i := 0;
+  for i := 0 to 4 do write(CX[i + 0], ' ');
+  writeln;
+end.
