@@ -1,0 +1,36 @@
+program FpcTypedConstSetsCasts;
+{ Typed constants: an array of sets of an enumeration, an array of Char given
+  as one string, and integer type casts that wrap to the type's width. }
+type
+  TPerm = (pmRead, pmWrite, pmExec);
+  TPermSet = set of TPerm;
+  TRole = (rGuest, rUser, rAdmin);
+const
+  RolePerms: array[TRole] of TPermSet = ([pmRead], [pmRead, pmWrite], [pmRead..pmExec]);
+  Digits: array[0..15] of Char = '0123456789ABCDEF';
+  FullMask: QWord = QWord($FFFFFFFFF);
+  Small: Byte = Byte(300 - 100);
+  Neg: ShortInt = ShortInt(200);
+  Wrapped: Word = Word(70000);
+
+function Hex2(b: Byte): string;
+const
+  HexDigits: array[0..15] of Char = '0123456789abcdef';
+begin
+  Hex2 := HexDigits[b shr 4] + HexDigits[b and 15];
+end;
+
+var
+  r: TRole;
+  p: TPerm;
+  b: Byte;
+begin
+  for r := Low(TRole) to High(TRole) do
+  begin
+    for p := Low(TPerm) to High(TPerm) do
+      if p in RolePerms[r] then Write(Ord(p)) else Write('-');
+    Writeln;
+  end;
+  b := 171;
+  Writeln(Digits[b shr 4], Digits[b and 15], ' ', Hex2(b), ' ', FullMask, ' ', Small, ' ', Neg, ' ', Wrapped);
+end.

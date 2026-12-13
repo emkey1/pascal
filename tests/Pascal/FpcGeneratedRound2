@@ -1,0 +1,94 @@
+program FpcGeneratedRound2;
+{$mode objfpc}{$H+}
+{ Constructs from the second generated-program run, each as fpc 3.2.2 gives
+  it: Pi without parentheses, a variable or parameter named Input, %binary
+  and &octal literals, Low/High of strings and of subranges with named
+  bounds, a field through a returned pointer, BoolToStr's three-argument
+  form and Succ of a Char. }
+uses SysUtils;
+const
+  N = 8;
+  Mask = $FF00;
+  Pattern = %1010;
+  Combined = Mask + Pattern + $0F;
+  Oct = &17;
+type
+  TP = 1..N;
+  TPs = set of TP;
+  PE = ^TE;
+  TE = record
+    Name: string;
+    Boss: PE;
+  end;
+var
+  input: string;
+  c, total: Integer;
+  k: TP;
+  s: TPs;
+  a: string;
+  sh: ShortString;
+  t: string[7];
+  e1, e2: PE;
+  ch: Char;
+
+procedure Show(const n: string; x: Double);
+begin
+  Writeln(n, ' ', x:0:6);
+end;
+
+procedure Count(const s: string; var c: Integer);
+begin
+  c := c + Length(s);
+end;
+
+function Echo(const input: string): string;
+begin
+  Echo := '<' + input + '>';
+end;
+
+procedure Bounds(const S: ShortString);
+begin
+  Writeln(Low(S), ' ', High(S), ' ', Length(S));
+end;
+
+function Find(n: Integer): PE;
+begin
+  if n = 1 then Find := e1 else Find := e2;
+end;
+
+begin
+  Show('pi', Pi);
+  Writeln(Pi * 2:0:4);
+  input := 'abc';
+  c := 0;
+  Count(input, c);
+  Writeln(c, ' ', input, ' ', Echo('x'));
+  c := %1100;
+  Writeln(Combined, ' ', c, ' ', Pattern, ' ', Oct, ' ', %11111111 + &10);
+  a := 'hello';
+  sh := 'ab';
+  t := 'x';
+  Writeln(Low(a), ' ', High(a), ' ', Low(sh), ' ', High(sh), ' ', Low(t), ' ', High(t));
+  Bounds('pascal');
+  s := [2, 5, 8];
+  total := 0;
+  for k := Low(TP) to High(TP) do
+  begin
+    Write(k, ' ');
+    if k in s then Inc(total);
+  end;
+  Writeln('| ', total, ' ', Low(TP), '..', High(TP));
+  New(e1);
+  New(e2);
+  e1^.Name := 'Ann';
+  e1^.Boss := nil;
+  e2^.Name := 'Bob';
+  e2^.Boss := e1;
+  Writeln(Find(1)^.Name, ' ', Find(2)^.Boss^.Name, ' ', Find(2)^.Name);
+  Dispose(e1);
+  Dispose(e2);
+  Writeln(BoolToStr(True, 'yes', 'no'), ' ', BoolToStr(1 > 2, 'yes', 'no'), ' ',
+    BoolToStr(True, True), ' ', BoolToStr(False));
+  ch := 'Z';
+  Writeln(Succ('Z'), Pred('Z'), Succ(ch), Pred('1'), ' ', Ord(Succ('a')));
+end.

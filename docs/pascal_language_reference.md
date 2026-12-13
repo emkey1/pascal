@@ -54,7 +54,7 @@ Identifiers are used for the names of variables, functions, types, and other pro
 
 #### **Literals**
 
-* **Integer Literals:** Can be decimal (e.g., `123`) or hexadecimal (e.g., `$7B`).
+* **Integer Literals:** Can be decimal (e.g., `123`), hexadecimal (e.g., `$7B`), binary (`%1111011`) or octal (`&173`), as in Free Pascal.
 * **Real Literals:** Written with a decimal point (e.g., `3.14`) and may include an exponent (e.g., `1.23E-4`).
 * **Character Literals:** A single character enclosed in single quotes (e.g., `'a'`). Character codes can also be specified using a `#` followed by an integer (e.g., `#65` for 'A'). As in Turbo and Free Pascal, a caret before a character gives the control character: `^I` is `#9` (Tab), `^M` is `#13`, `^[` is `#27` (Escape), `^@` is `#0`. The character must follow the caret directly, and a letter must stand alone. Like `#nn`, these join adjacent string literals (`'line'^M^J`). A caret where a type is expected (`type PT = ^T;`) is still a pointer type.
 * **String Literals:** A sequence of characters enclosed in single quotes (e.g., `'hello'`). To include a single quote within a string, it must be doubled (e.g., `'It''s a string'`). C-style escape sequences (`\n`, `\t`, etc.) are also supported.
@@ -834,6 +834,13 @@ else is refused, as Free Pascal refuses it.
   `MaxIntValue`, `Sum`, `SumInt`, `SumOfSquares`, `Mean`, `Variance`, `StdDev`,
   `PopnVariance`, `PopnStdDev`, `SquaredDeviations`, and `GetPrecisionMode` /
   `SetPrecisionMode` (accepted; arithmetic stays Double).
+- **BoolToStr(B, TrueS, FalseS)**, Free Pascal's three-argument form, gives
+  `TrueS` or `FalseS`; `BoolToStr(B)` and `BoolToStr(B, True)` stay as before.
+- **Low and High of a string**: a `string[N]` or `ShortString` runs from 0
+  to N (255 for a ShortString), a long string from 1 to its length. Of a
+  subrange type, they are its bounds, named constants included (`1..N`).
+- A program's own variable or parameter named `Input` or `Output` hides
+  the standard file of that name.
 - **IfThen(Cond, A, B)**, StrUtils' and Math's, is built in as one routine
   for all their forms: the result is a string when either value is text, a
   Double when either is real, an Int64 when either is 64-bit, an Integer
