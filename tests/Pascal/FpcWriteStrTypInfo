@@ -1,0 +1,42 @@
+program FpcWriteStrTypInfo;
+{$mode objfpc}{$H+}
+uses SysUtils, TypInfo;
+type
+  TColor = (cRed, cGreen, BLUE, yellow);
+  TAlias = TColor;
+var
+  s, t: string;
+  c: TColor;
+  n: Integer;
+  r: Double;
+  b: Boolean;
+  ch: Char;
+  sg: Single;
+  cu: Currency;
+  big: Int64;
+begin
+  n := 42; r := 3.14159; b := True; ch := 'x'; c := BLUE;
+  WriteStr(s, 'n=', n, ' r=', r:0:2, ' b=', b, ' ch=', ch, ' c=', c);
+  writeln(s);
+  WriteStr(s, n:6, '|', 'ab':4, '|', r:10:3, '|', c:8, '|');
+  writeln(s);
+  WriteStr(t, r);
+  writeln('[', t, ']');
+  sg := 2.5; cu := 12.34; big := 9000000000;
+  WriteStr(t, sg, '/', cu, '/', big, '/', cu:0:1);
+  writeln(t);
+  WriteStr(t, Length(s), ' chars');
+  writeln(t);
+  writeln(GetEnumName(TypeInfo(TColor), Ord(yellow)));
+  for n := 0 to 3 do
+    write(GetEnumName(TypeInfo(TColor), n), ' ');
+  writeln;
+  writeln(GetEnumName(TypeInfo(TAlias), 1));
+  writeln(GetEnumValue(TypeInfo(TColor), 'blue'));
+  writeln(GetEnumValue(TypeInfo(TColor), 'CGREEN'));
+  writeln(GetEnumValue(TypeInfo(TColor), 'purple'));
+  c := TColor(GetEnumValue(TypeInfo(TColor), 'yellow'));
+  writeln(c);
+  s := GetEnumName(TypeInfo(TColor), Ord(c)) + '!';
+  writeln(s);
+end.

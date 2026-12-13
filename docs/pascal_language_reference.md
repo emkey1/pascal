@@ -733,6 +733,12 @@ variable.
     declaration spells it (`cGreen`), however the program spells it where
     it uses it. With a width, `WriteLn(c:10)`, the name is right-justified
     like any other field; Free Pascal left-justifies this one type.
+
+    With `uses TypInfo`, `GetEnumName(TypeInfo(T), N)` gives the name of
+    ordinal N of an enumerated type T (`''` outside it) and
+    `GetEnumValue(TypeInfo(T), S)` the ordinal of the value named S, the
+    case ignored, or -1. `TypeInfo` takes an enumerated type here; PSCAL has
+    no other run-time type information.
 * **Sets:**
     ```pascal
     type
@@ -827,8 +833,11 @@ Library units that come with PSCAL (`lib/pascal`) and follow Free Pascal's:
   `ffCurrency`, the currency sign `$` after the amount, as Free Pascal's default
   settings have it).
 
-Floats are formatted as Free Pascal formats them, digit for digit: `Write`
-and `Str` (`X:W:D` and `X:W`), `FloatToStr`, `FloatToStrF`,
+`WriteStr(S, Args...)` puts into the string variable `S` what
+`Write(Args...)` would print, `:W` and `:W:D` included.
+
+Floats are formatted as Free Pascal formats them, digit for digit: `Write`,
+`WriteStr` and `Str` (`X:W:D` and `X:W`), `FloatToStr`, `FloatToStrF`,
 `FormatFloat(Pattern, X)` (the `0`, `#`, `.`, `,`, `E+`/`E-`, quoted text and
 `;` sections of a pattern) and `Format`'s `%e`, `%f`, `%g`, `%n` and `%m`.
 `Format` also takes `%n:` argument indexes and `*` for a width or precision,

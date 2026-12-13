@@ -61,6 +61,8 @@ void eatDebugWrapper(Parser *parser_ptr, TokenType expected_token_type, const ch
 #endif // DEBUG
 
 AST *parseWriteArgument(Parser *parser);
+static AST *parseWriteStrArgumentList(Parser *parser);
+static AST *pascalRewriteWriteStr(Parser *parser, AST *call);
 static AST *parseStrArgumentList(Parser *parser);
 AST *spawnStatement(Parser *parser);
 AST *joinStatement(Parser *parser);
@@ -4849,11 +4851,16 @@ AST *statement(Parser *parser) {
                     eat(parser, TOKEN_LPAREN); // Consume '('
                     if (parser->current_token->type != TOKEN_RPAREN) {
                         bool isStrCall = false;
+                        bool isWriteStrCall = false;
                         if (proc_call_node_to_use && proc_call_node_to_use->token && proc_call_node_to_use->token->value) {
                             isStrCall = (strcasecmp(proc_call_node_to_use->token->value, "str") == 0);
+                            isWriteStrCall = !proc_call_node_to_use->left &&
+                                             strcasecmp(proc_call_node_to_use->token->value, "writestr") == 0;
                         }
 
-                        AST* args_compound = isStrCall ? parseStrArgumentList(parser) : exprList(parser); // Parse arguments; exprList returns an AST_COMPOUND node
+                        AST* args_compound = isStrCall ? parseStrArgumentList(parser)
+                                           : isWriteStrCall ? parseWriteStrArgumentList(parser)
+                                           : exprList(parser); // Parse arguments; exprList returns an AST_COMPOUND node
 
                         // Argument Transfer Logic (same as your original, applied to proc_call_node_to_use)
                         if (args_compound && args_compound->type == AST_COMPOUND && args_compound->child_count > 0) {
@@ -4910,7 +4917,9 @@ AST *statement(Parser *parser) {
                     break;
                 }
                 pascalApplyDefaultArguments(parser, proc_call_node_to_use);
-                node = pascalRewriteIncludeExclude(parser, proc_call_node_to_use);
+                node = pascalRewriteWriteStr(parser, proc_call_node_to_use);
+                if (node == proc_call_node_to_use)
+                    node = pascalRewriteIncludeExclude(parser, proc_call_node_to_use);
             }
             // Indirect call statement through a procedure-pointer expression held in
             // an array element, e.g. Pending[I]();  The callee expression becomes the
@@ -6041,6 +6050,80 @@ AST *parseWriteArgument(Parser *parser) {
     } else {
         return exprNode; // No formatting
     }
+}
+
+/* WriteStr(S, args...): each argument after the first may carry
+ * :width[:decimals], as Write's do. The '(' is already eaten. */
+static AST *parseWriteStrArgumentList(Parser *parser) {
+    AST *args = newASTNode(AST_COMPOUND, NULL);
+    if (!args) return NULL;
+    while (1) {
+        AST *arg = parseWriteArgument(parser);
+        if (!arg || arg->type == AST_NOOP) {
+            errorParser(parser, "Expected expression for WriteStr argument");
+            if (arg) freeAST(arg);
+            break;
+        }
+        addChild(args, arg);
+        if (parser->current_token && parser->current_token->type == TOKEN_COMMA) {
+            eat(parser, TOKEN_COMMA);
+            continue;
+        }
+        break;
+    }
+    return args;
+}
+
+/* WriteStr(S, a, b:5, c:8:2) is S := a + b:5 + c:8:2, each argument made
+ * into the text Write gives it (a formatted expression with no width is
+ * that text). A program's own routine named WriteStr is left alone. */
+static AST *pascalRewriteWriteStr(Parser *parser, AST *call) {
+    (void)parser;
+    if (!call || call->type != AST_PROCEDURE_CALL || call->left || !call->token ||
+        !call->token->value || strcasecmp(call->token->value, "writestr") != 0 ||
+        call->child_count < 1)
+        return call;
+    if (lookupProcedure("writestr")) return call;
+    AST *target = call->children[0];
+    if (!target || target->type == AST_FORMATTED_EXPR) {
+        errorParser(parser, "WriteStr's first argument is the string variable to write to");
+        return call;
+    }
+    if (call->child_count < 2) {
+        errorParser(parser, "WriteStr needs something to write after its string variable");
+        return call;
+    }
+    int line = call->token->line, column = call->token->column;
+    AST *value = NULL;
+    for (int i = 1; i < call->child_count; i++) {
+        AST *arg = call->children[i];
+        call->children[i] = NULL;
+        if (!arg) continue;
+        if (arg->type != AST_FORMATTED_EXPR) {
+            AST *fmt = newASTNode(AST_FORMATTED_EXPR, NULL);
+            setLeft(fmt, arg);
+            fmt->token = newToken(TOKEN_STRING_CONST, "-1,-1", line, column); /* no width */
+            setTypeAST(fmt, TYPE_STRING);
+            arg = fmt;
+        }
+        if (!value) {
+            value = arg;
+        } else {
+            Token *plus = newToken(TOKEN_PLUS, "+", line, column);
+            AST *sum = newASTNode(AST_BINARY_OP, plus);
+            freeToken(plus);
+            setLeft(sum, value);
+            setRight(sum, arg);
+            setTypeAST(sum, TYPE_STRING);
+            value = sum;
+        }
+    }
+    call->children[0] = NULL;
+    AST *assign = newASTNode(AST_ASSIGN, NULL);
+    setLeft(assign, target);
+    setRight(assign, value);
+    freeAST(call);
+    return assign;
 }
 
 // Parses the STR built-in argument list, allowing optional width/precision on the first argument.
