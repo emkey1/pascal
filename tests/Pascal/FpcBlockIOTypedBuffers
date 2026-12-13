@@ -1,0 +1,83 @@
+program BlockIOTypedBuffers;
+{ BlockWrite and BlockRead with buffers that are not byte arrays: an array
+  of Word, an element's address, one scalar, a record, an array of records,
+  Doubles, a short read at the end of the file. Expected output is fpc's. }
+{$mode objfpc}{$H+}
+type
+  TPair = record
+    A: LongInt;
+    B: Word;
+    C: Byte;
+  end;
+var
+  F: File;
+  W: array[0..5] of Word;
+  W2: array[0..5] of Word;
+  D: array[1..3] of Double;
+  D2: array[1..3] of Double;
+  P: array[0..2] of TPair;
+  P2: array[0..2] of TPair;
+  R, R2: TPair;
+  L, L2: LongInt;
+  Q: Int64;
+  Raw: array[0..63] of Byte;
+  i, n: Integer;
+  path: string;
+begin
+  path := 'fpc_blockio_typed.tmp';
+  for i := 0 to 5 do W[i] := i * 1000 + 7;
+  D[1] := 1.5; D[2] := -2.25; D[3] := 1e10;
+  for i := 0 to 2 do begin P[i].A := -i * 70000; P[i].B := i * 300; P[i].C := i + 200; end;
+  R.A := 123456; R.B := 65535; R.C := 9;
+  L := -42; Q := 1234567890123;
+
+  Assign(F, path);
+  Rewrite(F, 1);
+  BlockWrite(F, W, SizeOf(W));
+  BlockWrite(F, W[2], 4);
+  BlockWrite(F, L, SizeOf(L));
+  BlockWrite(F, Q, SizeOf(Q));
+  BlockWrite(F, D[2], 2 * SizeOf(Double));
+  Close(F);
+
+  Reset(F, 1);
+  BlockRead(F, Raw, 64, n);
+  writeln('bytes ', n, ' size ', FileSize(F));
+  for i := 0 to n - 1 do write(Raw[i], ' ');
+  writeln;
+  Close(F);
+
+  Reset(F, 2);
+  BlockRead(F, W2, 6, n);
+  write('words ', n, ':');
+  for i := 0 to 5 do write(' ', W2[i]);
+  writeln;
+  BlockRead(F, W2[0], 2, n);
+  writeln('again ', n, ' ', W2[0], ' ', W2[1]);
+  BlockRead(F, L2, 2, n);
+  writeln('long ', n, ' ', L2);
+  Close(F);
+
+  Rewrite(F, SizeOf(Double));
+  BlockWrite(F, D, 3);
+  Close(F);
+  Reset(F, SizeOf(Double));
+  BlockRead(F, D2, 3, n);
+  writeln('doubles ', n, ' ', D2[1]:0:2, ' ', D2[2]:0:2, ' ', D2[3]:0:0);
+  BlockRead(F, D2, 3, n);
+  writeln('at end ', n);
+  Close(F);
+
+  Rewrite(F, 1);
+  BlockWrite(F, R, SizeOf(R));
+  BlockWrite(F, P[1], 2 * SizeOf(TPair));
+  Close(F);
+  Reset(F, 1);
+  writeln('record file ', FileSize(F), ' recsize ', SizeOf(TPair));
+  BlockRead(F, R2, SizeOf(R2), n);
+  writeln('rec ', n, ' ', R2.A, ' ', R2.B, ' ', R2.C);
+  BlockRead(F, P2, 3 * SizeOf(TPair), n);
+  writeln('recs ', n, ' ', P2[0].A, ' ', P2[0].B, ' ', P2[0].C, ' ', P2[1].A, ' ', P2[1].B, ' ', P2[1].C);
+  Close(F);
+  Erase(F);
+end.

@@ -1,0 +1,16 @@
+program TypedFileRecordPadding;
+{ A typed file of records holds each record as Free Pascal lays it out,
+  padding included (SizeOf's bytes). Expected output is fpc's. }
+{$mode objfpc}
+type TPair = record A: LongInt; B: Word; C: Byte; end;
+  TMix = record C: Byte; D: Double; W: Word; end;
+var F: file of TPair; G: file of TMix; P: TPair; M: TMix; B: file of Byte; x: Byte; i: Integer;
+begin
+  P.A := 1; P.B := 2; P.C := 3;
+  Assign(F, 'fpc_tf_padding.tmp'); Rewrite(F); Write(F, P); Write(F, P); Close(F);
+  Assign(B, 'fpc_tf_padding.tmp'); Reset(B); write('pair ', FileSize(B), ':'); while not Eof(B) do begin Read(B, x); write(' ', x); end; writeln; Close(B);
+  M.C := 5; M.D := 0.5; M.W := 7;
+  Assign(G, 'fpc_tf_padding.tmp'); Rewrite(G); Write(G, M); Close(G);
+  Reset(B); write('mix ', FileSize(B), ' sizeof ', SizeOf(TMix), ':'); while not Eof(B) do begin Read(B, x); write(' ', x); end; writeln; Close(B);
+  Erase(B);
+end.
