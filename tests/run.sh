@@ -780,7 +780,8 @@ fi
 # program's bytecode after it. The copy runs from another directory with no
 # source and no unit search path, takes every word as a parameter (options too),
 # passes halt's code on, and coerces an Integer argument for a Real parameter as
-# a compiled run does (nothing parsed in front of it supplies the types). Not in
+# a compiled run does (nothing parsed in front of it supplies the types), and
+# passes an `array of const` (its TVarRec records are pooled constants). Not in
 # the iOS flavour, where --bundle is refused.
 run_bundle_test() {
     local work rc=0 out expected bundle_err
@@ -815,12 +816,16 @@ end.
 PAS
     cat > "$work/src/bundled.pas" <<'PAS'
 program bundled;
-uses bundleunit;
+uses bundleunit, SysUtils;
 var
     i: integer;
 procedure ShowReal(x: real);
 begin
     writeln(x:0:1);
+end;
+procedure Show(const Args: array of const);
+begin
+    writeln(Length(Args), ': ', Format('%d %s %.1f', Args));
 end;
 begin
     writeln('params ', ParamCount);
@@ -829,6 +834,7 @@ begin
     writeln(Twice(21));
     writeln(Safe(-1), ' ', Safe(5), ' calls ', Calls);
     ShowReal(2);
+    Show([Twice(4), 'ab', 2.5]);
     if (ParamCount > 0) and (ParamStr(1) = 'stop') then
         halt(3);
 end.
@@ -845,7 +851,7 @@ PAS
     mv "$work/bundled" "$work/elsewhere/copy"
     rm -rf "$work/src"
     out=$(cd "$work/elsewhere" && env -u PASCAL_LIB_DIR -u PSCAL_LIB_DIR ./copy -v "two words" 2>&1) || rc=$?
-    expected=$'params 2\n[-v]\n[two words]\n42\n0 5 calls 1\n2.0'
+    expected=$'params 2\n[-v]\n[two words]\n42\n0 5 calls 1\n2.0\n3: 8 ab 2.5'
     local issues=()
     if [ "$rc" -ne 0 ] || [ "$out" != "$expected" ]; then
         issues+=("exit $rc, output:\n$out")
