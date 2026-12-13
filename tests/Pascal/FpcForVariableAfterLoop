@@ -1,0 +1,63 @@
+program FpcForVariableAfterLoop;
+{ After a for loop, as Free Pascal leaves it: at the bound after a full
+  run, untouched after no pass, where break or exit left it. Expected output
+  is fpc's. }
+{$mode delphi}
+type TColor = (red, green, blue, cyan);
+var i, n: integer; u: uint64; c: char; e: TColor; b: byte; w: word; i64: int64;
+procedure inproc;
+var k: integer;
+begin
+  for k := 3 to 6 do ;
+  writeln('local ', k);
+  for k := 6 downto 2 do ;
+  writeln('local downto ', k);
+end;
+function brk: integer;
+var k: integer;
+begin
+  for k := 1 to 10 do if k = 4 then break;
+  result := k;
+end;
+function ex: integer;
+var k: integer;
+begin
+  result := 0;
+  for k := 1 to 10 do begin result := k; if k = 5 then exit; end;
+end;
+begin
+  for i := 1 to 10 do ;
+  writeln('to ', i);
+  for i := 10 downto 1 do ;
+  writeln('downto ', i);
+  i := 77;
+  for i := 5 to 4 do ;
+  writeln('zero trip ', i);
+  i := 77;
+  for i := 4 downto 5 do ;
+  writeln('zero trip downto ', i);
+  for i := 7 to 7 do ;
+  writeln('one trip ', i);
+  for u := 1 to 1000 do ;
+  writeln('uint64 ', u);
+  for c := 'a' to 'e' do ;
+  writeln('char ', c);
+  for e := red to blue do ;
+  writeln('enum ', ord(e));
+  for b := 250 to 255 do ;
+  writeln('byte to max ', b);
+  for w := 3 downto 0 do ;
+  writeln('word downto 0 ', w);
+  for i64 := -5 to -2 do ;
+  writeln('int64 ', i64);
+  n := 3;
+  for i := 1 to n do n := 10;
+  writeln('bound once ', i, ' ', n);
+  for i := 1 to 5 do if i = 3 then continue;
+  writeln('continue ', i);
+  inproc;
+  writeln('break ', brk);
+  writeln('exit ', ex);
+  for i := 1 to 3 do begin end;
+  writeln('again ', i);
+end.

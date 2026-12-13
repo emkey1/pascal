@@ -2,9 +2,9 @@ program ForLoopToTypeMaxTest;
 { A for loop whose bound is its variable's last value. The loop stepped the
   variable and then compared, so the step wrapped (byte 255 + 1) or
   overflowed (maxint + 1) and the loop never ended. Each loop below breaks
-  after 20 passes so a regression fails instead of hanging. A loop that ran
-  to its bound still leaves the variable one past it, where the type can
-  hold that value. }
+  after 20 passes so a regression fails instead of hanging. As in Free
+  Pascal, a loop that ran to its bound leaves the variable at the bound, and
+  one that ran no times leaves it as it was. }
 type Color = (red, green, blue);
 var b: byte; i, n: integer; s: shortint; c: Color; ch: char; bo: boolean;
 begin

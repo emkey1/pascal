@@ -46,42 +46,33 @@ Offset Line Opcode           Operand  Value / Target (Args)
 0110    0 SWAP
 0111    | SET_INDIRECT
 0112   24 CONST_1
-0113    | GET_GSLOT_ADDRESS    2 'i'
-0116    | SWAP
-0117    | SET_INDIRECT
-0118    | GET_GSLOT           2 'i'
-0121    | PUSH_IMM_I8         3
-0123    | LESS_EQUAL
-0124    | JUMP_IF_FALSE      59 (to 0188)
-0129   25 GET_GSLOT           2 'i'
-0132    | GET_GSLOT_ADDRESS    1 'data'
-0135    | LOAD_ELEMENT_VALUE    1 (dims)
-0137    | CALL_USER_PROC      16 'printvalue' @0049 (1 args)
-0141   24 GET_GSLOT           2 'i'
-0144    | PUSH_IMM_I8         3
-0146    | LESS
-0147    | JUMP_IF_FALSE      15 (to 0167)
-0152    | GET_GSLOT           2 'i'
-0155    | CONST_1
-0156    | ADD
-0157    | GET_GSLOT_ADDRESS    2 'i'
-0160    | SWAP
-0161    | SET_INDIRECT
-0162    | JUMP              -38 (to 0129)
-0167    | GET_GSLOT           2 'i'
-0170    | CONSTANT           17 '2147483647'
-0172    | LESS
-0173    | JUMP_IF_FALSE      10 (to 0188)
-0178    | GET_GSLOT           2 'i'
-0181    | CONST_1
-0182    | ADD
-0183    | GET_GSLOT_ADDRESS    2 'i'
-0186    | SWAP
-0187    | SET_INDIRECT
-0188    1 HALT
+0113    | DUP
+0114    | PUSH_IMM_I8         3
+0116    | LESS_EQUAL
+0117    | JUMP_IF_FALSE      43 (to 0165)
+0122    | GET_GSLOT_ADDRESS    2 'i'
+0125    | SWAP
+0126    | SET_INDIRECT
+0127   25 GET_GSLOT           2 'i'
+0130    | GET_GSLOT_ADDRESS    1 'data'
+0133    | LOAD_ELEMENT_VALUE    1 (dims)
+0135    | CALL_USER_PROC      16 'printvalue' @0049 (1 args)
+0139   24 GET_GSLOT           2 'i'
+0142    | PUSH_IMM_I8         3
+0144    | LESS
+0145    | JUMP_IF_FALSE      16 (to 0166)
+0150    | GET_GSLOT           2 'i'
+0153    | CONST_1
+0154    | ADD
+0155    | GET_GSLOT_ADDRESS    2 'i'
+0158    | SWAP
+0159    | SET_INDIRECT
+0160    | JUMP              -38 (to 0127)
+0165    | POP
+0166    1 HALT
 == End Disassembly: Pascal/UserProcCallTest ==
 
-Constants (18):
+Constants (17):
   0000: STR   "myself"
   0001: NIL
   0002: STR   ""
@@ -99,5 +90,4 @@ Constants (18):
   0014: STR   "doubleit"
   0015: INT   4
   0016: STR   "printvalue"
-  0017: INT   2147483647
 

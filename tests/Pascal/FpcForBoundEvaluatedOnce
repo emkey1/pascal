@@ -1,0 +1,57 @@
+program FpcForBoundEvaluatedOnce;
+{ A for loop's bound is evaluated once, before the loop, as in Free Pascal:
+  changing it in the body changes nothing, a call in it runs once. Locals,
+  globals, chars, enums, UInt64 and nested loops. Expected output is fpc's. }
+{$mode delphi}
+type TColor = (red, green, blue, cyan);
+var i, j, n, total: integer; c, lastc: char; e, laste: TColor; u, big: uint64; arr: array[1..5] of integer;
+function f(var k: integer): integer; begin inc(k); result := k; end;
+procedure nested(m: integer);
+var a, b, s, lim: integer;
+begin
+  s := 0; lim := m;
+  for a := 1 to lim do begin
+    for b := a to lim do begin s := s + b; lim := 2; end;
+  end;
+  writeln('nested ', a, ' ', b, ' ', s, ' ', lim);
+end;
+function rec(d: integer): integer;
+var k, acc: integer;
+begin
+  acc := 0;
+  if d > 0 then for k := 1 to d do acc := acc + rec(d - 1) + k;
+  result := acc;
+end;
+procedure chars;
+var ch, hi: char;
+begin
+  hi := 'd';
+  for ch := 'a' to hi do hi := 'z';
+  writeln('chars ', ch, ' ', hi);
+end;
+begin
+  n := 2; total := 0;
+  for i := n to n * 3 do begin n := 100; total := total + i; end;
+  writeln('expr ', i, ' ', total, ' ', n);
+  lastc := 'f';
+  for c := 'b' to lastc do lastc := 'a';
+  writeln('char global ', c);
+  laste := cyan;
+  for e := green to laste do laste := red;
+  writeln('enum global ', ord(e));
+  big := 3;
+  for u := 1 to big do big := 0;
+  writeln('uint64 global ', u);
+  j := 0;
+  for i := 1 to f(j) + 3 do ;
+  writeln('called once ', i, ' ', j);
+  for i := 1 to 5 do arr[i] := i * i;
+  n := 0;
+  for i := high(arr) downto low(arr) do n := n + arr[i];
+  writeln('high/low ', i, ' ', n);
+  nested(4);
+  writeln('rec ', rec(4));
+  chars;
+  for i := 3 downto 1 do for j := i to 3 do ;
+  writeln('inner ', i, ' ', j);
+end.

@@ -1,0 +1,10 @@
+expr 6 20 100
+char global f
+enum global 3
+uint64 global 3
+called once 4 1
+high/low 1 55
+nested 4 2 12 2
+rec 94
+chars d z
+inner 1 3
