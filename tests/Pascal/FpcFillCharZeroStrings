@@ -1,0 +1,39 @@
+program FpcFillCharZeroStrings;
+{$mode objfpc}{$H+}
+uses SysUtils;
+{ FillChar with 0 over records that hold strings, pointers and enumerations:
+  the strings read back as '', the pointers as nil, the enumerations as their
+  first value, as Free Pascal's zeroed memory does. }
+type
+  TColor = (cRed, cGreen, cBlue);
+  PInt = ^Integer;
+  TJob = record
+    Name: string;
+    Id: Integer;
+    Color: TColor;
+    P: PInt;
+    Price: Double;
+  end;
+var
+  Jobs: array[0..2] of TJob;
+  J: TJob;
+  i: Integer;
+  x: Integer;
+begin
+  x := 5;
+  for i := 0 to 2 do
+  begin
+    Jobs[i].Name := 'job' + IntToStr(i);
+    Jobs[i].Id := i + 1;
+    Jobs[i].Color := cBlue;
+    Jobs[i].P := @x;
+    Jobs[i].Price := 1.5;
+  end;
+  FillChar(Jobs, SizeOf(Jobs), 0);
+  for i := 0 to 2 do
+    Writeln('[', Jobs[i].Name, '] ', Jobs[i].Id, ' ', Ord(Jobs[i].Color), ' ', Jobs[i].P = nil, ' ', Jobs[i].Price:0:1, ' ', Length(Jobs[i].Name));
+  J.Name := 'x';
+  FillChar(J, SizeOf(J), 0);
+  Jobs[1].Name := Jobs[1].Name + 'new';
+  Writeln('[', J.Name, '] [', Jobs[1].Name, ']');
+end.

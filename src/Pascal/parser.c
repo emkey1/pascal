@@ -5263,7 +5263,32 @@ AST *caseStatement(Parser *parser) {
             break;
         }
     }
-    if(parser->current_token && parser->current_token->type==TOKEN_ELSE){eat(parser,TOKEN_ELSE); AST* elsestmt = statement(parser); if(!elsestmt){errorParser(parser,"Exp ELSE stmt");} setExtra(n,elsestmt); if(parser->current_token && parser->current_token->type==TOKEN_SEMICOLON)eat(parser,TOKEN_SEMICOLON);}
+    /* The else part is a statement list up to the END, as
+     * in Free Pascal: `else a := 1; b := 2; end`. */
+    if(parser->current_token && parser->current_token->type==TOKEN_ELSE){
+        eat(parser,TOKEN_ELSE);
+        AST *elseBody = newASTNode(AST_COMPOUND, NULL);
+        while (parser->current_token && parser->current_token->type != TOKEN_END) {
+            if (parser->current_token->type == TOKEN_SEMICOLON) { eat(parser, TOKEN_SEMICOLON); continue; }
+            AST *elsestmt = statement(parser);
+            if (!elsestmt) { errorParser(parser, "Exp ELSE stmt"); break; }
+            if (elsestmt->type != AST_NOOP) addChild(elseBody, elsestmt); else freeAST(elsestmt);
+            if (parser->current_token && parser->current_token->type == TOKEN_SEMICOLON) eat(parser, TOKEN_SEMICOLON);
+            else break;
+        }
+        if (elseBody->child_count == 1) {
+            AST *single = elseBody->children[0];
+            single->parent = NULL;
+            free(elseBody->children);
+            elseBody->children = NULL;
+            elseBody->child_count = 0;
+            elseBody->child_capacity = 0;
+            freeAST(elseBody);
+            setExtra(n, single);
+        } else {
+            setExtra(n, elseBody);
+        }
+    }
     if(!parser->current_token || parser->current_token->type!=TOKEN_END){errorParser(parser,"Exp END"); return n;} eat(parser,TOKEN_END); return n;
 }
 
@@ -6239,6 +6264,43 @@ static void convertCaretControlChar(Parser *parser) {
     parser->current_token = charTok;
 }
 
+/* When the current identifier is a function that can be called with no
+ * arguments and a '.', '[' or '^' follows it, eats the identifier and
+ * returns the call; NULL (nothing eaten) otherwise. */
+static AST *parserParameterlessCallBeforeSelector(Parser *parser) {
+    Token *ident = parser ? parser->current_token : NULL;
+    if (!ident || ident->type != TOKEN_IDENTIFIER || !ident->value) return NULL;
+    Token *next = peekToken(parser);
+    bool selector = next && (next->type == TOKEN_PERIOD || next->type == TOKEN_LBRACKET ||
+                             next->type == TOKEN_CARET);
+    if (next) freeToken(next);
+    if (!selector) return NULL;
+    if (parser->current_routine && parser->current_routine->token &&
+        parser->current_routine->token->value &&
+        strcasecmp(parser->current_routine->token->value, ident->value) == 0) {
+        return NULL;
+    }
+    AST probe;
+    memset(&probe, 0, sizeof(probe));
+    probe.type = AST_VARIABLE;
+    probe.token = ident;
+    if (parserIdentifierResolvesToValue(parser, &probe) || lookupType(ident->value)) return NULL;
+    Symbol *procSym = lookupProcedure(ident->value);
+    if (!procSym && parser->current_unit_name_context) {
+        char qualified[512];
+        snprintf(qualified, sizeof(qualified), "%s.%s", parser->current_unit_name_context, ident->value);
+        procSym = lookupProcedure(qualified);
+    }
+    if (procSym && procSym->is_alias && procSym->real_symbol) procSym = procSym->real_symbol;
+    if (!procSym || !procSym->type_def || procSym->type_def->type != AST_FUNCTION_DECL) return NULL;
+    AST *call = newASTNode(AST_PROCEDURE_CALL, ident);
+    eat(parser, TOKEN_IDENTIFIER);
+    pascalApplyDefaultArguments(parser, call);
+    if (procSym->type_def->right) setTypeAST(call, procSym->type_def->right->var_type);
+    else setTypeAST(call, procSym->type);
+    return call;
+}
+
 AST *factor(Parser *parser) {
     convertCaretControlChar(parser);
     // *** Use initial token type and pointer like in typeSpecifier ***
@@ -6427,6 +6489,15 @@ AST *factor(Parser *parser) {
         return node; // <<< RETURN IMMEDIATELY
 
     } else if (initialTokenType == TOKEN_IDENTIFIER) {
+        /* F.Field, F[i], F^ with F a function that takes no arguments: the
+         * selector applies to F's result, as in Free Pascal (PeekToken.Kind).
+         * A variable, parameter or constant of that name, or F's own name
+         * inside F, keeps its usual meaning. */
+        AST *selectedCall = parserParameterlessCallBeforeSelector(parser);
+        if (selectedCall) {
+            node = parsePostfixSelectors(parser, selectedCall);
+            return node;
+        }
         // IDENTIFIER case: call lvalue, which handles ., [], ^ and eats tokens internally
         node = lvalue(parser); // lvalue consumes the identifier and potential subsequent tokens
         if (!node || node->type == AST_NOOP) return newASTNode(AST_NOOP, NULL);

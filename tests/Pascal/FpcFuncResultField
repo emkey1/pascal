@@ -1,0 +1,40 @@
+program FpcFuncResultField;
+{$mode objfpc}
+{ A parameterless function's record result, read field by field without
+  parentheses, as Free Pascal allows: PeekToken.Kind. }
+type
+  TKind = (kNum, kPlus, kEnd);
+  TToken = record
+    Kind: TKind;
+    Text: string;
+    Pos: Integer;
+  end;
+var
+  Toks: array[1..3] of TToken;
+  Cur: Integer;
+
+function PeekToken: TToken;
+begin
+  PeekToken := Toks[Cur];
+end;
+
+function MakeTok(k: TKind; const t: string): TToken;
+begin
+  Result.Kind := k;
+  Result.Text := t;
+  Result.Pos := Ord(k) * 10;
+end;
+
+begin
+  Toks[1] := MakeTok(kNum, '42');
+  Toks[2] := MakeTok(kPlus, '+');
+  Toks[3] := MakeTok(kEnd, '');
+  Cur := 1;
+  while PeekToken.Kind <> kEnd do
+  begin
+    Writeln(Ord(PeekToken.Kind), ' [', PeekToken.Text, '] ', PeekToken.Pos);
+    Inc(Cur);
+  end;
+  Writeln(MakeTok(kPlus, 'x').Text, ' ', PeekToken().Pos);
+  if PeekToken.Kind = kEnd then Writeln('end');
+end.

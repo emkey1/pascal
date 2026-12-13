@@ -1,0 +1,30 @@
+program FpcCaseElseList;
+{ A case statement's else part is a statement list, as in Free Pascal. }
+var i, a, b: Integer;
+begin
+  for i := 1 to 4 do
+  begin
+    a := 0; b := 0;
+    case i of
+      1: a := 10;
+      2: begin a := 20; b := 2 end;
+    else
+      a := -1;
+      b := i * 100;
+      if i = 4 then
+        b := b + 1
+      else
+        b := b - 1;
+    end;
+    Writeln(i, ' ', a, ' ', b);
+  end;
+  case a of
+    0: Writeln('zero');
+  else
+  end;
+  case b of
+    1: ;
+  else
+    Writeln('else one');
+  end;
+end.

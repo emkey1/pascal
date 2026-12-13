@@ -1,0 +1,27 @@
+program FpcConstArgWraps;
+{$mode objfpc}
+{ A constant out of a value parameter's range wraps to the parameter's type
+  after Free Pascal's warning, as fpc passes it. }
+procedure ShowInt(Value: Integer);
+begin
+  Writeln(Value);
+end;
+
+procedure ShowWord(Value: Word);
+begin
+  Writeln(Value);
+end;
+
+procedure ShowByte(Value: Byte);
+begin
+  Writeln(Value);
+end;
+
+begin
+  ShowInt(999999999999);
+  ShowInt(555555555555 + 1);
+  ShowInt(42);
+  ShowWord(70000);
+  ShowByte(300);
+  ShowByte(-1);
+end.
