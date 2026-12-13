@@ -2785,6 +2785,7 @@ AST *procedureDeclaration(Parser *parser, bool in_interface) {
         AST *saved_routine = parser->current_routine;
         parser->current_routine = node;
         parser->routine_depth++;
+        int outer_constants = compilerConstantsEnterRoutine();
         AST *local_declarations = declarations(parser, false);
         AST *blockNode = newASTNode(AST_BLOCK, NULL);
         addChild(blockNode, local_declarations);
@@ -2792,6 +2793,7 @@ AST *procedureDeclaration(Parser *parser, bool in_interface) {
         setRight(node, blockNode);
         AST *compound_body = compoundStatement(parser);
         addChild(blockNode, compound_body);
+        compilerConstantsLeaveRoutine(outer_constants);
         parser->routine_depth--;
         parser->current_routine = saved_routine;
         node->symbol_table = (Symbol*)my_table;
@@ -3907,6 +3909,7 @@ AST *functionDeclaration(Parser *parser, bool in_interface) {
         AST *saved_routine = parser->current_routine;
         parser->current_routine = node;
         parser->routine_depth++;
+        int outer_constants = compilerConstantsEnterRoutine();
         AST *local_declarations = declarations(parser, false);
 
         AST *blockNode = newASTNode(AST_BLOCK, NULL);
@@ -3915,6 +3918,7 @@ AST *functionDeclaration(Parser *parser, bool in_interface) {
         setExtra(node, blockNode);
         AST *compound_body = compoundStatement(parser);
         addChild(blockNode, compound_body);
+        compilerConstantsLeaveRoutine(outer_constants);
         parser->routine_depth--;
         parser->current_routine = saved_routine;
         node->symbol_table = (Symbol*)my_table;
@@ -5559,6 +5563,7 @@ static AST *parseAnonymousSpawnProcedure(Parser *parser) {
     AST *saved_routine = parser->current_routine;
     parser->current_routine = node;
     parser->routine_depth++;
+    int outer_constants = compilerConstantsEnterRoutine();
 
     AST *local_declarations = declarations(parser, false);
     AST *blockNode = newASTNode(AST_BLOCK, NULL);
@@ -5568,6 +5573,7 @@ static AST *parseAnonymousSpawnProcedure(Parser *parser) {
     AST *compound_body = compoundStatement(parser);
     addChild(blockNode, compound_body);
 
+    compilerConstantsLeaveRoutine(outer_constants);
     parser->routine_depth--;
     parser->current_routine = saved_routine;
     node->symbol_table = (Symbol*)my_table;
@@ -5670,6 +5676,7 @@ static AST *parseAnonymousRoutineLiteral(Parser *parser) {
     AST *saved_routine = parser->current_routine;
     parser->current_routine = node;
     parser->routine_depth++;
+    int outer_constants = compilerConstantsEnterRoutine();
 
     AST *local_declarations = declarations(parser, false);
     AST *blockNode = newASTNode(AST_BLOCK, NULL);
@@ -5683,6 +5690,7 @@ static AST *parseAnonymousRoutineLiteral(Parser *parser) {
     AST *compound_body = compoundStatement(parser);
     addChild(blockNode, compound_body);
 
+    compilerConstantsLeaveRoutine(outer_constants);
     parser->routine_depth--;
     parser->current_routine = saved_routine;
     node->symbol_table = (Symbol*)my_table;

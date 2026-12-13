@@ -1,0 +1,57 @@
+program FpcRoutineConstScope;
+{ A constant declared in a routine is seen to the routine's end and hides
+  an outer one of the same name; after the routine a global variable or
+  constant of that name is itself again (a routine's S = 1.0e-8 made the
+  main program's for S := 1 to N never end). Expected output is fpc's. }
+const
+  G = 10;
+  N = 3;
+function Tiny(x: double): boolean;
+const
+  S = 1.0e-8;
+begin
+  Tiny := abs(x) < S;
+end;
+procedure Shadow;
+const
+  G = 99;
+  M = G + 1;
+type
+  TArr = array[0..M - 1] of integer;
+var
+  a: TArr;
+  procedure Inner;
+  const
+    N = 7;
+  begin
+    writeln('inner G ', G, ' N ', N, ' M ', M);
+  end;
+begin
+  writeln('shadow G ', G, ' M ', M, ' high ', high(a), ' N ', N);
+  case 99 of
+    G: writeln('case G');
+  else writeln('case else');
+  end;
+  Inner;
+  writeln('after inner N ', N);
+end;
+procedure UsesGlobal;
+begin
+  writeln('global G ', G, ' N ', N);
+end;
+const
+  After = G * 2;
+var
+  S, K: longint;
+  M: integer;
+begin
+  S := 5;
+  K := 3;
+  M := 4;
+  writeln('S ', S, ' K ', K, ' M ', M, ' ', Tiny(0.0));
+  Shadow;
+  UsesGlobal;
+  writeln('main G ', G, ' After ', After);
+  for S := 1 to 3 do ;
+  writeln('loop S ', S);
+end.

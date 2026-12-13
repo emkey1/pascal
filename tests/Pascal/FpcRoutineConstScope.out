@@ -1,0 +1,8 @@
+S 5 K 3 M 4 TRUE
+shadow G 99 M 100 high 99 N 3
+case G
+inner G 99 N 7 M 100
+after inner N 3
+global G 10 N 3
+main G 10 After 20
+loop S 3
