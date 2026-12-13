@@ -1,0 +1,10 @@
+program FpcAnonymousEnums;
+type TR = record Kind: (kA, kB, kC); N: Integer; end;
+var en: (eA, eB, eC); r: TR;
+  sz: (small, medium, large) = medium;
+begin
+  en := eB; writeln(Ord(en), ' ', en = eB);
+  r.Kind := kC; writeln(Ord(r.Kind));
+  for en := eA to eC do write(Ord(en)); writeln;
+  writeln(Ord(sz), ' ', sz);
+end.

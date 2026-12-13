@@ -1,0 +1,12 @@
+program FpcSetLiteralArgument;
+type TG = (gA, gB, gC); TGS = set of TG;
+procedure Q(T: integer; G: TGS);
+begin writeln(T, ' ', gB in G); end;
+procedure R(G: TGS);
+begin writeln(gB in G); end;
+var s: TGS;
+begin
+  s := [gA, gB]; R(s);
+  R([gA, gB]);
+  Q(1, [gA, gB]);
+end.

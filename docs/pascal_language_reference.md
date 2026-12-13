@@ -724,6 +724,10 @@ variable.
     type
       TColor = (cRed, cGreen, cBlue);
     ```
+
+    An enumeration can also be written in place, without a type name, as Free
+    Pascal allows: `var Size: (Small, Medium, Large);`, a record field
+    `Kind: (kA, kB);`, or `set of (sA, sB, sC)`.
 * **Sets:**
     ```pascal
     type
@@ -830,10 +834,26 @@ else is refused, as Free Pascal refuses it.
 - **Math**: `ArcTan2`, `Hypot`, `Ceil64`, `Floor64`, `Cot`/`Cotan`, `Sec`,
   `Csc`, `DegToRad`, `RadToDeg`, `GradToRad`, `RadToGrad`, `CycleToRad`,
   `RadToCycle`, `IntPower`, `Ldexp`, `Log2`, `LogN`, `Sign`, `EnsureRange`,
-  `InRange`, `RandomRange`, `MinValue`, `MaxValue`, `MinIntValue`,
+  `InRange` (`EnsureRange` and `InRange` take Int64, and a call with a real
+  argument uses their Double forms, as Free Pascal's overloads do), `RandomRange`, `MinValue`, `MaxValue`, `MinIntValue`,
   `MaxIntValue`, `Sum`, `SumInt`, `SumOfSquares`, `Mean`, `Variance`, `StdDev`,
   `PopnVariance`, `PopnStdDev`, `SquaredDeviations`, and `GetPrecisionMode` /
   `SetPrecisionMode` (accepted; arithmetic stays Double).
+- **`array of const`** parameters, as in Free Pascal: each element is a
+  `TVarRec` (from SysUtils, loaded on its own) whose `VType` is one of the
+  `vt*` constants (`vtInteger`, `vtBoolean`, `vtChar`, `vtExtended`,
+  `vtString`, `vtPointer`, `vtPChar`, `vtAnsiString`, `vtCurrency`,
+  `vtInt64`, `vtQWord`), with the value in the matching field (`VInteger`,
+  `VExtended^`, `VAnsiString`, `VString^`, `VInt64^` ...). A call's `[...]`
+  gives each element Free Pascal's kind; `Format(Fmt, Args)` takes such a
+  parameter on. Unlike Free Pascal's variant record, each kind has a field
+  of its own. An integer literal beyond Longint is a `vtInt64` (Free Pascal
+  cuts it to a `vtInteger`).
+- **Round** of a real takes a half to the even neighbour, as Free Pascal
+  does: `Round(2.5)` is 2, `Round(-0.5)` is 0 (a Currency still rounds a
+  half away from zero, as there).
+- **SizeOf a subrange** type or field is the fewest of 1, 2, 4 and 8 bytes
+  that hold its range, as in Free Pascal (`0..7` is 1, `0..70000` is 4).
 - **BoolToStr(B, TrueS, FalseS)**, Free Pascal's three-argument form, gives
   `TrueS` or `FalseS`; `BoolToStr(B)` and `BoolToStr(B, True)` stay as before.
 - **Low and High of a string**: a `string[N]` or `ShortString` runs from 0
@@ -875,7 +895,7 @@ The Pascal front end exposes the PSCAL VM's built-ins, including:
 - String operations: `Length`, `Copy`, `Pos`, `StringOfChar`, `Concat`, `UpCase`, `ReadKey`, conversions (`IntToStr`, `RealToStr`).
 - Ordinals: `Ord`, `Chr`, `Succ`, `Pred`, `Low`, `High`, `Inc`, `Dec`. `Succ` and `Pred` give the next and the previous value of an integer, `Char`, `Boolean` or enumerated value, of the same type; stepping past the type's last or first value is a run-time error. They always take an argument, so a program may still name its own variables or fields `pred` and `succ`.
 - From SysUtils, with or without `uses SysUtils`: `StrToInt`, `StrToInt64`, `StrToFloat` (they raise `EConvertError` on text that is not a number, for a `try`..`except` to catch), `StrToIntDef`, `StrToInt64Def`, `StrToFloatDef` (a fallback value instead), `TryStrToInt`, `TryStrToInt64`, `TryStrToFloat` (a `Boolean` result and a `var` parameter, set to 0 when the text is not a number), `FloatToStr`, and `UpperCase`, `LowerCase`, `Trim`. Blanks around a number are allowed and `'$FF'` is hexadecimal. The `EConvertError` messages are Free Pascal's (`"x" is an invalid integer`).
-- Free Pascal's type helpers from SysUtils, called as methods on a value: on strings `Length`, `ToUpper`, `ToLower`, `Trim`/`TrimLeft`/`TrimRight` (with optional characters), `PadLeft`/`PadRight`, `Contains`, `StartsWith`, `EndsWith`, `IndexOf`, `LastIndexOf`, `IndexOfAny`, `LastIndexOfAny`, `Substring`, `Insert`, `Remove`, `Replace`, `Split`, `IsEmpty`, `CountChar`, `QuotedString`, `DeQuotedString`, `Equals`, `CompareTo`, `ToInteger`, `ToInt64`, `ToDouble`, `ToBoolean`, `ToCharArray`, `LastDelimiter` and `Chars[i]`; on integers `ToString`, `ToHexString`, `ToBoolean`, `ToDouble`, `MaxValue`, `MinValue`, `Size`; on reals `ToString`, `IsNan`, `IsInfinity`, `IsPositiveInfinity`, `IsNegativeInfinity`; on Booleans `ToString` and `ToInteger`; and on type names `string.Join`, `string.IsNullOrEmpty`, `string.Compare`, `Integer.Parse`, `Integer.TryParse`, `Byte.MaxValue` and the like. Indexes count from 0, as in Free Pascal. A receiver can be a call or a literal: `IntToStr(n).PadLeft(6)`, `'abc'.ToUpper`, `12.ToString`. Free Pascal 3.2.2's own results are kept, among them `Boolean.ToString` giving `'-1'` and `'0'`, and `Insert` changing its receiver when that is a variable.
+- Free Pascal's type helpers from SysUtils, called as methods on a value: on strings `Length`, `ToUpper`, `ToLower`, `Trim`/`TrimLeft`/`TrimRight` (with optional characters), `PadLeft`/`PadRight`, `Contains`, `StartsWith`, `EndsWith`, `IndexOf`, `LastIndexOf`, `IndexOfAny`, `LastIndexOfAny`, `Substring`, `Insert`, `Remove`, `Replace`, `Split` (with `TStringSplitOptions.None` or `.ExcludeEmpty` as a second argument), `IsEmpty`, `CountChar`, `QuotedString`, `DeQuotedString`, `Equals`, `CompareTo`, `ToInteger`, `ToInt64`, `ToDouble`, `ToBoolean`, `ToCharArray`, `LastDelimiter` and `Chars[i]`; on integers `ToString`, `ToHexString`, `ToBoolean`, `ToDouble`, `MaxValue`, `MinValue`, `Size`; on reals `ToString`, `IsNan`, `IsInfinity`, `IsPositiveInfinity`, `IsNegativeInfinity`; on Booleans `ToString` and `ToInteger`; and on type names `string.Join`, `string.IsNullOrEmpty`, `string.Compare`, `Integer.Parse`, `Integer.TryParse`, `Double.Parse`, `Double.TryParse`, `Byte.MaxValue` and the like. A variable named like a type (a parameter `Word`) is the variable. Indexes count from 0, as in Free Pascal. A receiver can be a call or a literal: `IntToStr(n).PadLeft(6)`, `'abc'.ToUpper`, `12.ToString`. Free Pascal 3.2.2's own results are kept, among them `Boolean.ToString` giving `'-1'` and `'0'`, and `Insert` changing its receiver when that is a variable.
 - `DefaultFormatSettings` (a `TFormatSettings` record from SysUtils): `Format`, `FormatFloat`, `FloatToStr`, `FloatToStrF`, `CurrToStr`, `StrToFloat` and the date and time routines (`FormatDateTime`, `DateToStr`, `TimeToStr`, `DateTimeToStr`) use its decimal and thousand separators, currency string, format and decimals, date and time separators, formats and month and day names. Each of those routines also takes a `TFormatSettings` as its last argument, as in Free Pascal.
 - Math: `Sin`, `Cos`, `Tan`, `Sqrt`, `Ln`, `Exp`, `Abs`, `Odd`, `Round`, `Trunc`, `Frac`, `Random`.
 - Free Pascal's System routines: `Include(S, X)` and `Exclude(S, X)` (the same as `S += [X]` and `S -= [X]`), `Concat(S1, S2, ...)` of strings and characters, `Lo(X)` and `Hi(X)` (the low and high half of `X` by its own size: nibbles of a `Byte`, bytes of a `Word`, words of a 32-bit integer, 32-bit halves of a 64-bit one), `HexStr(Value, Digits)` and `BinStr(Value, Digits)`, `RunError(Code)` (ends the program with status `Code`), and `Assert(Condition [, Message])`, which ends the program with status 227 and the message on standard error when the condition is false and assertions are on (see Comments). `IntToHex(Value, Digits)` comes with SysUtils, loaded on its first use.

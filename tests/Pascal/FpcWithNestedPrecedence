@@ -1,0 +1,6 @@
+program FpcWithNestedPrecedence; {$mode objfpc}
+type TIn = record N, A: Integer; end; TOut = record N: Integer; R: TIn; end;
+var o: TOut;
+begin o.N := 1; o.R.N := 2; o.R.A := 3;
+  with o do begin writeln(N); with R do writeln(N, A); writeln(N); end;
+end.

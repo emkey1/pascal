@@ -1,0 +1,6 @@
+program FpcEnsureRangeReal; {$mode objfpc} uses Math;
+var d: Double;
+begin d := 2.5;
+  writeln(EnsureRange(15.0, 0.0, 10.0):0:6, ' ', EnsureRange(d, 0, 2):0:2, ' ', EnsureRange(15, 0, 10));
+  writeln(InRange(2.5, 2, 3), ' ', InRange(4, 2, 3));
+end.

@@ -1,0 +1,26 @@
+program FpcRecordCallFields;
+{$mode objfpc}
+{ Fields of a record a function returns, indexed and tested in a set. }
+type
+  TTok = record
+    Kind: Integer;
+    Text: string;
+  end;
+var
+  pos: Integer = 0;
+
+function Peek: TTok;
+begin
+  Result.Kind := pos;
+  Result.Text := 'x*';
+end;
+
+begin
+  WriteLn(Peek.Kind, ' ', Peek.Text[2], ' ', Peek.Text[1] in ['*', 'x']);
+  while (Peek.Kind < 3) and (Peek.Text[2] in ['*', '/']) do
+  begin
+    Write(Peek.Kind, ' ');
+    Inc(pos);
+  end;
+  WriteLn;
+end.

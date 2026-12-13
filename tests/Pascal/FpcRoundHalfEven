@@ -1,0 +1,14 @@
+program FpcRoundHalfEven;
+{ Round of a real takes a half to the even neighbour, as Free Pascal does. }
+var
+  x: Double;
+  i: Integer;
+begin
+  WriteLn(Round(0.5), ' ', Round(1.5), ' ', Round(2.5), ' ', Round(-0.5), ' ', Round(-1.5), ' ', Round(3.7));
+  for i := -3 to 3 do
+  begin
+    x := i + 0.5;
+    Write(Round(x), ' ');
+  end;
+  WriteLn;
+end.

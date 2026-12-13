@@ -1,0 +1,40 @@
+program FpcNestedResult;
+{$mode objfpc}
+{ A nested routine reads and writes its enclosing function's Result. }
+function Count(n: Integer): Integer;
+  procedure Step;
+  begin
+    Inc(Result);
+    Result := Result + 1;
+  end;
+var
+  i: Integer;
+begin
+  Result := 0;
+  for i := 1 to n do
+    Step;
+end;
+
+function Collatz(start: Int64; out peak: Int64): Integer;
+var
+  cur: Int64;
+  procedure Step;
+  begin
+    if Odd(cur) then cur := cur * 3 + 1 else cur := cur div 2;
+    if cur > peak then peak := cur;
+    Inc(Result);
+  end;
+begin
+  Result := 0;
+  cur := start;
+  peak := start;
+  while cur <> 1 do
+    Step;
+end;
+
+var
+  p: Int64;
+begin
+  WriteLn(Count(5));
+  WriteLn(Collatz(27, p), ' ', p);
+end.

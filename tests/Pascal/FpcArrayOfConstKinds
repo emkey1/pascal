@@ -1,0 +1,9 @@
+program FpcArrayOfConstKinds; {$mode objfpc}
+var s: string; ss: shortstring; i64: int64; q: qword; c: cardinal; b: byte; w: word; d: double; cu: currency; p: pointer; pc: pchar; sg: single;
+procedure K(const A: array of const);
+var i: integer;
+begin for i := 0 to High(A) do write(A[i].VType, ' '); writeln; end;
+begin
+  s := 'xy'; ss := 'ab'; i64 := 5; q := 6; c := 7; b := 1; w := 2; d := 1.5; cu := 2; p := nil; pc := nil; sg := 1;
+  K([1, 'a', 'abc', True, 2.5, s, ss, i64, q, c, b, w, d, cu, p, pc, sg, -1, s[1], #65]);
+end.

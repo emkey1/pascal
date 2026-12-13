@@ -1,0 +1,17 @@
+program FpcShortStringPointer;
+{ New on a pointer to ShortString and to AnsiString. }
+type
+  PS = ^ShortString;
+  PA = ^AnsiString;
+var
+  p: PS;
+  q: PA;
+begin
+  New(p);
+  p^ := 'short';
+  New(q);
+  q^ := 'ansi';
+  WriteLn(p^, ' ', Length(p^), ' ', q^);
+  Dispose(p);
+  Dispose(q);
+end.

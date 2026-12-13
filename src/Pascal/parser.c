@@ -98,6 +98,7 @@ static AST *inferInlineForVarType(AST *expr, int line);
 static bool routineDeclGroupHasName(AST *declGroup, const char *name);
 static bool parserCurrentRoutineShadowsBuiltin(Parser *parser, const char *name);
 static bool tokenCanStartSubrangeType(TokenType type);
+AST *parseEnumDefinition(Parser *parser, Token* enumTypeNameToken);
 static AST *parseSubrangeType(Parser *parser);
 static bool validateSubrangeBounds(Parser *parser, const Value *lower, const Value *upper, VarType *resolvedType);
 
@@ -977,6 +978,26 @@ AST *parseArrayType(Parser *parser) {
     // skipping bound parsing when no index list is provided.
     if (parser->current_token && parser->current_token->type == TOKEN_OF) {
         eat(parser, TOKEN_OF);
+        if (parser->current_token && parser->current_token->type == TOKEN_CONST) {
+            /* array of const: an open array of SysUtils' TVarRec, each
+             * argument wrapped by the type pass. */
+            AST *varRec = lookupType("tvarrec");
+            if (!varRec) {
+                errorParserHere(parser, "'array of const' needs TVarRec from SysUtils");
+                return NULL;
+            }
+            Token *t = newToken(TOKEN_IDENTIFIER, "tvarrec", parser->current_token->line,
+                                parser->current_token->column);
+            eat(parser, TOKEN_CONST);
+            AST *ref = newASTNode(AST_TYPE_REFERENCE, t);
+            freeToken(t);
+            setTypeAST(ref, varRec->var_type);
+            ref->right = varRec;
+            AST *node = newASTNode(AST_ARRAY_TYPE, NULL);
+            setTypeAST(node, TYPE_ARRAY);
+            setRight(node, ref);
+            return node;
+        }
         AST *elemType = typeSpecifier(parser, 1);
         if (!elemType || elemType->type == AST_NOOP) {
             errorParser(parser, "Invalid element type for array");
@@ -2378,6 +2399,15 @@ static bool pascalSourceNeedsSysUtils(Parser *parser, List *unit_list) {
     for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
         if (pascalWordInSource(parser->lexer->text, names[i])) return true;
     }
+    /* `array of const`: its TVarRec and vt* constants are SysUtils'. */
+    for (const char *p = parser->lexer->text; *p; p++) {
+        if (strncasecmp(p, "of", 2) != 0 || (p != parser->lexer->text && (isalnum((unsigned char)p[-1]) || p[-1] == '_')))
+            continue;
+        const char *q = p + 2;
+        if (!isspace((unsigned char)*q)) continue;
+        while (isspace((unsigned char)*q)) q++;
+        if (strncasecmp(q, "const", 5) == 0 && !isalnum((unsigned char)q[5]) && q[5] != '_') return true;
+    }
     return false;
 }
 
@@ -3278,6 +3308,26 @@ AST *typeSpecifier(Parser *parser, int allowAnonymous) {
     }
 
     // --- Check based on the initial token's type ---
+    if (initialTokenType == TOKEN_LPAREN) {
+        /* An anonymous enumeration, `var c: (Red, Green)` or `set of (A, B)`:
+         * a type of its own under a name no program can write. */
+        static PSCAL_THREAD_LOCAL unsigned anonEnumCounter = 0;
+        char anonName[48];
+        snprintf(anonName, sizeof(anonName), "__enum%u", ++anonEnumCounter);
+        Token *t = newToken(TOKEN_IDENTIFIER, anonName, initialToken->line, initialToken->column);
+        AST *enumNode = parseEnumDefinition(parser, t);
+        if (!enumNode) {
+            freeToken(t);
+            return NULL;
+        }
+        insertType(anonName, enumNode);
+        AST *ref = newASTNode(AST_TYPE_REFERENCE, t);
+        freeToken(t);
+        setTypeAST(ref, TYPE_ENUM);
+        ref->right = enumNode;
+        return ref;
+    }
+
     if (initialTokenType == TOKEN_CARET) {
         #ifdef DEBUG
         fprintf(stderr, "[DEBUG typeSpecifier] Detected CARET (^), parsing pointer type...\n");

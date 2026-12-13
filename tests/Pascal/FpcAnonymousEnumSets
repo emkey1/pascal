@@ -1,0 +1,3 @@
+program FpcAnonymousEnumSets;
+var s: set of (sA, sB, sC); x: (xA, xB);
+begin s := [sA, sC]; writeln(sB in s, ' ', sC in s); x := xB; writeln(Ord(x)); end.

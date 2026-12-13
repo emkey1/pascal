@@ -1,0 +1,14 @@
+program FpcWithPointers; {$mode objfpc}
+type PRec = ^TRec; TRec = record A, B: Integer; end;
+  POrd = ^TOrd; TOrd = record R: TRec; N: Integer; end;
+function NewRec(v: Integer): PRec;
+begin New(Result); with Result^ do begin A := v; B := v * 2; end; end;
+procedure Show(P: PRec);
+begin with P^ do writeln(A, ' ', B); end;
+procedure ShowO(const O: POrd);
+begin with O^ do begin writeln(N); with R do writeln(A); end; end;
+var o: POrd;
+begin
+  Show(NewRec(3));
+  New(o); o^.N := 7; o^.R.A := 9; ShowO(o);
+end.

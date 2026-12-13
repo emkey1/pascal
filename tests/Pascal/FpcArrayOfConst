@@ -1,0 +1,22 @@
+program FpcArrayOfConst; {$mode objfpc}{$H+}
+uses SysUtils;
+procedure Log(const Fmt: string; const Args: array of const);
+begin WriteLn('[log] ', Format(Fmt, Args)); end;
+function Sum(const A: array of const): Double;
+var i: Integer;
+begin Result := 0;
+  for i := Low(A) to High(A) do
+    case A[i].VType of
+      vtInteger: Result := Result + A[i].VInteger;
+      vtExtended: Result := Result + A[i].VExtended^;
+      vtInt64: Result := Result + A[i].VInt64^;
+    end;
+end;
+var x: Integer; s: string; pc: PChar;
+begin
+  x := 42; s := 'abc'; pc := nil;
+  Log('%d items, %s, %.2f, %5s|', [x, s, 3.14159, 'r']);
+  Log('none', []);
+  writeln(Sum([1, 2.5, Int64(10)]):0:2);
+  Log('%x %s %d', [255, BoolToStr(True, True), High(Int64)]);
+end.

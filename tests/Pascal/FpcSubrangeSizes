@@ -1,0 +1,13 @@
+program FpcSubrangeSizes;
+{$mode objfpc}
+{ SizeOf a subrange is the fewest of 1, 2, 4 and 8 bytes holding its range. }
+type
+  TL = 0..7;
+  TF = packed record Active: Boolean; Level: 0..7; Code: Byte; end;
+  TG = packed record Active: Boolean; Level: TL; Code: Byte; end;
+  TH = record Active: Boolean; Level: 0..7; Code: Byte; end;
+  TW = packed record A: 0..1000; B: -5..5; C: 0..70000; end;
+  TN = -40000..40000;
+begin
+  WriteLn(SizeOf(TL), ' ', SizeOf(TF), ' ', SizeOf(TG), ' ', SizeOf(TH), ' ', SizeOf(TW), ' ', SizeOf(TN));
+end.

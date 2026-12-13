@@ -426,12 +426,59 @@ static AST *createDefaultReturnValue(VarType type, AST *typeDef, int line) {
     }
 }
 
+static AST *findRecordFieldDecl(AST *recordType, const char *name);
+static AST *desugarWithNode(AST *node);
+static PSCAL_THREAD_LOCAL int gWithDepth = 0;
+
+/* The declared type of a `with` target that the type pass has not reached
+ * yet: a variable, `Result`, p^, r.f and a[i]. */
+static AST *withTargetDeclaredType(AST *target, int depth) {
+    if (!target || depth > 16) return NULL;
+    if (target->type_def) return target->type_def;
+    switch (target->type) {
+        case AST_VARIABLE: {
+            if (!target->token || !target->token->value) return NULL;
+            AST *decl = findStaticDeclarationInAST(target->token->value, target, gProgramRoot);
+            if (decl && decl->type == AST_VAR_DECL) return decl->right;
+            AST *fn = target->parent;
+            while (fn && fn->type != AST_FUNCTION_DECL) fn = fn->parent;
+            if (fn && fn->token && fn->token->value &&
+                (strcasecmp(target->token->value, "result") == 0 ||
+                 strcasecmp(target->token->value, fn->token->value) == 0)) {
+                return fn->right;
+            }
+            return NULL;
+        }
+        case AST_DEREFERENCE: {
+            AST *pt = resolveTypeAliasLocal(withTargetDeclaredType(target->left, depth + 1));
+            if (pt && pt->type == AST_POINTER_TYPE) return pt->right;
+            return NULL;
+        }
+        case AST_FIELD_ACCESS: {
+            AST *rt = withTargetDeclaredType(target->left, depth + 1);
+            if (!rt || !target->token || !target->token->value) return NULL;
+            AST *field = findRecordFieldDecl(rt, target->token->value);
+            return field ? field->right : NULL;
+        }
+        case AST_ARRAY_ACCESS: {
+            AST *at = resolveTypeAliasLocal(withTargetDeclaredType(target->left, depth + 1));
+            if (at && at->type == AST_ARRAY_TYPE) return at->right;
+            return NULL;
+        }
+        default:
+            return NULL;
+    }
+}
+
 static AST *resolveRecordTypeForWithTarget(AST *target) {
     if (!target) {
         return NULL;
     }
 
     AST *typeNode = target->type_def;
+    if (!typeNode) {
+        typeNode = withTargetDeclaredType(target, 0);
+    }
     if (!typeNode && target->var_type == TYPE_RECORD) {
         typeNode = target;
     }
@@ -484,8 +531,28 @@ static AST *rewriteWithFieldReferences(AST *node, AST *recordExpr, AST *recordTy
         return NULL;
     }
 
-    if (node->type == AST_FUNCTION_DECL || node->type == AST_PROCEDURE_DECL || node->type == AST_WITH) {
+    if (node->type == AST_FUNCTION_DECL || node->type == AST_PROCEDURE_DECL) {
         return node;
+    }
+    if (node->type == AST_WITH) {
+        /* A nested with whose target needed this one (see desugarWithNode). */
+        if (node->left) {
+            AST *newLeft = rewriteWithFieldReferences(node->left, recordExpr, recordType);
+            if (newLeft != node->left) setLeft(node, newLeft);
+        }
+        AST *parent = node->parent;
+        AST *inner = desugarWithNode(node);   /* frees node */
+        /* Lookups walk up and across siblings: put the body where the with
+         * was before going on. */
+        if (inner) inner->parent = parent;
+        if (parent) {
+            if (parent->left == node) parent->left = inner;
+            if (parent->right == node) parent->right = inner;
+            if (parent->extra == node) parent->extra = inner;
+            for (int i = 0; i < parent->child_count; i++)
+                if (parent->children[i] == node) parent->children[i] = inner;
+        }
+        return rewriteWithFieldReferences(inner, recordExpr, recordType);
     }
 
     if (node->type == AST_PROCEDURE_CALL && !node->left && node->token && node->token->value) {
@@ -588,6 +655,13 @@ static AST *desugarWithNode(AST *node) {
     node->right = NULL;
 
     AST *recordType = resolveRecordTypeForWithTarget(target);
+    if ((!recordType || recordType->type != AST_RECORD_TYPE) && gWithDepth > 1) {
+        /* `with R` inside `with O^`: R may be a field of the outer target,
+         * which rewrites this target and desugars it again. */
+        node->left = target;
+        node->right = body;
+        return node;
+    }
     if (!recordType || recordType->type != AST_RECORD_TYPE) {
         fprintf(stderr, "Type error: WITH target must be a record expression.\n");
         pascal_semantic_error_count++;
@@ -1349,7 +1423,10 @@ static AST *desugarNode(AST *node, VarType currentFunctionType, ThrowDesugarMode
     if (isLoop) {
         gTryNestingInLoop = 0;
     }
+    bool isWith = node->type == AST_WITH;
+    if (isWith) gWithDepth++;
     AST *result = desugarNodeInner(node, currentFunctionType, throwMode);
+    if (isWith) gWithDepth--;
     gTryNestingInLoop = savedInLoop;
     return result;
 }

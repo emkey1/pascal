@@ -1,0 +1,28 @@
+program FpcSplitOptions;
+{$mode objfpc}{$H+}
+uses SysUtils;
+{ Split with TStringSplitOptions, and a parameter named like a type. }
+function CountWord(const Text, Word: string): Integer;
+var
+  parts: TStringArray;
+  i: Integer;
+begin
+  Result := 0;
+  parts := Text.Split([' ', ',', '.']);
+  for i := 0 to High(parts) do
+    if parts[i].ToLower = Word.ToLower then Inc(Result);
+end;
+
+var
+  parts: TStringArray;
+begin
+  parts := 'a  b'.Split([' '], TStringSplitOptions.None);
+  WriteLn(Length(parts));
+  parts := 'a  b'.Split([' '], TStringSplitOptions.ExcludeEmpty);
+  WriteLn(Length(parts));
+  parts := 'a, b,,c'.Split([', ', ','], TStringSplitOptions.ExcludeEmpty);
+  WriteLn(Length(parts), ' ', parts[2]);
+  WriteLn(Ord(TStringSplitOptions.ExcludeEmpty));
+  WriteLn(CountWord('The cat, the hat. THE end', 'the'));
+  WriteLn(Word.MaxValue);
+end.
