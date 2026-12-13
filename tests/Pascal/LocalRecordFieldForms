@@ -1,0 +1,89 @@
+program LocalRecordFieldForms;
+{ Fields of a local or value-parameter record read and written in place
+  (the VM's LOCAL_FIELD_LOAD/STORE forms): copies stay apart, pointers to the
+  record and to a field see the stores, string, short string, array and
+  record fields. Expected output is fpc's. }
+{$mode objfpc}{$H+}
+uses SysUtils;
+type
+  TIn = record a, b: integer; end;
+  TR = record
+    x: double;
+    n: integer;
+    s: string;
+    sh: string[5];
+    arr: array[1..3] of integer;
+    inner: TIn;
+    flag: boolean;
+    c: char;
+  end;
+  TV = record
+    case tag: integer of
+      0: (i: longint);
+      1: (w: word);
+  end;
+  PR = ^TR;
+  PInt = ^integer;
+
+procedure ByVal(r: TR);
+begin
+  r.x := r.x + 1; r.n := 99; r.s := r.s + '!'; r.inner.a := 42;
+  writeln('byval ', r.x:0:1, ' ', r.n, ' ', r.s, ' ', r.inner.a);
+end;
+
+procedure ConstPar(const r: TR);
+begin
+  writeln('const ', r.x:0:1, ' ', r.n, ' ', r.s, ' ', r.sh, ' ', r.arr[2], ' ', r.inner.b, ' ', r.flag, ' ', r.c);
+end;
+
+function Make(k: integer): TR;
+var t: TR;
+begin
+  t.x := k * 1.5; t.n := k; t.s := 'v' + IntToStr(k); t.sh := 'abcdefgh';
+  t.arr[1] := k; t.arr[2] := k * 2; t.arr[3] := k * 3;
+  t.inner.a := k + 1; t.inner.b := k + 2; t.flag := odd(k); t.c := chr(65 + k);
+  Make := t;
+end;
+
+procedure Locals;
+var r, s: TR; p: PR; q: PInt; v: TV; inn: TIn; i: integer;
+begin
+  r := Make(3);
+  s := r;
+  r.n := 7;
+  writeln('cow ', r.n, ' ', s.n);
+  p := @r;
+  r.x := 2.5;
+  writeln('ptr ', p^.x:0:1);
+  p^.n := 11;
+  writeln('ptr2 ', r.n);
+  q := @r.n;
+  r.n := 12;
+  writeln('fieldptr ', q^, ' ', r.n);
+  q^ := 13;
+  writeln('fieldptr2 ', r.n);
+  s := r;
+  r.n := 14;
+  writeln('after share ', q^, ' ', r.n, ' ', s.n);
+  inn := r.inner;
+  inn.a := 500;
+  writeln('inner copy ', r.inner.a, ' ', inn.a);
+  r.inner := inn;
+  writeln('inner set ', r.inner.a);
+  r.sh := 'xyzxyzxyz';
+  writeln('short ', r.sh, ' ', length(r.sh));
+  r.x := 7;
+  writeln('int->real ', r.x:0:2);
+  r.c := 'Q';
+  r.s := r.c;
+  writeln('char->str ', r.s);
+  for i := 1 to 3 do r.arr[i] := r.arr[i] + r.n;
+  writeln('arr ', r.arr[1], ' ', r.arr[3]);
+  ByVal(r);
+  writeln('after byval ', r.x:0:1, ' ', r.n, ' ', r.s, ' ', r.inner.a);
+  ConstPar(r);
+end;
+
+begin
+  Locals;
+end.

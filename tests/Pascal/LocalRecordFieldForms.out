@@ -1,0 +1,15 @@
+cow 7 3
+ptr 2.5
+ptr2 11
+fieldptr 12 12
+fieldptr2 13
+after share 14 14 13
+inner copy 4 500
+inner set 500
+short xyzxy 5
+int->real 7.00
+char->str Q
+arr 17 23
+byval 8.0 99 Q! 42
+after byval 7.0 14 Q 500
+const 7.0 14 Q xyzxy 20 5 TRUE Q
