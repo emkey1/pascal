@@ -1,0 +1,22 @@
+program FpcNonLocalGoto;
+
+procedure Search;
+label
+  Done;
+
+  procedure Deep(Depth: Integer);
+  begin
+    if Depth = 3 then
+      goto Done;
+    Deep(Depth + 1);
+  end;
+
+begin
+  Deep(1);
+Done:
+  WriteLn('back');
+end;
+
+begin
+  Search;
+end.

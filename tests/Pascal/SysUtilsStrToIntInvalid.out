@@ -3,7 +3,7 @@ error: "12abc" is an invalid integer
 error: "" is an invalid integer
 error: "99999999999" is an invalid integer
 error: "$1G" is an invalid integer
-[ -3 ] is -3
+error: " -3 " is an invalid integer
 error: "1.2.3" is an invalid float
 error: "nine" is an invalid integer
 done

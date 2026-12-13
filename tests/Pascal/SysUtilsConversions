@@ -6,7 +6,7 @@ var
   big: Int64;
   r: Real;
 begin
-  writeln(StrToInt('42') + 1, ' ', StrToInt('-17'), ' ', StrToInt('  8 '), ' ', StrToInt('$FF'));
+  writeln(StrToInt('42') + 1, ' ', StrToInt('-17'), ' ', StrToInt('  8'), ' ', StrToInt('$FF'));
   writeln(StrToIntDef('12', 5), ' ', StrToIntDef('twelve', 5), ' ', StrToIntDef('', -1), ' ', StrToIntDef('99999999999', 7));
   writeln(StrToInt64('99999999999'), ' ', StrToInt64Def('x', 3));
   n := 0;

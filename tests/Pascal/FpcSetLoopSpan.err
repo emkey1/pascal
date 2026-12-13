@@ -1,0 +1,2 @@
+L5: Type error: FOR ... IN over a set constructor whose members span 0..987654321; PSCAL walks a set constructor's range and takes at most 65536 values. Use an array constant for numbers this far apart.
+Compilation failed with errors.

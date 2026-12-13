@@ -1,0 +1,2 @@
+L10: Compiler Error: goto done leaves this routine for a label of an enclosing one (a non-local goto), which PSCAL does not support; raise an exception or return a flag to unwind instead.
+Compilation failed with errors.

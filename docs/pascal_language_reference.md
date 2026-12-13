@@ -168,7 +168,16 @@ procedure type is called with its arguments after it (`Ops[i](a, b)`,
 `P^(x)`) and passed as it is to a procedure-type parameter (`Apply(Table[i].F,
 3)`). A procedure type's parameters may share a type (`function(a, b:
 Integer): Integer`). An argument whose procedure type takes a different number
-of parameters or gives a different result is refused.
+of parameters or gives a different result is refused. A field of a procedure
+type is called like a method, `T[i].Fn(5)`, or by its bare name inside `with
+T[i] do`; a variable of one, even one named like a built-in (`Pred`), is
+called through. A typed constant or variable may start out holding routines
+(`Ops: array[1..2] of TF = (@Add, @Sub)`, or a record constant with an `Fn:
+@Add` field); it is filled in when the program starts. A procedure type
+`is nested` takes nested routines that reach their enclosing routines'
+variables, and in `{$mode delphi}` and `{$mode macpas}` a routine's bare name
+passed for a procedure-type parameter (`Apply(Square, 3)`) passes the routine,
+as `@Square` does.
 
 Compound assignments combine arithmetic with assignment. The parser recognises
 `+=` and `-=` and lowers them to `lhs := lhs + rhs` and `lhs := lhs - rhs`
@@ -286,8 +295,13 @@ value and is a value itself, not something to assign to.
     not accepted here). An array is read in place, so it must be a variable, a
     field or an element (`grid[2]` goes through one row); only one dimension
     is walked. A string expression is evaluated once. For a set, the loop
-    variable is of an enumerated type, `Char`, `Boolean` or an integer type
-    (integer members from 0 to 255). The loop reads the collection as it runs:
+    variable is of an enumerated type, `Char`, `Boolean` or an integer type.
+    A set type with a range (`set of 10..2000`) is walked over that range; a
+    constructor (`[-5, 0, 400]`) over 0..255 widened to take in its constant
+    members, so `-5` and `400` come round as themselves (Free Pascal warns
+    and wraps them into 0..255). A constructor whose members span more than
+    65536 values is a compile error: use an array constant for numbers that
+    far apart. The loop reads the collection as it runs:
     a change made to the collection inside the body is seen by later rounds.
     Anything other than an array, a set or a string after `in` is a compile
     error.
@@ -458,7 +472,9 @@ end;
 ```
 
 Each label can be referenced more than once, but `goto` cannot cross routine
-boundaries.
+boundaries. Free Pascal's non-local goto, from a nested routine to a label of
+an enclosing one, is a compile error that says so; raise an exception or
+return a flag to unwind instead.
 
 ### **Procedures and Functions**
 
@@ -793,6 +809,8 @@ with no status. The SysUtils conversions listed below, `SameText`, `IsNaN`,
 one of them. `IsZero(A, Epsilon)` and `SameValue(A, B, Epsilon)` come from Free Pascal's Math unit;
 an `Epsilon` of 0 (the default) means Free Pascal's tolerance for Double, 1E-12.
 
+`Copy(A)` is a copy of all of a dynamic array, and `Copy(A, Index)` or `Copy(S, Index)` everything
+from `Index` on, as in Free Pascal.
 `Copy(A, Index, Count)` on a one-dimensional array returns a new dynamic array of `Count` elements
 starting `Index` elements in (counting from 0), each element copied as an assignment copies it.
 As in Free Pascal, `Index` and `Count` are clamped to the array, so a slice past the end is shorter
@@ -908,14 +926,14 @@ The Pascal front end exposes the PSCAL VM's built-ins, including:
 - File I/O: `Assign`, `Reset`, `Rewrite`, `Read`, `ReadLn`, `Write`, `WriteLn`, `Close`, `EOF`, `IOResult`, etc. `Eoln([F])` is true at a line end or the end of the file; `SeekEof([F])` and `SeekEoln([F])` first skip blanks and tabs (`SeekEof` line ends too). `Input` is a real text file: `Assign(Input, Name); Reset(Input)` redirects `Read`, `ReadLn`, `Eof` and `Eoln`. `SetTextBuf(F, Buf)` is accepted and does nothing. SysUtils' `FileRead(Handle, Buf, Count)` reads up to `Count` bytes from a host file descriptor (0 is standard input) into an array of bytes or chars and returns how many it read, or -1.
 - String operations: `Length`, `Copy`, `Pos`, `StringOfChar`, `Concat`, `UpCase`, `ReadKey`, conversions (`IntToStr`, `RealToStr`).
 - Ordinals: `Ord`, `Chr`, `Succ`, `Pred`, `Low`, `High`, `Inc`, `Dec`. `Succ` and `Pred` give the next and the previous value of an integer, `Char`, `Boolean` or enumerated value, of the same type; stepping past the type's last or first value is a run-time error. They always take an argument, so a program may still name its own variables or fields `pred` and `succ`.
-- From SysUtils, with or without `uses SysUtils`: `StrToInt`, `StrToInt64`, `StrToFloat` (they raise `EConvertError` on text that is not a number, for a `try`..`except` to catch), `StrToIntDef`, `StrToInt64Def`, `StrToFloatDef` (a fallback value instead), `TryStrToInt`, `TryStrToInt64`, `TryStrToFloat` (a `Boolean` result and a `var` parameter, set to 0 when the text is not a number), `FloatToStr`, and `UpperCase`, `LowerCase`, `Trim`. Blanks around a number are allowed and `'$FF'` is hexadecimal. The `EConvertError` messages are Free Pascal's (`"x" is an invalid integer`).
+- From SysUtils, with or without `uses SysUtils`: `StrToInt`, `StrToInt64`, `StrToFloat` (they raise `EConvertError` on text that is not a number, for a `try`..`except` to catch), `StrToIntDef`, `StrToInt64Def`, `StrToFloatDef` (a fallback value instead), `TryStrToInt`, `TryStrToInt64`, `TryStrToFloat` (a `Boolean` result and a `var` parameter, set to 0 when the text is not a number), `FloatToStr`, and `UpperCase`, `LowerCase`, `Trim`. Blanks before a number are allowed, blanks after it are not (`'12 '` is not a number, as in Free Pascal), and `'$FF'` is hexadecimal. The `EConvertError` messages are Free Pascal's (`"x" is an invalid integer`).
 - Free Pascal's type helpers from SysUtils, called as methods on a value: on strings `Length`, `ToUpper`, `ToLower`, `Trim`/`TrimLeft`/`TrimRight` (with optional characters), `PadLeft`/`PadRight`, `Contains`, `StartsWith`, `EndsWith`, `IndexOf`, `LastIndexOf`, `IndexOfAny`, `LastIndexOfAny`, `Substring`, `Insert`, `Remove`, `Replace`, `Split` (with `TStringSplitOptions.None` or `.ExcludeEmpty` as a second argument), `IsEmpty`, `CountChar`, `QuotedString`, `DeQuotedString`, `Equals`, `CompareTo`, `ToInteger`, `ToInt64`, `ToDouble`, `ToBoolean`, `ToCharArray`, `LastDelimiter` and `Chars[i]`; on integers `ToString`, `ToHexString`, `ToBoolean`, `ToDouble`, `MaxValue`, `MinValue`, `Size`; on reals `ToString`, `IsNan`, `IsInfinity`, `IsPositiveInfinity`, `IsNegativeInfinity`; on Booleans `ToString` and `ToInteger`; and on type names `string.Join`, `string.IsNullOrEmpty`, `string.Compare`, `Integer.Parse`, `Integer.TryParse`, `Double.Parse`, `Double.TryParse`, `Byte.MaxValue` and the like. A variable named like a type (a parameter `Word`) is the variable. Indexes count from 0, as in Free Pascal. A receiver can be a call or a literal: `IntToStr(n).PadLeft(6)`, `'abc'.ToUpper`, `12.ToString`. Free Pascal 3.2.2's own results are kept, among them `Boolean.ToString` giving `'-1'` and `'0'`, and `Insert` changing its receiver when that is a variable.
 - `DefaultFormatSettings` (a `TFormatSettings` record from SysUtils): `Format`, `FormatFloat`, `FloatToStr`, `FloatToStrF`, `CurrToStr`, `StrToFloat` and the date and time routines (`FormatDateTime`, `DateToStr`, `TimeToStr`, `DateTimeToStr`) use its decimal and thousand separators, currency string, format and decimals, date and time separators, formats and month and day names. Each of those routines also takes a `TFormatSettings` as its last argument, as in Free Pascal.
 - Math: `Sin`, `Cos`, `Tan`, `Sqrt`, `Ln`, `Exp`, `Abs`, `Odd`, `Round`, `Trunc`, `Frac`, `Random`.
 - Free Pascal's System routines: `Include(S, X)` and `Exclude(S, X)` (the same as `S += [X]` and `S -= [X]`), `Concat(S1, S2, ...)` of strings and characters, `Lo(X)` and `Hi(X)` (the low and high half of `X` by its own size: nibbles of a `Byte`, bytes of a `Word`, words of a 32-bit integer, 32-bit halves of a 64-bit one), `HexStr(Value, Digits)` and `BinStr(Value, Digits)`, `RunError(Code)` (ends the program with status `Code`), and `Assert(Condition [, Message])`, which ends the program with status 227 and the message on standard error when the condition is false and assertions are on (see Comments). `IntToHex(Value, Digits)` comes with SysUtils, loaded on its first use.
 - Typed files: `file of T`, where `T` is a scalar or a record, is binary and open for reading and writing after `Reset` or `Rewrite`, as Free Pascal's default `FileMode` opens it. `Seek(F, N)` moves to element `N` (counting from 0), `FilePos(F)` is the current element and `FileSize(F)` the number of elements. A record is stored field by field: a string field as Free Pascal stores a `ShortString` (a length byte, then the `N` bytes of `string[N]`, or 255 for `string`), an enumeration in 4 bytes and a nested record by its own fields. SysUtils adds `GetTempDir` (`$TMPDIR`, or `/tmp/`, with a trailing delimiter) and `DeleteFile(Name)`, which is False when the file does not exist or cannot be removed. Like `Pred` and `Succ`, `Lo`, `Hi`, `Frac`, `Concat`, `HexStr` and `BinStr` always take arguments, so a variable of one of those names is still the program's own.
 - Memory: `New`, `Dispose`; `GetMem(P, Size)` and `AllocMem` allocate what `P` points to, as `New` does (the size is not used), `GetMem(Size)` gives an untyped pointer to one cell, and `FreeMem(P)` frees it. `FillChar(X, Count, Value)` fills whole elements of an array or record (from `a[i]` on) with the byte pattern `Value`, read back as each element's type; a string's characters are refused (use `StringOfChar`). These are cells of the VM, not raw bytes.
-- Bit routines from Free Pascal's System unit, with the width in the name: `BsfByte`/`BsfWord`/`BsfDWord`/`BsfQWord` and the `Bsr` forms (index of the lowest or highest set bit, 255 when none is set), `RolByte` .. `RolQWord` and `RorByte` .. `RorQWord` (rotate by an optional count, 1 by default), `SarShortInt`, `SarSmallInt`, `SarLongInt`, `SarInt64` (arithmetic shift right), `PopCnt` (set bits, at the argument's own width) and `SwapEndian` (byte order reversed, at the argument's own width).
+- Bit routines from Free Pascal's System unit, with the width in the name: `BsfByte`/`BsfWord`/`BsfDWord`/`BsfQWord` and the `Bsr` forms (index of the lowest or highest set bit, 255 when none is set), `RolByte` .. `RolQWord` and `RorByte` .. `RorQWord` (rotate by an optional count, 1 by default), `SarShortInt`, `SarSmallInt`, `SarLongInt`, `SarInt64` (arithmetic shift right), `PopCnt` (set bits, at the argument's own width) and `SwapEndian` (byte order reversed, at the argument's own width). `Swap(X)` with one argument is Free Pascal's function: X's two halves exchanged (the bytes of a Word or SmallInt, the words of a LongInt, the dwords of an Int64 or QWord); `Swap(A, B)` with two exchanges two variables.
 - Time: `GetTickCount` and `GetTickCount64` give milliseconds on a monotonic clock, for measuring intervals.
 - Console/text: `GotoXY`, `TextColor`, `TextBackground`, `ClrScr`, `WhereX`, `WhereY`.
 - Concurrency (see below): `spawn`, `join`, `mutex`, `rcmutex`, `lock`, `unlock`, `destroy`.

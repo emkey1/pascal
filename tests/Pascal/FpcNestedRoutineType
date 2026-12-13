@@ -1,0 +1,44 @@
+program FpcNestedRoutineType;
+{$mode macpas}
+type
+  TMap = function(v: LongInt): LongInt is nested;
+
+procedure Outer;
+var
+  Acc: Int64;
+  M: LongInt;
+
+  procedure Level1(Step: LongInt);
+  var
+    Bias: LongInt;
+
+    function Transform(v: LongInt): LongInt;
+    begin
+      Transform := v * M + Bias + LongInt(Acc and $FF);
+    end;
+
+    procedure Apply(Fn: TMap; n: LongInt);
+    var
+      k: LongInt;
+    begin
+      for k := 1 to n do
+        Acc := Acc + Fn(k);
+    end;
+
+  begin
+    Bias := Step;
+    Apply(Transform, 3);
+  end;
+
+begin
+  Acc := 100;
+  M := 2;
+  Level1(5);
+  M := 3;
+  Level1(7);
+  WriteLn(Acc);
+end;
+
+begin
+  Outer;
+end.

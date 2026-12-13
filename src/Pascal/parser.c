@@ -477,6 +477,118 @@ static bool parserValueShadowsFunction(Parser *parser, AST *identifierNode) {
     return false;
 }
 
+/* The variable or constant declaration a bare name refers to here, or NULL. */
+static AST *valueDeclInSection(AST *decls, const char *name) {
+    for (int i = 0; decls && i < decls->child_count; ++i) {
+        AST *decl = decls->children[i];
+        if (!decl) continue;
+        if (decl->type == AST_COMPOUND) {
+            AST *inner = valueDeclInSection(decl, name);
+            if (inner) return inner;
+            continue;
+        }
+        if (routineDeclGroupHasName(decl, name)) return decl;
+        if ((decl->type == AST_FUNCTION_DECL || decl->type == AST_PROCEDURE_DECL) &&
+            decl->token && decl->token->value && strcasecmp(decl->token->value, name) == 0) {
+            return NULL;
+        }
+    }
+    return NULL;
+}
+
+static AST *parserFindValueDecl(Parser *parser, const char *name) {
+    AST *routine = parser->current_routine;
+    if (routine) {
+        AST *body = (routine->type == AST_PROCEDURE_DECL) ? routine->right : routine->extra;
+        AST *decls = (body && body->type == AST_BLOCK && body->child_count > 0) ? body->children[0] : NULL;
+        AST *d = valueDeclInSection(decls, name);
+        if (d) return d;
+    }
+    for (int i = parser->open_scope_count - 1; i >= 0; --i) {
+        if (i >= (int)(sizeof(parser->open_scopes) / sizeof(parser->open_scopes[0]))) continue;
+        AST *d = valueDeclInSection(parser->open_scopes[i].decls, name);
+        if (d) return d;
+    }
+    for (int i = 1; i >= 0; --i) {
+        AST *d = valueDeclInSection(parser->top_declarations[i], name);
+        if (d) return d;
+    }
+    return NULL;
+}
+
+static AST *resolveStaticArrayType(AST *t) {
+    for (int guard = 0; t && guard < 16; guard++) {
+        if (t->type == AST_ARRAY_TYPE) {
+            return (t->child_count > 0 && t->children[0] && t->children[0]->type == AST_SUBRANGE &&
+                    t->children[0]->left && t->children[0]->right) ? t : NULL;
+        }
+        if (t->type == AST_TYPE_DECL && t->left) { t = t->left; continue; }
+        if (t->type == AST_TYPE_REFERENCE && t->right) { t = t->right; continue; }
+        if ((t->type == AST_TYPE_REFERENCE || t->type == AST_TYPE_IDENTIFIER || t->type == AST_VARIABLE) &&
+            t->token && t->token->value) {
+            AST *n = lookupType(t->token->value);
+            if (!n || n == t) return NULL;
+            t = n;
+            continue;
+        }
+        return NULL;
+    }
+    return NULL;
+}
+
+/* Low(A), High(A) and Length(A) of a static array, a variable's, a typed
+ * constant's or an array type's, are constants: `array[0..High(Staff)]`.
+ * They become the array's declared bounds. */
+static void parserFoldStaticArrayBounds(Parser *parser, AST **slot) {
+    AST *node = slot ? *slot : NULL;
+    if (!node) return;
+    if (node->type == AST_PROCEDURE_CALL && !node->left && node->token && node->token->value &&
+        node->child_count == 1 && node->children[0] && node->children[0]->type == AST_VARIABLE &&
+        node->children[0]->token && node->children[0]->token->value) {
+        const char *fn = node->token->value;
+        bool isLow = strcasecmp(fn, "low") == 0, isHigh = strcasecmp(fn, "high") == 0;
+        bool isLength = strcasecmp(fn, "length") == 0;
+        if (isLow || isHigh || isLength) {
+            const char *name = node->children[0]->token->value;
+            AST *decl = parserFindValueDecl(parser, name);
+            AST *arr = decl ? resolveStaticArrayType(decl->right) : NULL;
+            if (!decl && !arr) arr = resolveStaticArrayType(lookupType(name));
+            if (arr) {
+                AST *range = arr->children[0];
+                AST *rep;
+                if (isLength) {
+                    AST *diff;
+                    Token *minus = newToken(TOKEN_MINUS, "-", 0, 0);
+                    Token *plus = newToken(TOKEN_PLUS, "+", 0, 0);
+                    Token *one = newToken(TOKEN_INTEGER_CONST, "1", 0, 0);
+                    diff = newASTNode(AST_BINARY_OP, minus);
+                    setLeft(diff, copyAST(range->right));
+                    setRight(diff, copyAST(range->left));
+                    rep = newASTNode(AST_BINARY_OP, plus);
+                    setLeft(rep, diff);
+                    AST *oneNode = newASTNode(AST_NUMBER, one);
+                    setTypeAST(oneNode, TYPE_INTEGER);
+                    setRight(rep, oneNode);
+                    setTypeAST(diff, TYPE_INTEGER);
+                    setTypeAST(rep, TYPE_INTEGER);
+                    freeToken(minus); freeToken(plus); freeToken(one);
+                } else {
+                    rep = copyAST(isLow ? range->left : range->right);
+                }
+                if (rep) {
+                    rep->parent = node->parent;
+                    freeAST(node);
+                    *slot = rep;
+                }
+                return;
+            }
+        }
+    }
+    parserFoldStaticArrayBounds(parser, &node->left);
+    parserFoldStaticArrayBounds(parser, &node->right);
+    for (int i = 0; i < node->child_count; i++) parserFoldStaticArrayBounds(parser, &node->children[i]);
+}
+
 static AST *parserCurrentRoutineBlock(Parser *parser) {
     if (!parser || !parser->current_routine) {
         return NULL;
@@ -1099,6 +1211,7 @@ AST *parseArrayType(Parser *parser) {
             if (hi) freeAST(hi);
         }
 
+        parserFoldStaticArrayBounds(parser, &lower_expr_node);
         Value lower_eval = evaluateCompileTimeValue(lower_expr_node);
         VarType resolvedType = TYPE_UNKNOWN;
 
@@ -1120,6 +1233,7 @@ AST *parseArrayType(Parser *parser) {
             return NULL;
         }
 
+        parserFoldStaticArrayBounds(parser, &upper_expr_node);
         Value upper_eval = evaluateCompileTimeValue(upper_expr_node);
 
         bool ok = validateSubrangeBounds(parser, &lower_eval, &upper_eval, &resolvedType);
@@ -2718,9 +2832,165 @@ static AST *buildProgramASTAfterHeader(Parser *main_parser, BytecodeChunk* chunk
     return programNode;
 }
 
+static bool initTakesAddress(AST *n) {
+    if (!n) return false;
+    if (n->type == AST_ADDR_OF) return true;
+    if (initTakesAddress(n->left) || initTakesAddress(n->right)) return true;
+    for (int i = 0; i < n->child_count; i++) if (initTakesAddress(n->children[i])) return true;
+    return false;
+}
+
+static AST *resolveInitType(AST *t) {
+    for (int guard = 0; t && guard < 16; guard++) {
+        if (t->type == AST_ARRAY_TYPE || t->type == AST_RECORD_TYPE) return t;
+        if (t->type == AST_TYPE_DECL && t->left) { t = t->left; continue; }
+        if (t->type == AST_TYPE_REFERENCE && t->right) { t = t->right; continue; }
+        if ((t->type == AST_TYPE_REFERENCE || t->type == AST_TYPE_IDENTIFIER) && t->token && t->token->value) {
+            AST *n = lookupType(t->token->value);
+            if (!n || n == t) return t;
+            t = n;
+            continue;
+        }
+        return t;
+    }
+    return t;
+}
+
+static AST *initRecordFieldType(AST *rec, const char *name) {
+    for (int i = 0; rec && i < rec->child_count; i++) {
+        AST *g = rec->children[i];
+        if (!g || g->type != AST_VAR_DECL) continue;
+        for (int j = 0; j < g->child_count; j++) {
+            AST *f = g->children[j];
+            if (f && f->token && f->token->value && strcasecmp(f->token->value, name) == 0) return g->right;
+        }
+    }
+    return NULL;
+}
+
+/* Statements that give `target` the value of a typed constant's or a
+ * variable's initializer, one element and one field at a time. False when
+ * the initializer has a shape this does not take apart. */
+static bool buildInitAssignments(AST *target, AST *init, AST *type, AST *out) {
+    AST *t = resolveInitType(type);
+    if (t && t->type == AST_ARRAY_TYPE && init && init->type == AST_ARRAY_LITERAL) {
+        if (t->child_count != 1 || !t->children[0] || t->children[0]->type != AST_SUBRANGE) return false;
+        Value lo = evaluateCompileTimeValue(t->children[0]->left);
+        if (!isIntegerFamilyType(VALUE_TYPE(lo))) { freeValue(&lo); return false; }
+        long long base = AS_INTEGER(lo);
+        freeValue(&lo);
+        for (int k = 0; k < init->child_count; k++) {
+            char txt[32];
+            snprintf(txt, sizeof(txt), "%lld", base + k);
+            Token *it = newToken(base + k < 0 ? TOKEN_INTEGER_CONST : TOKEN_INTEGER_CONST, txt, 0, 0);
+            AST *idx;
+            if (base + k < 0) {
+                char pos[32];
+                snprintf(pos, sizeof(pos), "%lld", -(base + k));
+                Token *pt = newToken(TOKEN_INTEGER_CONST, pos, 0, 0);
+                Token *mt = newToken(TOKEN_MINUS, "-", 0, 0);
+                AST *num = newASTNode(AST_NUMBER, pt);
+                setTypeAST(num, TYPE_INTEGER);
+                idx = newASTNode(AST_UNARY_OP, mt);
+                setLeft(idx, num);
+                setTypeAST(idx, TYPE_INTEGER);
+                freeToken(pt); freeToken(mt);
+            } else {
+                idx = newASTNode(AST_NUMBER, it);
+                setTypeAST(idx, TYPE_INTEGER);
+            }
+            freeToken(it);
+            AST *elem = newASTNode(AST_ARRAY_ACCESS, NULL);
+            setLeft(elem, copyAST(target));
+            addChild(elem, idx);
+            bool ok = buildInitAssignments(elem, init->children[k], t->right, out);
+            freeAST(elem);
+            if (!ok) return false;
+        }
+        return true;
+    }
+    if (t && t->type == AST_RECORD_TYPE && init && init->type == AST_RECORD_LITERAL) {
+        for (int k = 0; k < init->child_count; k++) {
+            AST *fa = init->children[k];
+            if (!fa || fa->type != AST_ASSIGN || !fa->left || !fa->left->token || !fa->left->token->value) return false;
+            AST *ftype = initRecordFieldType(t, fa->left->token->value);
+            if (!ftype) return false;
+            AST *field = newASTNode(AST_FIELD_ACCESS, fa->left->token);
+            setLeft(field, copyAST(target));
+            bool ok = buildInitAssignments(field, fa->right, ftype, out);
+            freeAST(field);
+            if (!ok) return false;
+        }
+        return true;
+    }
+    if (!init || init->type == AST_ARRAY_LITERAL || init->type == AST_RECORD_LITERAL) return false;
+    AST *assign = newASTNode(AST_ASSIGN, NULL);
+    setLeft(assign, copyAST(target));
+    setRight(assign, copyAST(init));
+    addChild(out, assign);
+    return true;
+}
+
+/* A program's typed constant or variable whose initializer takes an address,
+ * `Ops: array[1..2] of TF = (@Add, @Sub)`, is given its value when the
+ * program starts: routine addresses are not known while declarations are
+ * compiled. A typed constant is writable storage in Free Pascal, so it
+ * becomes a variable. */
+static void moveAddressInitializers(AST *decls, AST *prelude) {
+    for (int i = 0; decls && i < decls->child_count; i++) {
+        AST *d = decls->children[i];
+        if (!d) continue;
+        if (d->type == AST_COMPOUND) { moveAddressInitializers(d, prelude); continue; }
+        bool isConst = d->type == AST_CONST_DECL && d->right && d->token;
+        bool isVar = d->type == AST_VAR_DECL && d->right && d->child_count == 1 && d->children[0] &&
+                     d->children[0]->type == AST_VARIABLE;
+        if ((!isConst && !isVar) || !d->left || !initTakesAddress(d->left)) continue;
+        AST *target = isConst ? newASTNode(AST_VARIABLE, d->token) : copyAST(d->children[0]);
+        AST *stmts = newASTNode(AST_COMPOUND, NULL);
+        bool ok = buildInitAssignments(target, d->left, d->right, stmts);
+        freeAST(target);
+        if (!ok) { freeAST(stmts); continue; }
+        AST *init = d->left;
+        d->left = NULL;
+        freeAST(init);
+        if (isConst) {
+            AST *name = newASTNode(AST_VARIABLE, d->token);
+            d->type = AST_VAR_DECL;
+            freeToken(d->token);
+            d->token = NULL;
+            addChild(d, name);
+            if (d->right) setTypeAST(d, d->right->var_type);
+        }
+        for (int k = 0; k < stmts->child_count; k++) {
+            addChild(prelude, stmts->children[k]);
+            stmts->children[k] = NULL;
+        }
+        freeAST(stmts);
+    }
+}
+
 AST *block(Parser *parser) {
     AST *decl = declarations(parser, false); // Pass parser
     AST *comp_stmt = compoundStatement(parser); // Pass parser
+    if (decl && comp_stmt && comp_stmt->type == AST_COMPOUND) {
+        AST *prelude = newASTNode(AST_COMPOUND, NULL);
+        moveAddressInitializers(decl, prelude);
+        if (prelude->child_count > 0) {
+            /* The assignments run first, in declaration order. */
+            int n = prelude->child_count;
+            int old = comp_stmt->child_count;
+            for (int k = 0; k < old; k++) addChild(prelude, comp_stmt->children[k]);
+            free(comp_stmt->children);
+            comp_stmt->children = prelude->children;
+            comp_stmt->child_count = prelude->child_count;
+            comp_stmt->child_capacity = prelude->child_capacity;
+            for (int k = 0; k < comp_stmt->child_count; k++) comp_stmt->children[k]->parent = comp_stmt;
+            prelude->children = NULL;
+            prelude->child_count = prelude->child_capacity = 0;
+            (void)n;
+        }
+        freeAST(prelude);
+    }
     AST *node = newASTNode(AST_BLOCK, NULL);
     addChild(node, decl);
     addChild(node, comp_stmt);
@@ -3581,6 +3851,19 @@ AST *typeSpecifier(Parser *parser, int allowAnonymous) {
             if (!retType) { if (kwTok) freeToken(kwTok); freeAST(paramsList); return NULL; }
         }
 
+        /* `is nested`: a routine type whose values may be nested routines
+         * that reach their enclosing frames. PSCAL's routine values carry
+         * those frames (as closures) whenever a routine uses them, so the
+         * type is the same. */
+        if (parser->current_token && parser->current_token->type == TOKEN_IS) {
+            Token *next = peekToken(parser);
+            bool nested = next && next->value && strcasecmp(next->value, "nested") == 0;
+            if (next) freeToken(next);
+            if (nested) {
+                eat(parser, TOKEN_IS);
+                eat(parser, parser->current_token->type);
+            }
+        }
         AST* procType = newASTNode(AST_PROC_PTR_TYPE, kwTok);
         if (kwTok) freeToken(kwTok);
         if (paramsList) addChild(procType, paramsList);
@@ -6196,7 +6479,11 @@ static AST *parseRecordConstructor(Parser *parser) {
         }
         eat(parser, TOKEN_COLON);
 
-        AST *fieldValue = expression(parser);
+        /* An array field's value is a list, `Rows: (1, 2, 3)`. */
+        AST *fieldValue = (parser->current_token && parser->current_token->type == TOKEN_LPAREN &&
+                           !initializerIsRecordConstant(parser) && parenthesesHoldListOf(parser, false))
+                              ? parseArrayInitializer(parser)
+                              : expression(parser);
         if (!fieldValue || fieldValue->type == AST_NOOP) {
             errorParser(parser, "Expected expression after record constructor field name");
             freeAST(recordLiteral);

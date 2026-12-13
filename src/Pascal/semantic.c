@@ -5,6 +5,7 @@
 #include "ast/closure_registry.h"
 #include "core/utils.h"
 #include "symbol/symbol.h"
+#include "compiler/compiler.h"
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -559,12 +560,17 @@ static AST *rewriteWithFieldReferences(AST *node, AST *recordExpr, AST *recordTy
         Symbol *sym = resolveProcedureSymbolInScope(node->token->value, node, gProgramRoot);
         if (!sym && findRecordMethod(recordType, node->token->value)) {
             setLeft(node, copyAST(recordExpr));
+        } else if (findRecordFieldDecl(recordType, node->token->value)) {
+            /* Fn(x) for a field of a procedural type: a call through the
+             * field, which hides a routine of the same name. */
+            setLeft(node, copyAST(recordExpr));
         }
     }
 
     if (node->type == AST_VARIABLE && node->token && node->token->value) {
-        AST *decl = findStaticDeclarationInAST(node->token->value, node, gProgramRoot);
-        if (!decl) {
+        /* A with's fields are its body's innermost scope: a field hides a
+         * parameter, a local or a global of the same name, as in fpc. */
+        {
             AST *fieldDecl = findRecordFieldDecl(recordType, node->token->value);
             if (fieldDecl) {
                 AST *fieldAccess = newASTNode(AST_FIELD_ACCESS, node->token);
@@ -1730,8 +1736,35 @@ static bool forInSetBounds(AST *loopVar, AST *collection, int line, AST **first,
             *last = copyAST(base->right);
             return *first && *last;
         }
-        *first = createNumberLiteral(0, TYPE_INTEGER, line);
-        *last = createNumberLiteral(255, TYPE_INTEGER, line);
+        /* A constructor's constant members widen 0..255 to take them in:
+         * `for k in [-5, 0, 400]` goes through -5, 0 and 400. */
+        long long lo = 0, hi = 255;
+        if (collection && collection->type == AST_SET) {
+            for (int i = 0; i < collection->child_count; i++) {
+                AST *m = collection->children[i];
+                if (!m) continue;
+                AST *ends[2] = { m->type == AST_SUBRANGE ? m->left : m, m->type == AST_SUBRANGE ? m->right : m };
+                for (int e = 0; e < 2; e++) {
+                    Value v = evaluateCompileTimeValue(ends[e]);
+                    if (IS_INTLIKE(v)) {
+                        long long x = AS_INTEGER(v);
+                        if (x < lo) lo = x;
+                        if (x > hi) hi = x;
+                    }
+                    freeValue(&v);
+                }
+            }
+        }
+        if (hi - lo > 65535) {
+            fprintf(stderr,
+                    "L%d: Type error: FOR ... IN over a set constructor whose members span %lld..%lld; "
+                    "PSCAL walks a set constructor's range and takes at most 65536 values. "
+                    "Use an array constant for numbers this far apart.\n",
+                    line, lo, hi);
+            pascal_semantic_error_count++;
+        }
+        *first = createNumberLiteral(lo, TYPE_INTEGER, line);
+        *last = createNumberLiteral(hi, TYPE_INTEGER, line);
         return true;
     }
     return false;

@@ -1,0 +1,71 @@
+program FpcRound4Gaps;
+{$mode objfpc}{$H+}
+uses SysUtils;
+type
+  TBoard = array[1..4] of Integer;
+  TGlyph = array[0..2] of Byte;
+  TEntry = record Ch: Char; Rows: TGlyph; end;
+  TStats = record Mode: Double; Freq: Integer; end;
+  TF = function(x: Integer): Integer;
+  TPred = function(x: Integer): Boolean;
+  TOp = record Name: string; Fn: TF; end;
+  TGrid = array[-2..2, 10..13] of LongInt;
+  THolder = record Title: string; N: Integer; first: TBoard; end;
+
+function Sq(x: Integer): Integer; begin Result := x * x; end;
+function Neg(x: Integer): Integer; begin Result := -x; end;
+function IsOdd(x: Integer): Boolean; begin Result := Odd(x); end;
+
+const
+  Staff: array[0..4] of Integer = (1, 2, 3, 4, 5);
+  Font: array[0..1] of TEntry = ((Ch: 'A'; Rows: (1, 2, 3)), (Ch: 'B'; Rows: (4, 5, 6)));
+  Ops: array[1..2] of TOp = ((Name: 'sq'; Fn: @Sq), (Name: 'neg'; Fn: @Neg));
+  Plain: array[1..2] of TF = (@Sq, @Neg);
+
+var
+  slips: array[0..High(Staff)] of Integer;
+  w: Word; si: SmallInt; li: LongInt; q: QWord;
+  a, b: array of Integer;
+  h: THolder; c: TBoard;
+  g: TGrid;
+  i, k, v: Integer;
+  Pred: TPred;
+
+procedure ModeOf(var m: Double; var f: Integer); begin m := 2.5; f := 3; end;
+function Calc: TStats; begin ModeOf(Result.Mode, Result.Freq); end;
+procedure Keep(var cols: TBoard; var s: THolder); begin s.first := cols; end;
+procedure Show(const Title: string);
+begin
+  with h do WriteLn('[', Title, '] ', N);
+end;
+
+procedure Nested;
+var Acc: Int64; M: LongInt;
+  function Low8: LongInt; begin Result := LongInt(Acc and $FF) + (M or 1); end;
+begin
+  Acc := 300; M := 4;
+  WriteLn('outer and/or: ', Low8);
+end;
+
+begin
+  w := $1234; si := -2; li := $12345678; q := $0102030405060708;
+  WriteLn(HexStr(Swap(w), 4), ' ', Swap(si), ' ', HexStr(Swap(li), 8), ' ', HexStr(Swap(q), 16));
+  SetLength(a, 3); a[0] := 1; a[1] := 2; a[2] := 3;
+  b := Copy(a); b[0] := 99;
+  WriteLn(a[0], ' ', b[0], ' ', Length(b), ' ', Length(Copy(a, 1)), ' ', Copy('abcdef', 3));
+  h.Title := 'field'; h.N := 5; Show('param');
+  WriteLn(TryStrToInt('12  ', v), ' ', StrToIntDef('12  ', -1), ' ', TryStrToInt('  12', v), ' ', v);
+  WriteLn(Length(slips), ' ', Font[1].Ch, Font[1].Rows[2]);
+  WriteLn(Calc.Mode:0:1, ' ', Calc.Freq);
+  for i := 1 to 4 do c[i] := i;
+  Keep(c, h); c[1] := 9;
+  WriteLn(h.first[1], h.first[4]);
+  for k in [-5, 0, 7, 400] do Write(k, ' ');
+  WriteLn;
+  for i := 1 to 2 do WriteLn(Ops[i].Name, ' ', Ops[i].Fn(5), ' ', Plain[i](6));
+  with Ops[2] do WriteLn(Name, ' ', Fn(7));
+  Pred := @IsOdd;
+  WriteLn(Pred(13), ' ', Pred(14));
+  WriteLn(Low(g), ' ', High(g), ' ', Low(g[1]), ' ', High(g[1]));
+  Nested;
+end.

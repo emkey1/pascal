@@ -1,0 +1,7 @@
+program FpcSetLoopSpan;
+var
+  n: LongInt;
+begin
+  for n in [7, 99, 987654321] do
+    WriteLn(n);
+end.
