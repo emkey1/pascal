@@ -71,6 +71,9 @@ routine.
 Anonymous routine literals are currently supported only inside routines, not at
 top level.
 
+The `;` after a literal's header is optional, as in Free Pascal:
+`Result := function(delta: Integer): Integer begin Result := base + delta end;`
+
 ## What counts as a closure?
 
 A routine is a closure when it captures something from an outer routine, for
@@ -107,13 +110,42 @@ trust if you know the high-level flow:
 1. semantic analysis records which nested routines capture outer locals
 2. escaping routines are marked so code generation emits closure construction
 3. the VM allocates a closure environment and retains it while references exist
-4. by-reference captures stay shared; plain value captures are boxed
+4. when the outer routine returns, each captured variable moves into a shared
+   cell; every closure that captured it keeps using that cell
+
+Every capture is by reference, as in Free Pascal, whether or not the closure
+escapes:
+
+* a change the outer routine makes after creating the closure is seen by it
+* closures that capture the same variable share it (an `inc` and a `get`
+  closure from one factory see each other's changes)
 
 Practical result:
 
 * you can safely return a capturing routine
 * you can safely store it in a record field or global
-* multiple closures can share the same captured state when appropriate
+* multiple closures share the captured state
+
+## Calling forms
+
+```pascal
+f := MakeCounter;          { MakeCounter returns a procedure value: it is called }
+writeln(Curry(9)(8)(7));   { calls the procedure value a call returns }
+writeln(MakeG()());
+writeln(g + 10);           { g: function: Integer; called where a value is wanted }
+writeln(box.Dup.Get);      { parameterless methods, records and interfaces }
+```
+
+A parameterless function variable or method used where a value is wanted
+is called; where a procedure value is wanted (`h := g`, `if g = nil`) it is
+the routine itself.
+
+## Closures and threads
+
+A closure passed to `spawn` or `CreateThread` shares its captured variables
+with the routine that made it, so guard shared writes with a mutex. Each
+thread has its own exception state: a `raise` in one thread is caught only by
+that thread's `try`.
 
 ## The receiver rule: `myself`
 
