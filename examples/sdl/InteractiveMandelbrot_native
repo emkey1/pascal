@@ -183,10 +183,6 @@ BEGIN
   END;
 END;
 
-PROCEDURE WorkerThread0; BEGIN WorkerLoop(0); END;
-PROCEDURE WorkerThread1; BEGIN WorkerLoop(1); END;
-PROCEDURE WorkerThread2; BEGIN WorkerLoop(2); END;
-PROCEDURE WorkerThread3; BEGIN WorkerLoop(3); END;
 
 PROCEDURE ScheduleZoomRequest(clickX, clickY: Integer);
 VAR
@@ -373,14 +369,9 @@ BEGIN // Main Program
 
   WorkerShutdown := False;
   FOR i := 0 TO ThreadCount - 1 DO WorkReady[i] := 0;
-  // One worker per slot, so any ThreadCount from 1 to 4 works.
+  // Each worker gets its index, so ThreadCount is the only thing to change.
   FOR i := 0 TO ThreadCount - 1 DO
-    CASE i OF
-      0: RenderThreadIDs[i] := spawn WorkerThread0;
-      1: RenderThreadIDs[i] := spawn WorkerThread1;
-      2: RenderThreadIDs[i] := spawn WorkerThread2;
-      3: RenderThreadIDs[i] := spawn WorkerThread3;
-    END;
+    RenderThreadIDs[i] := CreateThread(@WorkerLoop, i);
 
   ResetViewToInitial; // Sets MinRe,MaxRe,MinIm to defaults AND calculates scales/MaxIm
   RedrawNeeded := True;
@@ -405,7 +396,7 @@ BEGIN // Main Program
   END; // WHILE
 
   WorkerShutdown := True;
-  FOR i := 0 TO ThreadCount - 1 DO join RenderThreadIDs[i];
+  FOR i := 0 TO ThreadCount - 1 DO WaitForThread(RenderThreadIDs[i]);
 
   DestroyTexture(MandelTextureID); CloseGraph;
   GotoXY(1, StatusLineY + 8);
