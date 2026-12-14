@@ -1,0 +1,5 @@
+noise 165
+after join: 2001000
+add 5: 2001005
+add 5: 2001010
+peek: 2001010

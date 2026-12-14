@@ -1,0 +1,68 @@
+program P152;
+// tests: template method: a base record's non-virtual Run calls virtual hooks through its receiver pointer; derived overrides one hook
+type
+  PReport = ^TReport;
+  TReport = record
+    title: string;
+    lines: Integer;
+    procedure Run;
+    procedure Header; virtual;
+    procedure Body; virtual;
+  end;
+
+  PSales = ^TSales;
+  TSales = record
+    inherit TReport;
+    total: Integer;
+    procedure Body; virtual;
+  end;
+
+procedure TReport.Run;
+var p: PReport;
+begin
+  p := myself;
+  p^.Header;
+  p^.Body;
+  writeln('-- end of ', p^.title);
+end;
+
+procedure TReport.Header;
+var p: PReport;
+begin
+  p := myself;
+  writeln('== ', p^.title, ' ==');
+end;
+
+procedure TReport.Body;
+var
+  p: PReport;
+  i: Integer;
+begin
+  p := myself;
+  for i := 1 to p^.lines do
+    writeln('line ', i);
+end;
+
+procedure TSales.Body;
+var p: PSales;
+begin
+  p := myself;
+  writeln('total sales ', p^.total);
+end;
+
+var
+  r: PReport;
+  s: PSales;
+begin
+  new(r);
+  r^.title := 'Plain';
+  r^.lines := 2;
+  new(s);
+  s^.title := 'Sales';
+  s^.lines := 9;
+  s^.total := 42;
+  r^.Run;
+  s^.Run;
+  dispose(r);
+  dispose(s);
+end.

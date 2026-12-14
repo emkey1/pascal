@@ -607,6 +607,11 @@ Types are defined in a `type` block.
     promoted for member lookup on the derived record. Only a single embedded
     base is currently accepted, and it must resolve to a record type.
 
+    As in Go, a method call is bound by the static type of its receiver: a
+    call through a `^TBase` (including `myself` inside a `TBase` method) runs
+    `TBase`'s method even when the record is a `TChild` that declares its own.
+    `virtual` methods are dispatched dynamically only through an interface.
+
     Variant records are also accepted:
     ```pascal
     type
