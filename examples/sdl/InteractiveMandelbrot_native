@@ -373,10 +373,14 @@ BEGIN // Main Program
 
   WorkerShutdown := False;
   FOR i := 0 TO ThreadCount - 1 DO WorkReady[i] := 0;
-  RenderThreadIDs[0] := spawn WorkerThread0;
-  RenderThreadIDs[1] := spawn WorkerThread1;
-  RenderThreadIDs[2] := spawn WorkerThread2;
-  RenderThreadIDs[3] := spawn WorkerThread3;
+  // One worker per slot, so any ThreadCount from 1 to 4 works.
+  FOR i := 0 TO ThreadCount - 1 DO
+    CASE i OF
+      0: RenderThreadIDs[i] := spawn WorkerThread0;
+      1: RenderThreadIDs[i] := spawn WorkerThread1;
+      2: RenderThreadIDs[i] := spawn WorkerThread2;
+      3: RenderThreadIDs[i] := spawn WorkerThread3;
+    END;
 
   ResetViewToInitial; // Sets MinRe,MaxRe,MinIm to defaults AND calculates scales/MaxIm
   RedrawNeeded := True;
