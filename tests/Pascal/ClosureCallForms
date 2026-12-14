@@ -1,0 +1,30 @@
+program ch;
+type
+  TF1 = function(x: Integer): Integer;
+  TF2 = function(x: Integer): TF1;
+  TG = function: Integer;
+function Curry(a: Integer): TF2;
+begin
+  Result := function(b: Integer): TF1
+  begin
+    Result := function(c: Integer): Integer begin Result := a * 100 + b * 10 + c end;
+  end;
+end;
+function MakeG: TG;
+var n: Integer;
+begin
+  n := 0;
+  Result := function: Integer begin n := n + 1; Result := n end;
+end;
+procedure T;
+var g: TG; pos: Integer; f: TG;
+begin
+  writeln(Curry(9)(8)(7));
+  writeln(MakeG()());
+  g := MakeG;
+  writeln(g(), ' ', g(), ' ', g + 10);
+  pos := 3;
+  f := function: Integer begin Result := pos * 2 end;
+  writeln(f());
+end;
+begin T end.

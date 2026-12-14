@@ -1,0 +1,73 @@
+program P44;
+// tests: derived record overriding a virtual method, inherited virtual used as-is, base boxed behind an interface
+type
+  IAnimal = interface
+    procedure Speak;
+    function Legs: Integer;
+  end;
+
+  PAnimal = ^TAnimal;
+  TAnimal = record
+    name: string;
+    procedure Speak; virtual;
+    function Legs: Integer; virtual;
+  end;
+
+  PDog = ^TDog;
+  TDog = record
+    inherit TAnimal;
+    tricks: Integer;
+    procedure Speak; virtual;
+  end;
+
+  PCat = ^TCat;
+  TCat = record
+    inherit TAnimal;
+    lives: Integer;
+  end;
+
+procedure TAnimal.Speak;
+var a: PAnimal;
+begin
+  a := myself;
+  writeln(a^.name, ' makes a sound');
+end;
+
+function TAnimal.Legs: Integer;
+begin
+  Legs := 4;
+end;
+
+procedure TDog.Speak;
+var d: PDog;
+begin
+  d := myself;
+  writeln(d^.name, ' barks, knows ', d^.tricks, ' tricks');
+end;
+
+var
+  base: PAnimal;
+  dog: PDog;
+  cat: PCat;
+  zoo: array[0..2] of IAnimal;
+  i, legs: Integer;
+begin
+  new(base); base^.name := 'Generic';
+  new(dog); dog^.name := 'Rex'; dog^.tricks := 3;
+  new(cat); cat^.name := 'Tom'; cat^.lives := 9;
+  zoo[0] := IAnimal(base);
+  zoo[1] := IAnimal(dog);
+  zoo[2] := IAnimal(cat);
+  legs := 0;
+  for i := 0 to 2 do
+  begin
+    zoo[i].Speak;
+    legs := legs + zoo[i].Legs;
+  end;
+  writeln('legs=', legs);
+  dog^.Speak;
+  dog^.tricks := 5;
+  zoo[1].Speak;
+  writeln(cat^.name, ' has ', cat^.lives, ' lives and ', cat^.Legs, ' legs');
+  dispose(base); dispose(dog); dispose(cat);
+end.

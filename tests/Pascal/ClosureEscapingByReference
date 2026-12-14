@@ -1,0 +1,30 @@
+program ClosureEscapingByReference;
+{ Closures that outlive their frame share the captured variable: a change
+  made after the closure was created, or by a sibling closure, is seen. }
+type
+  TGet = function: Integer;
+  TInc = procedure;
+procedure MakePair(var g: TGet; var inc: TInc);
+var n: Integer;
+begin
+  n := 1;
+  g := function: Integer begin Result := n end;
+  inc := procedure begin n := n + 10 end;
+  n := 5;
+end;
+function Later: TGet;
+var x: Integer;
+begin
+  x := 1;
+  Result := function: Integer begin Result := x * 100 end;
+  x := 7;
+end;
+var g: TGet; inc: TInc;
+begin
+  MakePair(g, inc);
+  writeln(g());
+  inc(); inc();
+  writeln(g());
+  g := Later;
+  writeln(g());
+end.

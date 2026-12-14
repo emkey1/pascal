@@ -1,0 +1,97 @@
+program P76;
+{ memoizer closure over fixed arrays (failures not cached) and a three-level curried closure that raises }
+uses SysUtils;
+type
+  TUn = function(x: Integer): Integer;
+  T3 = function(c: Integer): Integer;
+  T2 = function(b: Integer): T3;
+
+var
+  evalCount, hits: Integer;
+
+function Slow(x: Integer): Integer;
+begin
+  evalCount := evalCount + 1;
+  if x mod 5 = 0 then
+    raise Exception.Create('no multiples of 5: ' + IntToStr(x));
+  Result := x * x;
+end;
+
+function Memo(f: TUn): TUn;
+var
+  cache: array[0..99] of Integer;
+  known: array[0..99] of Boolean;
+  i: Integer;
+begin
+  for i := 0 to 99 do
+    known[i] := False;
+  Result := function(x: Integer): Integer;
+  begin
+    if known[x] then
+    begin
+      hits := hits + 1;
+      Result := cache[x];
+      exit;
+    end;
+    Result := f(x);
+    cache[x] := Result;
+    known[x] := True;
+  end;
+end;
+
+function Curry(a: Integer): T2;
+begin
+  Result := function(b: Integer): T3;
+  begin
+    Result := function(c: Integer): Integer;
+    begin
+      if a + b + c > 100 then
+        raise ERangeError.CreateFmt('sum %d over 100', [a + b + c]);
+      Result := a * 100 + b * 10 + c;
+    end;
+  end;
+end;
+
+const
+  Xs: array[0..7] of Integer = (3, 4, 3, 5, 5, 4, 7, 3);
+
+var
+  m: TUn;
+  c2: T2;
+  c3: T3;
+  i, r: Integer;
+begin
+  evalCount := 0;
+  hits := 0;
+  m := Memo(@Slow);
+  for i := 0 to 7 do
+  begin
+    try
+      r := m(Xs[i]);
+      writeln('m(', Xs[i], ')=', r);
+    except
+      on E: Exception do
+        writeln('m(', Xs[i], ') failed: ', E.Message);
+    end;
+  end;
+  writeln('evals=', evalCount, ' hits=', hits);
+  c2 := Curry(1);
+  c3 := c2(2);
+  r := c3(3);
+  writeln('curry ', r);
+  r := c3(4);
+  writeln('curry ', r);
+  r := Curry(9)(8)(7);
+  writeln('curry ', r);
+  try
+    c3 := Curry(50)(40);
+    r := c3(30);
+    writeln('not reached ', r);
+  except
+    on E: ERangeError do
+      writeln('curry failed: ', E.Message);
+  end;
+  c3 := c2(2);
+  r := c3(5);
+  writeln('curry ', r);
+end.

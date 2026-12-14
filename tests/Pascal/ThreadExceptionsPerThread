@@ -1,0 +1,81 @@
+program P87;
+{ exceptions raised and caught inside spawned closures, try/finally per item, results merged under a lock }
+
+procedure Run;
+var
+  tids: array[1..4] of integer;
+  lastBad: array[1..4] of string;
+  lastKind: array[1..4] of string;
+  good, bad, finals, goodSum, mid, i: integer;
+
+  procedure Check(w, i: integer);
+  begin
+    if i mod 7 = 0 then
+    begin
+      if w <= 2 then
+        raise EConvertError.Create('bad ' + IntToStr(i))
+      else
+        raise 'bad ' + IntToStr(i);
+    end;
+  end;
+
+  procedure Launch(w: integer);
+  begin
+    tids[w] := spawn(procedure
+                     var k: integer; ok: boolean;
+                     begin
+                       lastBad[w] := '';
+                       lastKind[w] := '';
+                       for k := 1 to 1000 do
+                       begin
+                         ok := true;
+                         try
+                           try
+                             Check(w, k);
+                           finally
+                             lock(mid);
+                             finals := finals + 1;
+                             unlock(mid);
+                           end;
+                         except
+                           on E: EConvertError do
+                           begin
+                             ok := false;
+                             lastBad[w] := E.Message;
+                             lastKind[w] := E.ClassName;
+                           end;
+                           on E: Exception do
+                           begin
+                             ok := false;
+                             lastBad[w] := E.Message;
+                             lastKind[w] := 'plain';
+                           end;
+                         end;
+                         lock(mid);
+                         if ok then
+                         begin
+                           good := good + 1;
+                           goodSum := goodSum + k;
+                         end
+                         else
+                           bad := bad + 1;
+                         unlock(mid);
+                       end;
+                     end);
+  end;
+
+begin
+  good := 0; bad := 0; finals := 0; goodSum := 0;
+  mid := mutex();
+  for i := 1 to 4 do Launch(i);
+  for i := 1 to 4 do join tids[i];
+  destroy(mid);
+  writeln('good=', good, ' bad=', bad, ' finals=', finals);
+  writeln('goodSum=', goodSum);
+  for i := 1 to 4 do
+    writeln('worker ', i, ': ', lastKind[i], ' / ', lastBad[i]);
+end;
+
+begin
+  Run;
+end.

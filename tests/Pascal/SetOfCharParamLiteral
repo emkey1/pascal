@@ -1,0 +1,21 @@
+program st;
+type TPred = function(c: Char): Boolean;
+function MakePred(delims: set of Char): TPred;
+begin
+  Result := function(c: Char): Boolean begin Result := c in delims end;
+end;
+function MakePred2(delims: set of Char): TPred;
+var d: set of Char;
+begin
+  d := delims;
+  Result := function(c: Char): Boolean begin Result := c in d end;
+end;
+procedure Local(delims: set of Char);
+  function Has(c: Char): Boolean; begin Has := c in delims end;
+begin writeln('local ', Has(','), Has('a')) end;
+var p: TPred;
+begin
+  Local([',', ' ']);
+  p := MakePred2([',', ' ']); writeln('copy ', p(','), p('a'));
+  p := MakePred([',', ' ']); writeln('param ', p(','), p('a'));
+end.

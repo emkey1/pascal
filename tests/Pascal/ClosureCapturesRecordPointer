@@ -1,0 +1,58 @@
+program P46;
+// tests: closures that capture a record pointer parameter and mutate the record after the factory returned
+type
+  TAction = function(amount: Integer): Integer;
+  PAccount = ^TAccount;
+  TAccount = record
+    owner: string;
+    balance: Integer;
+    ops: Integer;
+  end;
+
+function MakeDepositor(acct: PAccount; fee: Integer): TAction;
+begin
+  Result := function(amount: Integer): Integer;
+  begin
+    acct^.ops := acct^.ops + 1;
+    acct^.balance := acct^.balance + amount - fee;
+    Result := acct^.balance;
+  end;
+end;
+
+function MakeWithdrawer(acct: PAccount): TAction;
+begin
+  Result := function(amount: Integer): Integer;
+  begin
+    acct^.ops := acct^.ops + 1;
+    if amount > acct^.balance then
+      Result := -1
+    else
+    begin
+      acct^.balance := acct^.balance - amount;
+      Result := acct^.balance;
+    end;
+  end;
+end;
+
+var
+  acct: PAccount;
+  dep, dep0, wd: TAction;
+begin
+  new(acct);
+  acct^.owner := 'ann';
+  acct^.balance := 100;
+  acct^.ops := 0;
+  dep := MakeDepositor(acct, 2);
+  dep0 := MakeDepositor(acct, 0);
+  wd := MakeWithdrawer(acct);
+  writeln('dep(50)=', dep(50));
+  writeln('wd(30)=', wd(30));
+  writeln('wd(200)=', wd(200));
+  writeln('dep(10)=', dep(10));
+  writeln('balance=', acct^.balance, ' ops=', acct^.ops);
+  writeln('dep0(5)=', dep0(5));
+  acct^.balance := 1000;
+  writeln('wd(1)=', wd(1));
+  writeln(acct^.owner, ' balance=', acct^.balance, ' ops=', acct^.ops);
+  dispose(acct);
+end.

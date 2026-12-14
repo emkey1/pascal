@@ -674,7 +674,10 @@ static void pascalApplyDefaultArguments(Parser *parser, AST *call) {
         AST *param = decl->children[i];
         if (!arg || arg->type != AST_SET || !param || param->type != AST_VAR_DECL) continue;
         AST *ptype = param->right;
-        if (!ptype || ptype->type != AST_ARRAY_TYPE || ptype->child_count != 0) continue;
+        /* `set of T` shares the ARRAY_TYPE node, marked TYPE_SET: its
+         * argument stays a set. */
+        if (!ptype || ptype->type != AST_ARRAY_TYPE || ptype->child_count != 0 ||
+            ptype->var_type == TYPE_SET) continue;
         bool has_range = false;
         for (int k = 0; k < arg->child_count; k++) {
             if (arg->children[k] && arg->children[k]->type == AST_SUBRANGE) has_range = true;
@@ -6047,6 +6050,15 @@ static AST *parseAnonymousSpawnProcedure(Parser *parser) {
     HashTable *outer_table = current_procedure_table;
     HashTable *my_table = pushProcedureTable();
     AST *saved_routine = parser->current_routine;
+    // The literal sits in the enclosing routine's body, where that routine's
+    // declaration section is no longer an open scope: open it again, so its
+    // variables (a local named `pos`, say) hide built-ins of the same name
+    // inside the literal as they do outside it.
+    int literal_scope_at = parser->open_scope_count++;
+    if (literal_scope_at < (int)(sizeof(parser->open_scopes) / sizeof(parser->open_scopes[0]))) {
+        parser->open_scopes[literal_scope_at].routine = saved_routine;
+        parser->open_scopes[literal_scope_at].decls = declarationsNode;
+    }
     parser->current_routine = node;
     parser->routine_depth++;
     int outer_constants = compilerConstantsEnterRoutine();
@@ -6062,6 +6074,7 @@ static AST *parseAnonymousSpawnProcedure(Parser *parser) {
     compilerConstantsLeaveRoutine(outer_constants);
     parser->routine_depth--;
     parser->current_routine = saved_routine;
+    parser->open_scope_count--;
     node->symbol_table = (Symbol*)my_table;
     popProcedureTable(false);
 
@@ -6150,16 +6163,34 @@ static AST *parseAnonymousRoutineLiteral(Parser *parser) {
         node->var_type = returnType->var_type;
     }
 
-    if (!parser->current_token || parser->current_token->type != TOKEN_SEMICOLON) {
-        errorParser(parser, "Expected ';' after anonymous routine literal header");
+    // The ';' after the header is optional: Delphi writes none
+    // (`procedure begin ... end`, `function(x: Integer): Integer var t: ...`),
+    // as PSCAL's own spawn(procedure begin ... end) does.
+    if (parser->current_token && parser->current_token->type == TOKEN_SEMICOLON) {
+        eat(parser, TOKEN_SEMICOLON);
+    } else if (!parser->current_token ||
+               (parser->current_token->type != TOKEN_BEGIN &&
+                parser->current_token->type != TOKEN_VAR &&
+                parser->current_token->type != TOKEN_CONST &&
+                parser->current_token->type != TOKEN_TYPE &&
+                parser->current_token->type != TOKEN_LABEL)) {
+        errorParser(parser, "Expected ';', a declaration or BEGIN after anonymous routine literal header");
         freeAST(node);
         return NULL;
     }
-    eat(parser, TOKEN_SEMICOLON);
 
     HashTable *outer_table = current_procedure_table;
     HashTable *my_table = pushProcedureTable();
     AST *saved_routine = parser->current_routine;
+    // The literal sits in the enclosing routine's body, where that routine's
+    // declaration section is no longer an open scope: open it again, so its
+    // variables (a local named `pos`, say) hide built-ins of the same name
+    // inside the literal as they do outside it.
+    int literal_scope_at = parser->open_scope_count++;
+    if (literal_scope_at < (int)(sizeof(parser->open_scopes) / sizeof(parser->open_scopes[0]))) {
+        parser->open_scopes[literal_scope_at].routine = saved_routine;
+        parser->open_scopes[literal_scope_at].decls = declarationsNode;
+    }
     parser->current_routine = node;
     parser->routine_depth++;
     int outer_constants = compilerConstantsEnterRoutine();
@@ -6179,6 +6210,7 @@ static AST *parseAnonymousRoutineLiteral(Parser *parser) {
     compilerConstantsLeaveRoutine(outer_constants);
     parser->routine_depth--;
     parser->current_routine = saved_routine;
+    parser->open_scope_count--;
     node->symbol_table = (Symbol*)my_table;
     popProcedureTable(false);
 
@@ -7203,6 +7235,30 @@ AST *factor(Parser *parser) {
                 }
                 // <<<< MODIFICATION END >>>>
             }
+        /* Curry(9)(8)(7), MakeCounter()(): calling the procedure value a
+         * call returns, as `Ops[i](a, b)` calls an element: a nameless call
+         * whose callee is left. */
+        while (node && node->type == AST_PROCEDURE_CALL && parser->current_token &&
+               parser->current_token->type == TOKEN_LPAREN) {
+            AST* callNode = newASTNode(AST_PROCEDURE_CALL, NULL);
+            setLeft(callNode, node);
+            node = callNode;
+            eat(parser, TOKEN_LPAREN);
+            if (parser->current_token && parser->current_token->type != TOKEN_RPAREN) {
+                AST* args = exprList(parser);
+                if (!args || args->type == AST_NOOP) { errorParser(parser, "Bad arg list"); return node; }
+                if (args->type == AST_COMPOUND) {
+                    for (int i = 0; i < args->child_count; i++) {
+                        if (args->children[i]) { args->children[i]->parent = NULL; addChild(node, args->children[i]); }
+                        args->children[i] = NULL;
+                    }
+                    args->child_count = 0;
+                }
+                freeAST(args);
+            }
+            if (!parser->current_token || parser->current_token->type != TOKEN_RPAREN) { errorParser(parser, "Expected ) after args"); return node; }
+            eat(parser, TOKEN_RPAREN);
+        }
         // If lvalue returned DEREFERENCE, FIELD_ACCESS, ARRAY_ACCESS, it's used as is.
         // No immediate return needed here as lvalue consumed the relevant tokens.
         // Flow continues to end.
