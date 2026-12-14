@@ -34,6 +34,9 @@ void addProcedure(Parser *parser, AST *proc_decl, const char* unit_context_name,
 
 // Full parser API
 AST *buildProgramAST(Parser *parser, BytecodeChunk* chunk);
+/* Frees the ASTs of the units the last compilation loaded; call once nothing
+ * from that compilation (its chunk, constants or symbol tables) is in use. */
+void pascalFreeUnitAsts(void);
 AST *block(Parser *parser);
 AST *declarations(Parser *parser, bool in_interface);
 AST *constDeclaration(Parser *parser);

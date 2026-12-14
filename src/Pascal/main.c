@@ -491,6 +491,7 @@ int runProgram(const char *source, const char *programName, const char *displayN
         freeAST(GlobalAST);
         GlobalAST = NULL;
     }
+    pascalFreeUnitAsts();
     compilerResetState();
 #ifdef SDL
     sdlCleanupAtExit();

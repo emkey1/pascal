@@ -1925,11 +1925,48 @@ static AST *parseInterfaceType(Parser *parser) {
  * once: loading it again declared each of its routines a second time. */
 static PSCAL_THREAD_LOCAL List *gPascalLoadedUnits = NULL;
 
+/* Each loaded unit's AST, kept until the program is done with
+ * (pascalFreeUnitAsts). What the compiler pools from a unit points into it: an
+ * array constant's element type (`const S: array[0..1] of string = (...)` in
+ * SysUtils), a typed nil pointer's base type. Freed right after the unit was
+ * compiled, those pointers dangled, and saving the bytecode with an array's
+ * element type read freed memory (2026-12-14). */
+static PSCAL_THREAD_LOCAL AST **gPascalUnitAsts = NULL;
+static PSCAL_THREAD_LOCAL int gPascalUnitAstCount = 0;
+static PSCAL_THREAD_LOCAL int gPascalUnitAstCapacity = 0;
+
+static void pascalKeepUnitAst(AST *unit) {
+    if (gPascalUnitAstCount == gPascalUnitAstCapacity) {
+        int cap = gPascalUnitAstCapacity ? gPascalUnitAstCapacity * 2 : 8;
+        AST **grown = (AST **)realloc(gPascalUnitAsts, sizeof(AST *) * (size_t)cap);
+        if (!grown) {
+            /* Leak it rather than free it under the pointers into it. */
+            return;
+        }
+        gPascalUnitAsts = grown;
+        gPascalUnitAstCapacity = cap;
+    }
+    gPascalUnitAsts[gPascalUnitAstCount++] = unit;
+}
+
+void pascalFreeUnitAsts(void) {
+    for (int i = 0; i < gPascalUnitAstCount; i++) {
+        freeAST(gPascalUnitAsts[i]);
+    }
+    free(gPascalUnitAsts);
+    gPascalUnitAsts = NULL;
+    gPascalUnitAstCount = 0;
+    gPascalUnitAstCapacity = 0;
+}
+
 static void pascalResetLoadedUnits(void) {
     if (gPascalLoadedUnits) {
         freeList(gPascalLoadedUnits);
         gPascalLoadedUnits = NULL;
     }
+    /* A previous compilation on this thread that ended early (an error) left
+     * its units here; nothing points into them now. */
+    pascalFreeUnitAsts();
 }
 
 /* True if the unit was loaded already; otherwise records it as loaded. */
@@ -2094,7 +2131,8 @@ static void parseUnitUsesClause(Parser *parser_for_this_unit, int recursion_dept
                 // Now link the unit which will insert globals and create
                 // unqualified aliases to the compiled routines.
                 linkUnit(parsed_nested_unit_ast, recursion_depth + 1);
-                freeAST(parsed_nested_unit_ast);
+                // Kept until the program ends: its constants point into it.
+                pascalKeepUnitAst(parsed_nested_unit_ast);
             }
         }
         }
@@ -2667,8 +2705,8 @@ static void pascalLoadProgramUnit(Parser *main_parser, const char *unit_name, By
         compileUnitImplementation(parsed_unit_ast, chunk);
         // Link afterwards to pull in globals and set up aliases.
         linkUnit(parsed_unit_ast, 1);
-        // The temporary AST is no longer needed once linked.
-        freeAST(parsed_unit_ast);
+        // Kept until the program ends: its constants point into it.
+        pascalKeepUnitAst(parsed_unit_ast);
     }
 }
 
