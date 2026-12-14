@@ -1,0 +1,45 @@
+program P177;
+{ a recursive chain: each level spawns the next level from an anonymous closure and joins it before finishing }
+
+procedure Run;
+var
+  trail: array[1..5] of integer;
+  acc, depth, mid, i: integer;
+
+  procedure Link(d: integer);
+  var child: integer;
+  begin
+    trail[d] := d * d;
+    lock(mid);
+    if d > depth then
+      depth := d;
+    unlock(mid);
+    if d < 5 then
+    begin
+      child := spawn(procedure
+                     begin
+                       Link(d + 1);
+                     end);
+      join child;
+    end;
+    lock(mid);
+    acc := acc + trail[d];
+    unlock(mid);
+  end;
+
+begin
+  acc := 0;
+  depth := 0;
+  mid := mutex();
+  for i := 1 to 5 do
+    trail[i] := 0;
+  Link(1);
+  destroy(mid);
+  for i := 1 to 5 do
+    writeln('level ', i, ' = ', trail[i]);
+  writeln('acc = ', acc, ' depth = ', depth);
+end;
+
+begin
+  Run;
+end.

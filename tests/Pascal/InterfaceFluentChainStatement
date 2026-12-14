@@ -1,0 +1,64 @@
+program P146;
+// tests: fluent interface: methods return the interface (same box, and a forked copy); chained calls ending in a parameterless method
+type
+  IBuilder = interface
+    function Add(n: Integer): IBuilder;
+    function Fork: IBuilder;
+    function Total: Integer;
+  end;
+
+  PBuilder = ^TBuilder;
+  TBuilder = record
+    sum: Integer;
+    count: Integer;
+    function Add(n: Integer): IBuilder; virtual;
+    function Fork: IBuilder; virtual;
+    function Total: Integer; virtual;
+  end;
+
+function TBuilder.Add(n: Integer): IBuilder;
+var
+  p: PBuilder;
+begin
+  p := myself;
+  p^.sum := p^.sum + n;
+  p^.count := p^.count + 1;
+  Result := IBuilder(p);
+end;
+
+function TBuilder.Fork: IBuilder;
+var
+  p, q: PBuilder;
+begin
+  p := myself;
+  new(q);
+  q^.sum := p^.sum;
+  q^.count := 0;
+  Result := IBuilder(q);
+end;
+
+function TBuilder.Total: Integer;
+var
+  p: PBuilder;
+begin
+  p := myself;
+  Result := p^.sum;
+end;
+
+var
+  pb: PBuilder;
+  a, b: IBuilder;
+begin
+  new(pb);
+  pb^.sum := 0;
+  pb^.count := 0;
+  a := IBuilder(pb);
+  a.Add(1).Add(2).Add(3);
+  writeln('a=', a.Total, ' count=', pb^.count);
+  b := a.Fork.Add(10).Add(20);
+  writeln('a=', a.Total, ' b=', b.Total);
+  a.Add(100).Fork.Add(1000);
+  writeln('a=', a.Total, ' count=', pb^.count);
+  writeln('chain=', a.Fork.Add(5).Total);
+  writeln('a=', a.Total);
+end.

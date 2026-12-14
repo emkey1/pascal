@@ -1,0 +1,92 @@
+program P154;
+uses SysUtils;
+// tests: linked list of boxed records behind an interface; Next returns the next box or nil; nil checks, chained parameterless calls
+type
+  INode = interface
+    function Value: Integer;
+    function Next: INode;
+    procedure Link(n: INode);
+  end;
+
+  PNode = ^TNode;
+  TNode = record
+    v: Integer;
+    nxt: INode;
+    function Value: Integer; virtual;
+    function Next: INode; virtual;
+    procedure Link(n: INode); virtual;
+  end;
+
+function TNode.Value: Integer;
+var p: PNode;
+begin
+  p := myself;
+  Result := p^.v;
+end;
+
+function TNode.Next: INode;
+var p: PNode;
+begin
+  p := myself;
+  Result := p^.nxt;
+end;
+
+procedure TNode.Link(n: INode);
+var p: PNode;
+begin
+  p := myself;
+  p^.nxt := n;
+end;
+
+function MakeNode(v: Integer): INode;
+var p: PNode;
+begin
+  new(p);
+  p^.v := v;
+  p^.nxt := nil;
+  Result := INode(p);
+end;
+
+function Walk(head: INode): string;
+var
+  cur: INode;
+  s: string;
+begin
+  s := '';
+  cur := head;
+  while cur <> nil do
+  begin
+    if s <> '' then
+      s := s + ',';
+    s := s + IntToStr(cur.Value);
+    cur := cur.Next;
+  end;
+  Result := s;
+end;
+
+var
+  a, b, c, d, cur: INode;
+  sum: Integer;
+begin
+  a := MakeNode(10);
+  b := MakeNode(20);
+  c := MakeNode(30);
+  a.Link(b);
+  b.Link(c);
+  sum := 0;
+  cur := a;
+  while cur <> nil do
+  begin
+    sum := sum + cur.Value;
+    cur := cur.Next;
+  end;
+  writeln('sum=', sum);
+  writeln('third=', a.Next.Next.Value);
+  writeln('c.Next nil=', c.Next = nil);
+  d := MakeNode(25);
+  d.Link(c);
+  b.Link(d);
+  writeln(Walk(a));
+  b.Link(nil);
+  writeln(Walk(a));
+end.

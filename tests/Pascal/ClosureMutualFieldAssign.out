@@ -1,0 +1,8 @@
+push ignored (locked)
+coin -> unlocked
+extra coin
+push -> locked
+push ignored (locked)
+coin -> unlocked
+push -> locked
+coins=3 passes=2

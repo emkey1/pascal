@@ -1,0 +1,35 @@
+program P127;
+// parameterless function variable: called in an expression, copied when assigned to a procedure variable
+type
+  TGet = function: Integer;
+var
+  counter: Integer;
+
+function Next: Integer;
+begin
+  counter := counter + 1;
+  Result := counter;
+end;
+
+procedure Main;
+var
+  g, h: TGet;
+  x: Integer;
+begin
+  counter := 10;
+  g := @Next;
+  x := g + 1;
+  writeln('x=', x);
+  writeln('counter=', counter);
+  h := g;
+  writeln('counter after copy=', counter);
+  writeln('h()=', h());
+  writeln('g+g=', g + g);
+  writeln('counter=', counter);
+  writeln('h*2=', h * 2);
+  writeln('counter=', counter);
+end;
+
+begin
+  Main;
+end.

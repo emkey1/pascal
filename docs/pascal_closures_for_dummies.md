@@ -134,11 +134,16 @@ writeln(Curry(9)(8)(7));   { calls the procedure value a call returns }
 writeln(MakeG()());
 writeln(g + 10);           { g: function: Integer; called where a value is wanted }
 writeln(box.Dup.Get);      { parameterless methods, records and interfaces }
+b := a.Add(1).Add(2);      { chained method calls with arguments }
+a.Add(1).Add(2);           { the same as a statement }
+while it.hasNext do ...    { a function field of a record, called }
 ```
 
-A parameterless function variable or method used where a value is wanted
-is called; where a procedure value is wanted (`h := g`, `if g = nil`) it is
-the routine itself.
+A parameterless function variable, function field or method used where a
+value is wanted (an expression, a condition of `if`, `while` or `repeat`, a
+`write`/`writeln` argument) is called; where a procedure value is wanted
+(`h := g`, `if g = nil`, `g = h`) it is the routine itself. Calling a method
+an interface does not declare is a compile error.
 
 ## Closures and threads
 

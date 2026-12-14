@@ -1,0 +1,69 @@
+program P145;
+// tests: state machine whose states are closures that reassign the machine's state field; mutually captured states, captured var param
+type
+  PMachine = ^TMachine;
+  TState = procedure(m: PMachine; input: Integer);
+  TMachine = record
+    state: TState;
+    passes: Integer;
+    procedure Feed(input: Integer);
+  end;
+
+procedure TMachine.Feed(input: Integer);
+var
+  p: PMachine;
+  s: TState;
+begin
+  p := myself;
+  s := p^.state;
+  s(p, input);
+end;
+
+procedure Setup(m: PMachine; var coins: Integer);
+var
+  locked, unlocked: TState;
+begin
+  locked := procedure(mm: PMachine; input: Integer);
+  begin
+    if input = 0 then
+    begin
+      coins := coins + 1;
+      writeln('coin -> unlocked');
+      mm^.state := unlocked;
+    end
+    else
+      writeln('push ignored (locked)');
+  end;
+  unlocked := procedure(mm: PMachine; input: Integer);
+  begin
+    if input = 1 then
+    begin
+      mm^.passes := mm^.passes + 1;
+      writeln('push -> locked');
+      mm^.state := locked;
+    end
+    else
+    begin
+      coins := coins + 1;
+      writeln('extra coin');
+    end;
+  end;
+  m^.state := locked;
+end;
+
+var
+  pm: PMachine;
+  coins, i: Integer;
+  ins: array[0..6] of Integer;
+begin
+  ins[0] := 1; ins[1] := 0; ins[2] := 0; ins[3] := 1;
+  ins[4] := 1; ins[5] := 0; ins[6] := 1;
+  new(pm);
+  pm^.passes := 0;
+  coins := 0;
+  Setup(pm, coins);
+  for i := 0 to 6 do
+    pm^.Feed(ins[i]);
+  writeln('coins=', coins, ' passes=', pm^.passes);
+  dispose(pm);
+end.

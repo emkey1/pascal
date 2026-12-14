@@ -1,0 +1,50 @@
+program P165;
+{ spawned closures that spawn two child closures of their own, join them, and merge the leaf results }
+
+procedure Run;
+var
+  a, b, parent, tids: array[1..3] of integer;
+  i, total: integer;
+
+  procedure Launch(p: integer);
+  begin
+    tids[p] := spawn(procedure
+                     var ta, tb: integer;
+                     begin
+                       ta := spawn(procedure
+                                   begin
+                                     a[p] := p * 10;
+                                   end);
+                       tb := spawn(procedure
+                                   begin
+                                     b[p] := p * 100;
+                                   end);
+                       join ta;
+                       join tb;
+                       parent[p] := a[p] + b[p];
+                     end);
+  end;
+
+begin
+  for i := 1 to 3 do
+  begin
+    a[i] := 0;
+    b[i] := 0;
+    parent[i] := 0;
+  end;
+  for i := 1 to 3 do
+    Launch(i);
+  for i := 1 to 3 do
+    join tids[i];
+  total := 0;
+  for i := 1 to 3 do
+  begin
+    writeln('parent ', i, ': ', a[i], ' + ', b[i], ' = ', parent[i]);
+    total := total + parent[i];
+  end;
+  writeln('total = ', total);
+end;
+
+begin
+  Run;
+end.

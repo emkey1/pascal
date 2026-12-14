@@ -1,0 +1,58 @@
+program P144;
+// tests: iterator records whose HasNext/Next fields are closures sharing captured state; adapter wrapping another iterator
+type
+  TBoolFn = function: Boolean;
+  TIntFn = function: Integer;
+  TIter = record
+    hasNext: TBoolFn;
+    next: TIntFn;
+  end;
+
+function Range(lo, hi: Integer): TIter;
+var
+  cur: Integer;
+  it: TIter;
+begin
+  cur := lo;
+  it.hasNext := function: Boolean;
+  begin
+    Result := cur <= hi;
+  end;
+  it.next := function: Integer;
+  begin
+    Result := cur;
+    cur := cur + 1;
+  end;
+  Result := it;
+end;
+
+function Squares(src: TIter): TIter;
+var
+  it: TIter;
+begin
+  it.hasNext := src.hasNext;
+  it.next := function: Integer;
+  var v: Integer;
+  begin
+    v := src.next();
+    Result := v * v;
+  end;
+  Result := it;
+end;
+
+var
+  sq, e, r: TIter;
+  s: Integer;
+begin
+  sq := Squares(Range(1, 5));
+  while sq.hasNext() do
+    writeln('item ', sq.next());
+  e := Range(3, 2);
+  writeln('empty=', e.hasNext);
+  r := Range(1, 10);
+  s := 0;
+  while r.hasNext do
+    s := s + r.next();
+  writeln('sum=', s);
+  writeln('after=', r.hasNext);
+end.

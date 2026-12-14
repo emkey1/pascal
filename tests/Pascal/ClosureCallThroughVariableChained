@@ -1,0 +1,36 @@
+program P125;
+// currying: Curry(1)(2)(3) and partial application kept in variables
+type
+  TF1 = function(c: Integer): Integer;
+  TF2 = function(b: Integer): TF1;
+
+function Curry(a: Integer): TF2;
+begin
+  Result := function(b: Integer): TF1;
+  begin
+    Result := function(c: Integer): Integer;
+    begin
+      Result := a * 100 + b * 10 + c;
+    end;
+  end;
+end;
+
+procedure Main;
+var
+  f2: TF2;
+  f1: TF1;
+begin
+  writeln(Curry(1)(2)(3));
+  f2 := Curry(4);
+  f1 := f2(5);
+  writeln(f1(6));
+  writeln(f1(7));
+  writeln(f2(0)(0));
+  writeln(Curry(9)(8)(7));
+  f1 := Curry(2)(2);
+  writeln(f1(2));
+end;
+
+begin
+  Main;
+end.

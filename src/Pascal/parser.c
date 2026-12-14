@@ -4560,6 +4560,10 @@ AST* compoundStatement(Parser *parser) {
             break; // Found the end of this compound statement
         }
         if (parser->current_token->type == TOKEN_PERIOD) {
+             /* `begin ... .` without END: an error, as in Free Pascal. It
+              * used to end the block and, mid-program, the program, dropping
+              * the rest without a word. */
+             errorParser(parser, "Expected END, found '.'");
              break;
         }
 
@@ -4578,12 +4582,14 @@ AST* compoundStatement(Parser *parser) {
                  break;
              }
              if (parser->current_token->type == TOKEN_PERIOD) {
+                 errorParser(parser, "Expected END, found '.'");
                  break;
              }
 
         } else if (parser->current_token->type == TOKEN_END) {
             break;
         } else if (parser->current_token->type == TOKEN_PERIOD) {
+             errorParser(parser, "Expected ';' or END, found '.'");
              break;
         }
          else {
@@ -4612,11 +4618,11 @@ AST* compoundStatement(Parser *parser) {
     } // End while(1)
 
     // After the loop, consume the END token (unless it was program end '.')
-    if (parser->current_token->type != TOKEN_PERIOD) {
+    {
        if (parser->current_token->type == TOKEN_END) {
           eat(parser, TOKEN_END);
-       } else {
-           errorParser(parser, "Expected END or '.'");
+       } else if (parser->current_token->type != TOKEN_PERIOD) {
+           errorParser(parser, "Expected END");
        }
     }
     return node;
@@ -5046,6 +5052,67 @@ static AST *pascalRewriteIncludeExclude(Parser *parser, AST *node) {
     return assignNode;
 }
 
+/* Moves an argument list's expressions into call's children. */
+static void moveArgsIntoCall(AST *call, AST *args) {
+    if (args && args->type == AST_COMPOUND) {
+        for (int i = 0; i < args->child_count; i++) {
+            if (args->children[i]) { args->children[i]->parent = NULL; addChild(call, args->children[i]); }
+            args->children[i] = NULL;
+        }
+        args->child_count = 0;
+    }
+    if (args) freeAST(args);
+}
+
+/* a.Add(1).Add(2);  MakeG()();  box.Fork.Add(5);  as statements: the call
+ * just parsed goes on through `.Method(...)`, `.Method` and `(...)`, as in
+ * expressions. Before this the parser stopped at the `.`, took it for the
+ * program's final one and dropped the rest of the program without a word. */
+static AST *parseStatementCallChain(Parser *parser, AST *node) {
+    while (node && parser->current_token) {
+        if (parser->current_token->type == TOKEN_LPAREN) {
+            AST *call = newASTNode(AST_PROCEDURE_CALL, NULL);
+            setLeft(call, node);
+            node = call;
+            eat(parser, TOKEN_LPAREN);
+            if (parser->current_token && parser->current_token->type != TOKEN_RPAREN) {
+                moveArgsIntoCall(node, exprList(parser));
+            }
+            if (!parser->current_token || parser->current_token->type != TOKEN_RPAREN) {
+                errorParser(parser, "Expected ) after args");
+                return node;
+            }
+            eat(parser, TOKEN_RPAREN);
+            continue;
+        }
+        if (parser->current_token->type == TOKEN_PERIOD) {
+            Token *next = peekToken(parser);
+            bool member = next && next->type == TOKEN_IDENTIFIER;
+            if (next) freeToken(next);
+            if (!member) break;
+            eat(parser, TOKEN_PERIOD);
+            AST *call = newASTNode(AST_PROCEDURE_CALL, parser->current_token);
+            eat(parser, TOKEN_IDENTIFIER);
+            setLeft(call, node);
+            node = call;
+            if (parser->current_token && parser->current_token->type == TOKEN_LPAREN) {
+                eat(parser, TOKEN_LPAREN);
+                if (parser->current_token && parser->current_token->type != TOKEN_RPAREN) {
+                    moveArgsIntoCall(node, exprList(parser));
+                }
+                if (!parser->current_token || parser->current_token->type != TOKEN_RPAREN) {
+                    errorParser(parser, "Expected ) after args");
+                    return node;
+                }
+                eat(parser, TOKEN_RPAREN);
+            }
+            continue;
+        }
+        break;
+    }
+    return node;
+}
+
 AST *statement(Parser *parser) {
     if (!parser || !parser->current_token) {
         return newASTNode(AST_NOOP, NULL);
@@ -5221,6 +5288,13 @@ AST *statement(Parser *parser) {
                     proc_call_node_to_use->children = NULL;
                     proc_call_node_to_use->child_count = 0;
                     proc_call_node_to_use->child_capacity = 0;
+                }
+                if (has_args && parser->current_token &&
+                    (parser->current_token->type == TOKEN_PERIOD ||
+                     parser->current_token->type == TOKEN_LPAREN)) {
+                    pascalApplyDefaultArguments(parser, proc_call_node_to_use);
+                    node = parseStatementCallChain(parser, proc_call_node_to_use);
+                    break;
                 }
                 if (has_args && parser->current_token && parser->current_token->type == TOKEN_CARET) {
                     /* PWord(@b[i])^ := v: a typecast (or a call) dereferenced
