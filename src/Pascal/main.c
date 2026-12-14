@@ -50,6 +50,8 @@ static PSCAL_THREAD_LOCAL int s_vm_trace_head = 0;
 /* --bundle: where the program goes as one executable; NULL to run it. */
 static PSCAL_THREAD_LOCAL const char *s_bundle_out = NULL;
 static PSCAL_THREAD_LOCAL int s_native_flag = 0;
+/* --build: a bundle that also carries the program translated to C. */
+static PSCAL_THREAD_LOCAL int s_build_flag = 0;
 
 #ifndef PSCAL_NO_CLI_ENTRYPOINTS
 static void pascalApplyBgRedirectionFromEnv(void) {
@@ -177,9 +179,31 @@ const char *PASCAL_USAGE =
     "     --vm-trace-head=N           Trace first N VM instructions (also enabled by '{trace on}' in source).\n"
     "     --bundle [-o <out>]         Write the program as one executable (this frontend plus its bytecode)\n"
     "                                 instead of running it; <out> defaults to the source name without extension.\n"
+    "     --build [-o <out>]          As --bundle, and the program translated to C and compiled with the system\n"
+    "                                 C compiler goes in too; the executable runs that, with no compiler needed.\n"
     "   or: pascal (with no arguments to display version and usage)";
 
 static const char *const kPascalCompilerId = "pascal";
+
+/* --build, after the bundle is written from the pre-link `chunk`: link it as
+ * loading the bundle will, translate and compile it, and append the library.
+ * On failure nothing usable is left at `out`. */
+static bool pascalBuildNative(const char *out, BytecodeChunk *chunk, bool verbose) {
+    char err[256], lib[PATH_MAX + 64];
+    bool ok = true;
+    if (gPscalOptDisabled) {
+        fprintf(stderr, "--build: -O0 is not supported yet; use --bundle\n");
+        ok = false;
+    } else if (!pscalLinkGlobalSlots(chunk, err, sizeof(err))) {
+        fprintf(stderr, "--build: failed to link global slots: %s\n", err);
+        ok = false;
+    } else {
+        ok = vmNativeBuildLibrary(chunk, procedure_table, verbose, lib, sizeof(lib)) &&
+             pscalBundleAttachNative(out, lib);
+    }
+    if (!ok) unlink(out);
+    return ok;
+}
 
 void initSymbolSystem(void) {
 #ifdef DEBUG
@@ -357,6 +381,9 @@ int runProgram(const char *source, const char *programName, const char *displayN
                     if (s_bundle_out) {
                         overall_success_status = pscalBundleWrite(s_bundle_out, programName, &chunk, NULL, 0);
                         bundle_written = true;
+                        if (overall_success_status && s_build_flag) {
+                            overall_success_status = pascalBuildNative(s_bundle_out, &chunk, verbose_flag != 0);
+                        }
                     }
                 }
                 if (compilation_ok_for_vm && !bundle_written) {
@@ -637,6 +664,9 @@ int PSCAL_PASCAL_ENTRY_SYMBOL(int argc, char *argv[]) {
             bundle_out = argv[++i];
         } else if (strcmp(argv[i], "--native") == 0) {
             s_native_flag = 1;
+        } else if (strcmp(argv[i], "--build") == 0) {
+            bundle_flag = 1;
+            s_build_flag = 1;
         } else if (strncmp(argv[i], "--vm-trace-head=", 16) == 0) {
             s_vm_trace_head = atoi(argv[i] + 16);
         } else if (pscalFxIsCliFlag(argv[i])) {
@@ -695,7 +725,7 @@ int PSCAL_PASCAL_ENTRY_SYMBOL(int argc, char *argv[]) {
     }
 
     if (bundle_out && !bundle_flag) {
-        fprintf(stderr, "Error: -o names the output of --bundle.\n");
+        fprintf(stderr, "Error: -o names the output of --bundle or --build.\n");
         PAS_RETURN(EXIT_FAILURE);
     }
     if (bundle_flag) {
@@ -875,6 +905,7 @@ int PSCAL_PASCAL_ENTRY_SYMBOL(int argc, char *argv[]) {
         free(canonical_source_path);
     }
     s_bundle_out = NULL;
+    s_build_flag = 0;
     free(bundle_default_out);
     PAS_RETURN(result);
 }
@@ -897,6 +928,12 @@ static int pascalRunBundle(PscalBundle *bundle, int argc, char *argv[]) {
     initBytecodeChunk(&chunk);
     int status = EXIT_FAILURE;
     if (pscalBundleLoadChunk(bundle, &chunk)) {
+        if (bundle->native_size > 0) {
+            char err[512];
+            if (!vmNativeAttachEmbedded(&chunk, bundle->native_data, bundle->native_size, err, sizeof(err))) {
+                fprintf(stderr, "%s: %s; running in the VM.\n", argv[0], err);
+            }
+        }
         VM *vm = (VM *)calloc(1, sizeof(VM));
         if (!vm) {
             fprintf(stderr, "Out of memory while creating VM.\n");
