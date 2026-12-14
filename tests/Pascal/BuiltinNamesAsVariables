@@ -1,0 +1,30 @@
+program BuiltinNamesAsVariables;
+// tests: builtin routine names declared as globals, locals and parameters are variables, as in fpc
+var
+  odd, round, trunc, int, exp, ln, sin, lo, hi, swap, concat, val, str, upcase, frac, sqrt, chr2: integer;
+  delete, insert: boolean;
+  succ, pred: integer;
+procedure P;
+var ord, abs, length, trim: integer;
+begin
+  ord := 1; abs := 2; length := 3; trim := 4;
+  writeln(ord + abs + length + trim);
+  for length := 1 to 2 do write(length, ' ');
+  writeln;
+end;
+function F(sqr: integer): integer;
+begin F := sqr * 2 end;
+begin
+  odd := 1; round := 2; trunc := 3; int := 4; exp := 5; ln := 6; sin := 7; lo := 8; hi := 9;
+  swap := 10; concat := 11; val := 12; str := 13; upcase := 14; frac := 15; sqrt := 16;
+  delete := true; insert := false; succ := 20; pred := 21;
+  writeln(odd, round, trunc, int, exp, ln, sin, lo, hi);
+  writeln(swap, concat, val, str, upcase, frac, sqrt, succ, pred);
+  if delete and not insert then writeln('ok');
+  case round of 2: writeln('two') end;
+  for int := 1 to 3 do write(int);
+  writeln;
+  writeln(F(4));
+  P;
+  inc(odd, 5); writeln(odd);
+end.

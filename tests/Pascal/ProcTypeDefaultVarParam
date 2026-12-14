@@ -1,0 +1,5 @@
+program ProcTypeDefaultVarParam;
+// tests: a var parameter in a procedure type cannot have a default value
+type TP = procedure(var x: integer = 1);
+begin
+end.

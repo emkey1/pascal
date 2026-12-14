@@ -1,0 +1,30 @@
+program ShiftWidthsFpc;
+// tests: shr is logical with fpc's widths: arithmetic results and constants shift in 64 bits, a leading minus binds to its factor
+{$mode objfpc}
+var i, j, x: longint; c: cardinal; w: word; b: byte; si: smallint; q: int64; u: qword;
+begin
+  i := -16; j := 3; c := 4000000000; w := 65535; b := 255; si := -16; q := -16; u := 5; x := 1;
+  writeln('add ', (i + j) shr 1);
+  writeln('sub ', (i - j) shr 1);
+  writeln('mul ', (i * j) shr 1);
+  writeln('div ', (i div j) shr 1);
+  writeln('mod ', (i mod j) shr 1);
+  writeln('neg ', (-i) shr 1, ' ', (-j) shr 1);
+  writeln('and ', (i and i) shr 1);
+  writeln('or  ', (i or j) shr 1);
+  writeln('xor ', (i xor j) shr 1);
+  writeln('shl ', (i shl 1) shr 1);
+  writeln('shr ', (i shr 1) shr 1);
+  writeln('not ', (not j) shr 1);
+  writeln('cast ', longint(i) shr 1, ' ', longint(c) shr 1, ' ', cardinal(i) shr 1, ' ', longint(-16) shr 1);
+  writeln('card+ ', (c + c) shr 1, ' ', (c + j) shr 1);
+  writeln('word ', (w + w) shr 1, ' ', (b + b) shr 1, ' ', (si + si) shr 1);
+  writeln('i64 ', (q + 1) shr 1, ' ', (u + 1) shr 1, ' ', (q + u) shr 1);
+  writeln('lit ', (i + 1) shr 1, ' ', (1 + 1) shr 1);
+  writeln('negshl ', -j shl 1, ' ', -j div 2, ' ', -j mod 2, ' ', -j * 2);
+  writeln('shlw ', (i + 0) shl 40, ' ', i shl 40, ' ', j shl 33);
+  writeln('andneg ', (i + j) and $FFFFFFFFFF);
+  writeln((i + 0) shr 2, ' ', (i * 1) shr 1, ' ', integer(-16) shr 2);
+  writeln(-1 and 255, ' ', -x and 255, ' ', -1 shl 2, ' ', - 16 shr 2, ' ', -(16) shr 2, ' ', -x shr 1);
+  writeln(-7 div 2, ' ', -7 mod 3, ' ', -2.5 * 2);
+end.

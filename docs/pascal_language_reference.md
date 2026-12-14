@@ -180,6 +180,14 @@ ShortInt or SmallInt as a Longint) and an Int64 or QWord as a 64-bit one; the
 shift count is taken modulo that width, and `shr` always shifts zeros in, so
 `Longint($FCD3FDE0) shr 3` is `$1F9A7FBC` and `1 shl 63` is `$80000000`, a
 negative Longint. Shift an `Int64(1)` or a QWord to reach the upper 32 bits.
+As in Free Pascal, `+`, `-`, `*`, `div`, `mod` and unary minus give an Int64
+when their operands are narrower, so `(I + J) shr 1` shifts 64 bits even for
+two Longints, and a shift of two constants is done in 64 bits too
+(`-16 shr 2` is 4611686018427387900).
+
+A leading sign belongs to the first factor, as in Free Pascal: `-X and 255` is
+`(-X) and 255`, not `-(X and 255)`. ISO Pascal applies the sign to the whole
+term; the two readings differ only for `and`, `shl` and `shr`.
 
 A routine kept in a variable, a record field or an array element of a
 procedure type is called with its arguments after it (`Ops[i](a, b)`,
@@ -548,8 +556,11 @@ default on a `var` or `out` parameter), and every parameter after the first
 one with a default needs one too. Only trailing arguments can be left off.
 When a routine has a `forward` declaration or a unit interface declaration,
 write the defaults there; the body's header may repeat them or leave them out.
-A call through a procedure or function variable takes every argument, because
-the variable's type carries no defaults.
+A procedure or function type may give defaults the same way
+(`TLog = procedure(const S: string; Level: Integer = 1)`), and a call through
+a variable, record field or array element of that type may then leave the
+trailing arguments off. The routine stored in it does not lend its own
+defaults: a call through a type without them takes every argument.
 
 A routine is declared once in its scope; there is no overloading. A second
 procedure or function of the same name in the same scope is a compile error

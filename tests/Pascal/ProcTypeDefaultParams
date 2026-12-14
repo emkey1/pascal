@@ -1,0 +1,26 @@
+program ProcTypeDefaultParams;
+// tests: default values in procedure and function types fill a call through a variable, field or array element
+{$mode objfpc}
+type
+  TLog = procedure(const s: string; level: integer = 1);
+  TF = function(x: integer; y: integer = 10): integer;
+  TRec = record cb: TF; end;
+procedure Log(const s: string; level: integer = 1);
+begin writeln(level, ': ', s) end;
+function Add(x: integer; y: integer = 10): integer;
+begin Add := x + y end;
+function Mul(x: integer; y: integer = 10): integer;
+begin Mul := x * y end;
+var p: TLog; f: TF; r: TRec; ops: array[0..1] of TF;
+procedure Inner;
+var lp: TLog;
+begin lp := @Log; lp('inner'); lp('inner', 7) end;
+begin
+  p := @Log; f := @Add;
+  p('a'); p('b', 3);
+  writeln(f(1)); writeln(f(1, 2));
+  r.cb := @Mul; writeln(r.cb(3)); writeln(r.cb(3, 3));
+  ops[0] := @Add; ops[1] := @Mul; writeln(ops[1](4)); writeln(ops[0](4, 1));
+  Inner;
+  writeln(f(5) + f(1, 1));
+end.

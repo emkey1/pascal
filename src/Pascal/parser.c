@@ -3726,6 +3726,7 @@ AST *typeSpecifier(Parser *parser, int allowAnonymous) {
         if (parser->current_token && parser->current_token->type == TOKEN_LPAREN) {
             eat(parser, TOKEN_LPAREN);
             paramsList = newASTNode(AST_LIST, NULL);
+            bool sawTypeDefault = false;
             while (parser->current_token && parser->current_token->type != TOKEN_RPAREN) {
                 bool byRef = false;
                 bool isConst = false;
@@ -3830,6 +3831,47 @@ AST *typeSpecifier(Parser *parser, int allowAnonymous) {
                 paramDecl->by_ref = byRef ? 1 : 0;
 
                 (void)isConst;
+
+                /* A default value, `level: Integer = 1`, under the same rules
+                 * as a routine's; a call through a variable of this type that
+                 * leaves the argument off gets a copy (pascalApplyProcTypeDefaults). */
+                if (parser->current_token && parser->current_token->type == TOKEN_EQUAL) {
+                    const char *problem = NULL;
+                    if (byRef) {
+                        problem = "A var or out parameter cannot have a default value";
+                    } else if (extraNames && extraNames->child_count > 0) {
+                        problem = "A default value belongs to one parameter; declare each parameter that has one on its own";
+                    }
+                    eat(parser, TOKEN_EQUAL);
+                    AST *defaultNode = expression(parser);
+                    if (!defaultNode || defaultNode->type == AST_NOOP) {
+                        problem = "Expected a constant after '=' in parameter list";
+                    } else if (!problem && defaultNode->type != AST_NIL) {
+                        Value dv = evaluateCompileTimeValue(defaultNode);
+                        if (dv.type == TYPE_VOID || dv.type == TYPE_UNKNOWN) {
+                            problem = "A parameter's default value must be a constant";
+                        }
+                        freeValue(&dv);
+                    }
+                    if (problem) {
+                        errorParser(parser, problem);
+                        freeAST(defaultNode);
+                        if (extraNames) freeAST(extraNames);
+                        freeAST(paramDecl);
+                        freeAST(paramsList);
+                        if (kwTok) freeToken(kwTok);
+                        return NULL;
+                    }
+                    setLeft(paramDecl, defaultNode);
+                    sawTypeDefault = true;
+                } else if (sawTypeDefault) {
+                    errorParser(parser, "A parameter needs a default value, because a parameter before it has one");
+                    if (extraNames) freeAST(extraNames);
+                    freeAST(paramDecl);
+                    freeAST(paramsList);
+                    if (kwTok) freeToken(kwTok);
+                    return NULL;
+                }
 
                 addChild(paramsList, paramDecl);
                 for (int en = 0; extraNames && en < extraNames->child_count; en++) {
@@ -6774,30 +6816,13 @@ AST *expression(Parser *parser) {
 // simpleExpression ::= [ sign ] term { additive_op term }
 AST *simpleExpression(Parser *parser) {
     AST *node = NULL;
-    Token *signToken = NULL; // To store copied leading sign
-
-    // Handle optional leading sign (+ or -)
-    if (parser->current_token && (parser->current_token->type == TOKEN_PLUS || parser->current_token->type == TOKEN_MINUS)) {
-        signToken = copyToken(parser->current_token); // Copy token before eating
-        if(!signToken){EXIT_FAILURE_HANDLER();}
-        eat(parser, parser->current_token->type); // Eat original sign token
-    }
-
-    // Parse the first term
+    /* A leading sign belongs to the first factor, as in Free Pascal: -x and 255
+     * is (-x) and 255, and -1 shr 1 shifts -1. factor() parses the sign. (ISO
+     * Pascal applies it to the whole term; the two differ only for and, shl
+     * and shr.) */
     node = pascalTerm(parser);
     if (!node || node->type == AST_NOOP) {
-        // term should have reported error
-        if(signToken) freeToken(signToken); // Free sign token if unused
-        return newASTNode(AST_NOOP, NULL); // Propagate error
-    }
-
-    // Apply leading sign if present by creating a unary op node
-    if (signToken) {
-        AST *unaryNode = newASTNode(AST_UNARY_OP, signToken); // Use copied sign token
-        freeToken(signToken); // Free the copied sign token now
-        setLeft(unaryNode, node); // Link term as child
-        setTypeAST(unaryNode, node->var_type); // Tentative type, eval fixes if needed
-        node = unaryNode; // Update main node pointer
+        return newASTNode(AST_NOOP, NULL); // term reported the error
     }
 
     // Loop for additive operators (+, -, OR, XOR)
