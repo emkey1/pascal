@@ -1,0 +1,9 @@
+program FpcCurrencyCast;
+// tests: Currency(x) is a Currency value, so Round rounds its half up as fpc does
+var c: currency; r: real;
+begin
+  c := 2.5; r := 2.5;
+  writeln(Round(c), ' ', Round(Currency(2.5)), ' ', Round(Currency(r)), ' ', Round(Currency(3.5)), ' ', Round(r));
+  c := Currency(2.5); writeln(Round(c));
+  writeln(Trunc(Currency(2.75)), ' ', Round(Currency(-2.5)), ' ', Currency(7):0:2);
+end.
