@@ -263,6 +263,8 @@ int runProgram(const char *source, const char *programName, const char *displayN
 
     Lexer lexer;
     initLexer(&lexer, source);
+    /* Nodes the parse makes take the {$Q}/{$R} switches around them. */
+    pscalLexerSetNodeChecksActive(true);
     Parser parser;
     parser.lexer = &lexer;
     parser.current_token = getNextToken(&lexer);
@@ -281,6 +283,7 @@ int runProgram(const char *source, const char *programName, const char *displayN
     parser.prev_token_line = 0;
     parser.prev_token_column = 0;
     GlobalAST = buildProgramAST(&parser, &chunk);
+    pscalLexerSetNodeChecksActive(false);
     if (parser.current_token) { freeToken(parser.current_token); parser.current_token = NULL; }
 
     if (GlobalAST && GlobalAST->type == AST_PROGRAM) {

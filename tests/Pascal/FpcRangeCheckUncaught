@@ -1,0 +1,8 @@
+program FpcRangeCheckUncaught;
+{ An uncaught range check error ends the program with the value and range. }
+{$R+}
+var b: Byte; i: Integer;
+begin
+  writeln('before');
+  i := 256; b := i; writeln(b);
+end.

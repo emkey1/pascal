@@ -1,0 +1,78 @@
+program FpcRangeChecks;
+(* Range checks (R+) and overflow checks (Q+) raise ERangeError and
+   EIntOverflow, which try can catch; integer div and mod by zero raise
+   EDivByZero. Each switch holds from where it is written. As Free Pascal on
+   a 64-bit target, where integer arithmetic is worked out in 64 bits. *)
+{$mode objfpc}{$Q+}{$R+}
+uses SysUtils;
+type TSub = 1..10;
+var b1, b2: Byte; w: Word; c1, c2: Cardinal; i, j: LongInt; s: SmallInt; si: ShortInt;
+    q: Int64; u: QWord; sub: TSub; ch: Char; r: Integer; arr: array[1..3] of Integer;
+procedure T(const n: string; const v: string); begin writeln(n, ': ', v) end;
+procedure P(x: Byte); begin writeln('P got ', x) end;
+function F(x: Integer): Byte; begin F := x end;
+{$R-}{$Q-}
+function Lcg(var State: DWord): DWord;
+begin
+  State := State * 1664525 + 1013904223;   { wraps: no checks here }
+  Lcg := State;
+end;
+function Wrapped(x: LongInt): Byte; begin Wrapped := x end;
+{$R+}{$Q+}
+function Checked(x: LongInt): Byte; begin Checked := x end;
+begin
+  b1 := 200; b2 := 100; w := 60000; c1 := 4000000000; c2 := 1000000000; i := MaxInt; j := 2; s := 30000; si := 100; q := High(Int64); u := High(QWord);
+  try i := b1 + b2; T('byte+byte to longint', IntToStr(i)) except on E: Exception do T('byte+byte to longint', E.ClassName) end;
+  try b1 := b1 + b2; T('byte+byte to byte', IntToStr(b1)) except on E: Exception do T('byte+byte to byte', E.ClassName) end;
+  b1 := 200;
+  try i := w * w; T('word*word', IntToStr(i)) except on E: Exception do T('word*word', E.ClassName) end;
+  try c1 := c1 + c2; T('card+card', IntToStr(c1)) except on E: Exception do T('card+card', E.ClassName) end;
+  c1 := 4000000000;
+  try q := c1 + c2; T('card+card to int64', IntToStr(q)) except on E: Exception do T('card+card to int64', E.ClassName) end;
+  q := High(Int64);
+  try c2 := 0; c2 := c2 - 1; T('card 0-1', IntToStr(c2)) except on E: Exception do T('card 0-1', E.ClassName) end;
+  c2 := 1000000000;
+  try q := c1 * j; T('card*longint', IntToStr(q)) except on E: Exception do T('card*longint', E.ClassName) end;
+  i := MaxInt;
+  try q := i + 1; T('maxint+1 to int64', IntToStr(q)) except on E: Exception do T('maxint+1 to int64', E.ClassName) end;
+  try q := Int64(i) + 1; T('int64(maxint)+1', IntToStr(q)) except on E: Exception do T('int64(maxint)+1', E.ClassName) end;
+  try i := i * j; T('longint*longint', IntToStr(i)) except on E: Exception do T('longint*longint', E.ClassName) end;
+  i := MaxInt;
+  try s := s + s; T('smallint+smallint to smallint', IntToStr(s)) except on E: Exception do T('smallint+smallint to smallint', E.ClassName) end;
+  s := 30000;
+  try si := -si - 100; T('shortint', IntToStr(si)) except on E: Exception do T('shortint', E.ClassName) end;
+  try i := Low(LongInt); i := -i; T('-low(longint)', IntToStr(i)) except on E: Exception do T('-low(longint)', E.ClassName) end;
+  i := MaxInt;
+  try q := q + 1; T('int64 max+1', IntToStr(q)) except on E: Exception do T('int64 max+1', E.ClassName) end;
+  q := High(Int64);
+  try u := u + 1; T('qword max+1', IntToStr(u)) except on E: Exception do T('qword max+1', E.ClassName) end;
+  u := High(QWord);
+  try sub := 10; sub := sub + 1; T('subrange+1', IntToStr(sub)) except on E: Exception do T('subrange+1', E.ClassName) end;
+  try j := 11; sub := j; T('subrange := 11', IntToStr(sub)) except on E: Exception do T('subrange := 11', E.ClassName) end;
+  j := 2;
+  try b1 := 255; Inc(b1); T('inc byte 255', IntToStr(b1)) except on E: Exception do T('inc byte 255', E.ClassName) end;
+  try i := MaxInt; Inc(i); T('inc maxint', IntToStr(i)) except on E: Exception do T('inc maxint', E.ClassName) end;
+  try i := MaxInt; Inc(i, 5); T('inc maxint,5', IntToStr(i)) except on E: Exception do T('inc maxint,5', E.ClassName) end;
+  try ch := #255; Inc(ch); T('inc char', IntToStr(Ord(ch))) except on E: Exception do T('inc char', E.ClassName) end;
+  try ch := #255; ch := Succ(ch); T('succ char', IntToStr(Ord(ch))) except on E: Exception do T('succ char', E.ClassName) end;
+  try ch := Chr(j+298); T('chr(300)', IntToStr(Ord(ch))) except on E: Exception do T('chr(300)', E.ClassName) end;
+  try j := 300; ch := Chr(j); T('chr(j=300)', IntToStr(Ord(ch))) except on E: Exception do T('chr(j=300)', E.ClassName) end;
+  try j := 300; P(j); except on E: Exception do T('param byte 300', E.ClassName) end;
+  try b1 := F(300); T('result byte 300', IntToStr(b1)) except on E: Exception do T('result byte 300', E.ClassName) end;
+  try j := 7; arr[j] := 1; T('arr[7]', 'stored') except on E: Exception do T('arr[7]', E.ClassName + ' ' + E.Message) end;
+  try j := 0; i := 5 div j; T('div 0', IntToStr(i)) except on E: Exception do T('div 0', E.ClassName + ' ' + E.Message) end;
+  try j := 0; i := 5 mod j; T('mod 0', IntToStr(i)) except on E: Exception do T('mod 0', E.ClassName) end;
+  try r := Trunc(1e12+j); T('trunc 1e12 to integer', IntToStr(r)) except on E: Exception do T('trunc 1e12', E.ClassName) end;
+  try r := Round(3e9+j); T('round 3e9', IntToStr(r)) except on E: Exception do T('round 3e9', E.ClassName) end;
+  try j := -1; c1 := j; T('cardinal := -1', IntToStr(c1)) except on E: Exception do T('cardinal := -1', E.ClassName) end;
+  try q := -1; u := q; T('qword := -1', IntToStr(u)) except on E: Exception do T('qword := -1', E.ClassName) end;
+  try q := 5000000000; i := q; T('longint := 5e9', IntToStr(i)) except on E: Exception do T('longint := 5e9', E.ClassName) end;
+  try i := 5; b1 := i shl 8; T('byte := 5 shl 8', IntToStr(b1)) except on E: Exception do T('byte := shl', E.ClassName) end;
+  try b1 := Byte(300 + j); T('byte(300)', IntToStr(b1)) except on E: Exception do T('byte(300)', E.ClassName) end;
+  c1 := $DEADBEEF; Lcg(c1); writeln('lcg ', Lcg(c1));
+  writeln('wrapped ', Wrapped(300));
+  try writeln(Checked(300)) except on E: ERangeError do writeln('checked: ', E.Message) end;
+  try q := 1; for i := 1 to 70 do q := q * 2; writeln(q) except on E: EIntOverflow do writeln('loop: ', E.Message) end;
+  try i := 5; i := i div (i - 5) except on E: EIntError do writeln('EIntError catches ', E.ClassName) end;
+  writeln('end');
+end.

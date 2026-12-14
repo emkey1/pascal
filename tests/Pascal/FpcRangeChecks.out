@@ -1,0 +1,42 @@
+byte+byte to longint: 300
+byte+byte to byte: ERangeError
+word*word: ERangeError
+card+card: ERangeError
+card+card to int64: 5000000000
+card 0-1: ERangeError
+card*longint: 8000000000
+maxint+1 to int64: 2147483648
+int64(maxint)+1: 2147483648
+longint*longint: ERangeError
+smallint+smallint to smallint: ERangeError
+shortint: ERangeError
+-low(longint): ERangeError
+int64 max+1: 2147483649
+qword max+1: EIntOverflow
+subrange+1: ERangeError
+subrange := 11: ERangeError
+inc byte 255: ERangeError
+inc maxint: ERangeError
+inc maxint,5: ERangeError
+inc char: ERangeError
+succ char: ERangeError
+chr(300): ERangeError
+chr(j=300): ERangeError
+param byte 300: ERangeError
+result byte 300: ERangeError
+arr[7]: ERangeError Range check error
+div 0: EDivByZero Division by zero
+mod 0: EDivByZero
+trunc 1e12: ERangeError
+round 3e9: ERangeError
+cardinal := -1: ERangeError
+qword := -1: ERangeError
+longint := 5e9: ERangeError
+byte := shl: ERangeError
+byte(300): 43
+lcg 4125694201
+wrapped 44
+checked: Range check error
+loop: Arithmetic overflow
+EIntError catches EDivByZero
+end

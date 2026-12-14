@@ -91,8 +91,26 @@ Each of Free Pascal's other type names above is that name only while the program
 
 PSCAL Pascal has no classes, `object` types or generics. A `class` or `object` type, a generic type (`TList<T> = ...`, `specialize`) and the units built on them (`Generics.Collections`, `Generics.Defaults`, `fgl`, `Contnrs`, `Rtti`) are refused at compile time, with that reason. A record can have methods. A unit name may be dotted, and Delphi's `System.` prefix is dropped (`System.SysUtils` is `SysUtils`).
 
-Integer arithmetic wraps on overflow, as in Free Pascal by default. `{$Q+}` or
-`{$OVERFLOWCHECKS ON}` makes an overflow a run-time error.
+Integer arithmetic wraps on overflow, and a value too large for the variable
+it is stored in is cut to fit, as in Free Pascal by default. Free Pascal's
+checks turn that into an exception, as it does on a 64-bit target:
+
+* `{$R+}` (`{$RANGECHECKS ON}`): a value stored into an ordinal variable,
+  passed for an ordinal value parameter or returned as an ordinal result must
+  be in its type (`Byte`, `Word`, `LongInt`, `Cardinal`, `QWord`, a subrange),
+  or `ERangeError` is raised. So does `Inc`, `Dec` or `Chr` out of the type.
+  An explicit cast (`Byte(300)`) is not checked.
+* `{$Q+}` (`{$OVERFLOWCHECKS ON}`): an `Int64` or `QWord` `+`, `-`, `*`, `Inc`
+  or `Dec` that overflows raises `EIntOverflow`. Integer arithmetic is worked
+  out in 64 bits, so `MaxInt + 1` is 2147483648 there, and stored into a
+  `LongInt` it is a range error, not an overflow.
+
+Each switch holds from where it is written to where it is turned off
+(`{$R-}`, `{$Q-}`) or the end of the file, so a routine that relies on
+wrapping (a hash, a random generator) can turn them off around itself. A
+`try` catches these exceptions like any other; with none open the program ends
+with the value and the range. Whatever the switches, integer `div` and `mod`
+by zero raise `EDivByZero`, and an array index out of bounds `ERangeError`.
 
 **PChar.** A `PChar` is a `^Char` read as a C string, up to its `#0`. A PChar into
 a string pins the string, so writing through it changes the string; a PChar into
