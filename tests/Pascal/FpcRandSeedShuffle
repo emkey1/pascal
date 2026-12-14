@@ -1,0 +1,20 @@
+program FpcRandSeedShuffle;
+// tests: RandSeed with Random inside a function and Format, then Randomize
+{$mode objfpc}
+uses SysUtils;
+var a: array[1..10] of integer; i, j, t: integer;
+function Roll: integer;
+begin
+  Result := Random(6) + 1;
+end;
+begin
+  RandSeed := 2026;
+  for i := 1 to 10 do a[i] := i;
+  for i := 10 downto 2 do begin j := Random(i) + 1; t := a[i]; a[i] := a[j]; a[j] := t; end;
+  for i := 1 to 10 do write(a[i], ' ');
+  writeln;
+  writeln(Roll, Roll, Roll);
+  writeln(Format('%.6f', [Random]));
+  Randomize;
+  if RandSeed <> 2026 then writeln('reseeded');
+end.

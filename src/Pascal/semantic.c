@@ -1117,6 +1117,113 @@ static AST *desugarForInNode(AST *node);
  * with no status. */
 static PSCAL_THREAD_LOCAL bool gExitCodeDeclared = false;
 
+/* RandSeed: a program that names it (and declares no RandSeed of its own) gets
+ * Free Pascal's random numbers. Its reads and stores of RandSeed, and its
+ * Random and Randomize, become the __pas_randseed / __pas_mt_random builtins,
+ * which run fpc 3.2.2's Mersenne Twister. Other programs keep PSCAL's
+ * generator (owner's choice, 2026-12-14). */
+static bool declsDeclare(AST *decls, const char *name) {
+    for (int i = 0; decls && i < decls->child_count; i++) {
+        AST *child = decls->children[i];
+        if (!child) continue;
+        if (child->token && child->token->value && strcasecmp(child->token->value, name) == 0) return true;
+        if (child->type == AST_VAR_DECL) {
+            for (int j = 0; j < child->child_count; j++) {
+                AST *v = child->children[j];
+                if (v && v->token && v->token->value && strcasecmp(v->token->value, name) == 0) return true;
+            }
+        }
+    }
+    return false;
+}
+
+static bool nodeIsName(AST *n, const char *name) {
+    return n && n->token && n->token->value && strcasecmp(n->token->value, name) == 0;
+}
+
+static void randRetarget(AST *n, const char *name) {
+    int line = n->token ? n->token->line : 0;
+    Token *t = newToken(TOKEN_IDENTIFIER, name, line, 0);
+    if (n->token) freeToken(n->token);
+    n->token = t;
+    n->type = AST_PROCEDURE_CALL;
+}
+
+static AST *randSeedRead(int line) {
+    Token *t = newToken(TOKEN_IDENTIFIER, "__pas_randseed", line, 0);
+    AST *call = newASTNode(AST_PROCEDURE_CALL, t);
+    freeToken(t);
+    addChild(call, createNumberLiteral(0, TYPE_INTEGER, line));
+    addChild(call, createNumberLiteral(0, TYPE_INTEGER, line));
+    setTypeAST(call, TYPE_UINT32);
+    return call;
+}
+
+static void rewriteRandSeedUses(AST *n, bool ownRandom) {
+    if (!n) return;
+    int line = n->token ? n->token->line : 0;
+    if (n->type == AST_ASSIGN && n->left && n->left->type == AST_VARIABLE && nodeIsName(n->left, "randseed")) {
+        AST *rhs = n->right;
+        n->right = NULL;
+        freeAST(n->left);
+        n->left = NULL;
+        randRetarget(n, "__pas_randseed");
+        addChild(n, createNumberLiteral(1, TYPE_INTEGER, line));
+        addChild(n, rhs);
+        setTypeAST(n, TYPE_VOID);
+        rewriteRandSeedUses(rhs, ownRandom);
+        return;
+    }
+    if (n->type == AST_PROCEDURE_CALL && !n->left && (nodeIsName(n, "inc") || nodeIsName(n, "dec")) &&
+        n->child_count >= 1 && n->children[0] && n->children[0]->type == AST_VARIABLE &&
+        nodeIsName(n->children[0], "randseed")) {
+        bool inc = nodeIsName(n, "inc");
+        AST *step = (n->child_count >= 2) ? n->children[1] : createNumberLiteral(1, TYPE_INTEGER, line);
+        if (n->child_count >= 2) { n->children[1] = NULL; }
+        freeAST(n->children[0]);
+        n->children[0] = NULL;
+        n->child_count = 0;
+        rewriteRandSeedUses(step, ownRandom);
+        AST *sum = createBinary(inc ? TOKEN_PLUS : TOKEN_MINUS, inc ? "+" : "-", randSeedRead(line), step, line);
+        randRetarget(n, "__pas_randseed");
+        addChild(n, createNumberLiteral(1, TYPE_INTEGER, line));
+        addChild(n, sum);
+        setTypeAST(n, TYPE_VOID);
+        return;
+    }
+    if (n->type == AST_VARIABLE && nodeIsName(n, "randseed")) {
+        randRetarget(n, "__pas_randseed");
+        addChild(n, createNumberLiteral(0, TYPE_INTEGER, line));
+        addChild(n, createNumberLiteral(0, TYPE_INTEGER, line));
+        setTypeAST(n, TYPE_UINT32);
+        return;
+    }
+    if (!ownRandom && !n->left && (n->type == AST_PROCEDURE_CALL || n->type == AST_VARIABLE)) {
+        if (nodeIsName(n, "random") && n->child_count == 0) {
+            randRetarget(n, "__pas_mt_random_real");
+            setTypeAST(n, TYPE_REAL);
+            return;
+        }
+        if (nodeIsName(n, "random") && n->type == AST_PROCEDURE_CALL && n->child_count == 1) {
+            rewriteRandSeedUses(n->children[0], ownRandom);
+            randRetarget(n, "__pas_mt_random");
+            setTypeAST(n, TYPE_INT64);
+            return;
+        }
+        if (nodeIsName(n, "randomize") && n->child_count == 0) {
+            randRetarget(n, "__pas_randseed");
+            addChild(n, createNumberLiteral(2, TYPE_INTEGER, line));
+            addChild(n, createNumberLiteral(0, TYPE_INTEGER, line));
+            setTypeAST(n, TYPE_VOID);
+            return;
+        }
+    }
+    rewriteRandSeedUses(n->left, ownRandom);
+    rewriteRandSeedUses(n->right, ownRandom);
+    rewriteRandSeedUses(n->extra, ownRandom);
+    for (int i = 0; i < n->child_count; i++) rewriteRandSeedUses(n->children[i], ownRandom);
+}
+
 static bool astNamesVariable(AST *node, const char *name) {
     if (!node) return false;
     if (node->type == AST_VARIABLE && node->token && node->token->value &&
@@ -2525,6 +2632,13 @@ void pascalPerformSemanticAnalysis(AST *root) {
         }
         if (!declared && forInDeclareHidden(decls, "exitcode", TYPE_INTEGER, 0)) {
             gExitCodeDeclared = true;
+        }
+    }
+    if (mainBlock && !lookupGlobalSymbol("randseed") && astNamesVariable(mainBlock, "RandSeed")) {
+        AST *decls = getDeclsCompound(root);
+        if (!declsDeclare(decls, "RandSeed")) {
+            bool ownRandom = declsDeclare(decls, "Random") || declsDeclare(decls, "Randomize");
+            rewriteRandSeedUses(mainBlock, ownRandom);
         }
     }
     gProgramRoot = desugarNode(root, TYPE_VOID, THROW_MODE_RETURN);

@@ -1,0 +1,29 @@
+program FpcRandSeed;
+// tests: a program that names RandSeed gets Free Pascal 3.2.2's Random sequence, reseeding and not-RandSeed included
+var i: integer; q: int64; s: cardinal; x: real;
+procedure Show;
+var k: integer;
+begin
+  for k := 1 to 5 do write(Random(100), ' ');
+  writeln;
+end;
+begin
+  RandSeed := 42;
+  Show;
+  writeln('seed now ', RandSeed);
+  RandSeed := 42;
+  Show;
+  RandSeed := 12345;
+  q := 1000000000000;
+  writeln(Random(q), ' ', Random(-10), ' ', Random(1));
+  x := Random; writeln(x:0:10);
+  writeln(Random:0:10);
+  s := RandSeed; writeln(s);
+  Inc(RandSeed); writeln(RandSeed);
+  Inc(RandSeed, 10); Dec(RandSeed);
+  for i := 1 to 3 do write(Random(6) + 1, ' ');
+  writeln;
+  RandSeed := 0;
+  for i := 1 to 700 do q := Random(1000);
+  writeln(q, ' ', Random(2147483647));
+end.
