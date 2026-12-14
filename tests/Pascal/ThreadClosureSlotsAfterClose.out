@@ -1,0 +1,12 @@
+slot 1: 1,2,3,4,5
+  avg=3.0 len=2000 first=A last=A
+slot 2: 2,4,6,8,10
+  avg=6.0 len=2000 first=B last=B
+slot 3: 3,6,9,12,15
+  avg=9.0 len=2000 first=C last=C
+slot 4: 4,8,12,16,20
+  avg=12.0 len=2000 first=D last=D
+slot 5: 5,10,15,20,25
+  avg=15.0 len=2000 first=E last=E
+slot 6: 6,12,18,24,30
+  avg=18.0 len=2000 first=F last=F

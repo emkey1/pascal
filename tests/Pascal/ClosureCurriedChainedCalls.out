@@ -1,0 +1,14 @@
+m(3)=9
+m(4)=16
+m(3)=9
+m(5) failed: no multiples of 5: 5
+m(5) failed: no multiples of 5: 5
+m(4)=16
+m(7)=49
+m(3)=9
+evals=5 hits=3
+curry 123
+curry 124
+curry 987
+curry failed: sum 120 over 100
+curry 125

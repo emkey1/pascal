@@ -1,0 +1,70 @@
+program P64;
+{ tokenizer: predicate closure over a set; break/continue/exit inside try/finally inside for-in }
+type
+  TPred = function(c: Char): Boolean;
+
+var
+  steps: Integer;
+
+function MakePred(delims: set of Char): TPred;
+begin
+  Result := function(c: Char): Boolean;
+  begin
+    Result := c in delims;
+  end;
+end;
+
+procedure Tokenize(const s: string; isDelim: TPred; maxTok: Integer);
+var
+  c: Char;
+  cur: string;
+  n: Integer;
+begin
+  cur := '';
+  n := 0;
+  steps := 0;
+  for c in s do
+  begin
+    try
+      if c = '#' then
+        break;
+      if isDelim(c) then
+      begin
+        if cur <> '' then
+        begin
+          n := n + 1;
+          writeln('tok ', n, ': ', cur);
+          cur := '';
+          if n >= maxTok then
+          begin
+            writeln('limit');
+            exit;
+          end;
+        end;
+        continue;
+      end;
+      cur := cur + c;
+    finally
+      steps := steps + 1;
+    end;
+  end;
+  if cur <> '' then
+    writeln('tail: ', cur);
+end;
+
+var
+  p, q: TPred;
+begin
+  p := MakePred([',', ';', ' ']);
+  q := MakePred([';']);
+  Tokenize('ab,cd;;ef, gh#zz', p, 10);
+  writeln('steps=', steps);
+  Tokenize('ab,cd;;ef, gh#zz', p, 2);
+  writeln('steps=', steps);
+  Tokenize('x;y', q, 5);
+  writeln('steps=', steps);
+  Tokenize('a b;c d', q, 5);
+  writeln('steps=', steps);
+  Tokenize('', q, 5);
+  writeln('steps=', steps);
+end.

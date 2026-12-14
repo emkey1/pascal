@@ -1,0 +1,92 @@
+program P57;
+// tests: payroll over mixed base and derived records behind one interface; overrides in two derived types, one derived type inherits all methods
+type
+  IPayable = interface
+    function Pay: Integer;
+    function Who: string;
+  end;
+
+  PEmployee = ^TEmployee;
+  TEmployee = record
+    name: string;
+    base: Integer;
+    function Pay: Integer; virtual;
+    function Who: string; virtual;
+  end;
+
+  PManager = ^TManager;
+  TManager = record
+    inherit TEmployee;
+    bonus: Integer;
+    function Pay: Integer; virtual;
+  end;
+
+  PIntern = ^TIntern;
+  TIntern = record
+    inherit TEmployee;
+    function Pay: Integer; virtual;
+  end;
+
+  PEngineer = ^TEngineer;
+  TEngineer = record
+    inherit TEmployee;
+    level: Integer;
+  end;
+
+function TEmployee.Pay: Integer;
+var p: PEmployee;
+begin
+  p := myself;
+  Pay := p^.base;
+end;
+
+function TEmployee.Who: string;
+var p: PEmployee;
+begin
+  p := myself;
+  Who := p^.name;
+end;
+
+function TManager.Pay: Integer;
+var p: PManager;
+begin
+  p := myself;
+  Pay := p^.base + p^.bonus;
+end;
+
+function TIntern.Pay: Integer;
+var p: PIntern;
+begin
+  p := myself;
+  Pay := p^.base div 2;
+end;
+
+var
+  staff: array[0..3] of IPayable;
+  e: PEmployee;
+  m: PManager;
+  n: PIntern;
+  g: PEngineer;
+  i, total, amount: Integer;
+begin
+  new(e); e^.name := 'Alice'; e^.base := 1000;
+  new(m); m^.name := 'Bob'; m^.base := 2000; m^.bonus := 500;
+  new(n); n^.name := 'Cara'; n^.base := 1000;
+  new(g); g^.name := 'Dan'; g^.base := 1800; g^.level := 3;
+  staff[0] := IPayable(e);
+  staff[1] := IPayable(m);
+  staff[2] := IPayable(n);
+  staff[3] := IPayable(g);
+  total := 0;
+  for i := 0 to 3 do
+  begin
+    amount := staff[i].Pay;
+    writeln(staff[i].Who, ': ', amount);
+    total := total + amount;
+  end;
+  writeln('total=', total);
+  m^.bonus := 0;
+  n^.base := 3001;
+  writeln('Bob now ', staff[1].Pay, ', Cara now ', staff[2].Pay);
+  writeln('Dan level ', g^.level, ' direct pay ', g^.Pay);
+end.

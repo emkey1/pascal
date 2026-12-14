@@ -674,7 +674,10 @@ static void pascalApplyDefaultArguments(Parser *parser, AST *call) {
         AST *param = decl->children[i];
         if (!arg || arg->type != AST_SET || !param || param->type != AST_VAR_DECL) continue;
         AST *ptype = param->right;
-        if (!ptype || ptype->type != AST_ARRAY_TYPE || ptype->child_count != 0) continue;
+        /* `set of T` shares the ARRAY_TYPE node, marked TYPE_SET: its
+         * argument stays a set. */
+        if (!ptype || ptype->type != AST_ARRAY_TYPE || ptype->child_count != 0 ||
+            ptype->var_type == TYPE_SET) continue;
         bool has_range = false;
         for (int k = 0; k < arg->child_count; k++) {
             if (arg->children[k] && arg->children[k]->type == AST_SUBRANGE) has_range = true;
@@ -4557,6 +4560,10 @@ AST* compoundStatement(Parser *parser) {
             break; // Found the end of this compound statement
         }
         if (parser->current_token->type == TOKEN_PERIOD) {
+             /* `begin ... .` without END: an error, as in Free Pascal. It
+              * used to end the block and, mid-program, the program, dropping
+              * the rest without a word. */
+             errorParser(parser, "Expected END, found '.'");
              break;
         }
 
@@ -4575,12 +4582,14 @@ AST* compoundStatement(Parser *parser) {
                  break;
              }
              if (parser->current_token->type == TOKEN_PERIOD) {
+                 errorParser(parser, "Expected END, found '.'");
                  break;
              }
 
         } else if (parser->current_token->type == TOKEN_END) {
             break;
         } else if (parser->current_token->type == TOKEN_PERIOD) {
+             errorParser(parser, "Expected ';' or END, found '.'");
              break;
         }
          else {
@@ -4609,11 +4618,11 @@ AST* compoundStatement(Parser *parser) {
     } // End while(1)
 
     // After the loop, consume the END token (unless it was program end '.')
-    if (parser->current_token->type != TOKEN_PERIOD) {
+    {
        if (parser->current_token->type == TOKEN_END) {
           eat(parser, TOKEN_END);
-       } else {
-           errorParser(parser, "Expected END or '.'");
+       } else if (parser->current_token->type != TOKEN_PERIOD) {
+           errorParser(parser, "Expected END");
        }
     }
     return node;
@@ -5043,6 +5052,67 @@ static AST *pascalRewriteIncludeExclude(Parser *parser, AST *node) {
     return assignNode;
 }
 
+/* Moves an argument list's expressions into call's children. */
+static void moveArgsIntoCall(AST *call, AST *args) {
+    if (args && args->type == AST_COMPOUND) {
+        for (int i = 0; i < args->child_count; i++) {
+            if (args->children[i]) { args->children[i]->parent = NULL; addChild(call, args->children[i]); }
+            args->children[i] = NULL;
+        }
+        args->child_count = 0;
+    }
+    if (args) freeAST(args);
+}
+
+/* a.Add(1).Add(2);  MakeG()();  box.Fork.Add(5);  as statements: the call
+ * just parsed goes on through `.Method(...)`, `.Method` and `(...)`, as in
+ * expressions. Before this the parser stopped at the `.`, took it for the
+ * program's final one and dropped the rest of the program without a word. */
+static AST *parseStatementCallChain(Parser *parser, AST *node) {
+    while (node && parser->current_token) {
+        if (parser->current_token->type == TOKEN_LPAREN) {
+            AST *call = newASTNode(AST_PROCEDURE_CALL, NULL);
+            setLeft(call, node);
+            node = call;
+            eat(parser, TOKEN_LPAREN);
+            if (parser->current_token && parser->current_token->type != TOKEN_RPAREN) {
+                moveArgsIntoCall(node, exprList(parser));
+            }
+            if (!parser->current_token || parser->current_token->type != TOKEN_RPAREN) {
+                errorParser(parser, "Expected ) after args");
+                return node;
+            }
+            eat(parser, TOKEN_RPAREN);
+            continue;
+        }
+        if (parser->current_token->type == TOKEN_PERIOD) {
+            Token *next = peekToken(parser);
+            bool member = next && next->type == TOKEN_IDENTIFIER;
+            if (next) freeToken(next);
+            if (!member) break;
+            eat(parser, TOKEN_PERIOD);
+            AST *call = newASTNode(AST_PROCEDURE_CALL, parser->current_token);
+            eat(parser, TOKEN_IDENTIFIER);
+            setLeft(call, node);
+            node = call;
+            if (parser->current_token && parser->current_token->type == TOKEN_LPAREN) {
+                eat(parser, TOKEN_LPAREN);
+                if (parser->current_token && parser->current_token->type != TOKEN_RPAREN) {
+                    moveArgsIntoCall(node, exprList(parser));
+                }
+                if (!parser->current_token || parser->current_token->type != TOKEN_RPAREN) {
+                    errorParser(parser, "Expected ) after args");
+                    return node;
+                }
+                eat(parser, TOKEN_RPAREN);
+            }
+            continue;
+        }
+        break;
+    }
+    return node;
+}
+
 AST *statement(Parser *parser) {
     if (!parser || !parser->current_token) {
         return newASTNode(AST_NOOP, NULL);
@@ -5218,6 +5288,13 @@ AST *statement(Parser *parser) {
                     proc_call_node_to_use->children = NULL;
                     proc_call_node_to_use->child_count = 0;
                     proc_call_node_to_use->child_capacity = 0;
+                }
+                if (has_args && parser->current_token &&
+                    (parser->current_token->type == TOKEN_PERIOD ||
+                     parser->current_token->type == TOKEN_LPAREN)) {
+                    pascalApplyDefaultArguments(parser, proc_call_node_to_use);
+                    node = parseStatementCallChain(parser, proc_call_node_to_use);
+                    break;
                 }
                 if (has_args && parser->current_token && parser->current_token->type == TOKEN_CARET) {
                     /* PWord(@b[i])^ := v: a typecast (or a call) dereferenced
@@ -6047,6 +6124,15 @@ static AST *parseAnonymousSpawnProcedure(Parser *parser) {
     HashTable *outer_table = current_procedure_table;
     HashTable *my_table = pushProcedureTable();
     AST *saved_routine = parser->current_routine;
+    // The literal sits in the enclosing routine's body, where that routine's
+    // declaration section is no longer an open scope: open it again, so its
+    // variables (a local named `pos`, say) hide built-ins of the same name
+    // inside the literal as they do outside it.
+    int literal_scope_at = parser->open_scope_count++;
+    if (literal_scope_at < (int)(sizeof(parser->open_scopes) / sizeof(parser->open_scopes[0]))) {
+        parser->open_scopes[literal_scope_at].routine = saved_routine;
+        parser->open_scopes[literal_scope_at].decls = declarationsNode;
+    }
     parser->current_routine = node;
     parser->routine_depth++;
     int outer_constants = compilerConstantsEnterRoutine();
@@ -6062,6 +6148,7 @@ static AST *parseAnonymousSpawnProcedure(Parser *parser) {
     compilerConstantsLeaveRoutine(outer_constants);
     parser->routine_depth--;
     parser->current_routine = saved_routine;
+    parser->open_scope_count--;
     node->symbol_table = (Symbol*)my_table;
     popProcedureTable(false);
 
@@ -6150,16 +6237,34 @@ static AST *parseAnonymousRoutineLiteral(Parser *parser) {
         node->var_type = returnType->var_type;
     }
 
-    if (!parser->current_token || parser->current_token->type != TOKEN_SEMICOLON) {
-        errorParser(parser, "Expected ';' after anonymous routine literal header");
+    // The ';' after the header is optional: Delphi writes none
+    // (`procedure begin ... end`, `function(x: Integer): Integer var t: ...`),
+    // as PSCAL's own spawn(procedure begin ... end) does.
+    if (parser->current_token && parser->current_token->type == TOKEN_SEMICOLON) {
+        eat(parser, TOKEN_SEMICOLON);
+    } else if (!parser->current_token ||
+               (parser->current_token->type != TOKEN_BEGIN &&
+                parser->current_token->type != TOKEN_VAR &&
+                parser->current_token->type != TOKEN_CONST &&
+                parser->current_token->type != TOKEN_TYPE &&
+                parser->current_token->type != TOKEN_LABEL)) {
+        errorParser(parser, "Expected ';', a declaration or BEGIN after anonymous routine literal header");
         freeAST(node);
         return NULL;
     }
-    eat(parser, TOKEN_SEMICOLON);
 
     HashTable *outer_table = current_procedure_table;
     HashTable *my_table = pushProcedureTable();
     AST *saved_routine = parser->current_routine;
+    // The literal sits in the enclosing routine's body, where that routine's
+    // declaration section is no longer an open scope: open it again, so its
+    // variables (a local named `pos`, say) hide built-ins of the same name
+    // inside the literal as they do outside it.
+    int literal_scope_at = parser->open_scope_count++;
+    if (literal_scope_at < (int)(sizeof(parser->open_scopes) / sizeof(parser->open_scopes[0]))) {
+        parser->open_scopes[literal_scope_at].routine = saved_routine;
+        parser->open_scopes[literal_scope_at].decls = declarationsNode;
+    }
     parser->current_routine = node;
     parser->routine_depth++;
     int outer_constants = compilerConstantsEnterRoutine();
@@ -6179,6 +6284,7 @@ static AST *parseAnonymousRoutineLiteral(Parser *parser) {
     compilerConstantsLeaveRoutine(outer_constants);
     parser->routine_depth--;
     parser->current_routine = saved_routine;
+    parser->open_scope_count--;
     node->symbol_table = (Symbol*)my_table;
     popProcedureTable(false);
 
@@ -7203,6 +7309,30 @@ AST *factor(Parser *parser) {
                 }
                 // <<<< MODIFICATION END >>>>
             }
+        /* Curry(9)(8)(7), MakeCounter()(): calling the procedure value a
+         * call returns, as `Ops[i](a, b)` calls an element: a nameless call
+         * whose callee is left. */
+        while (node && node->type == AST_PROCEDURE_CALL && parser->current_token &&
+               parser->current_token->type == TOKEN_LPAREN) {
+            AST* callNode = newASTNode(AST_PROCEDURE_CALL, NULL);
+            setLeft(callNode, node);
+            node = callNode;
+            eat(parser, TOKEN_LPAREN);
+            if (parser->current_token && parser->current_token->type != TOKEN_RPAREN) {
+                AST* args = exprList(parser);
+                if (!args || args->type == AST_NOOP) { errorParser(parser, "Bad arg list"); return node; }
+                if (args->type == AST_COMPOUND) {
+                    for (int i = 0; i < args->child_count; i++) {
+                        if (args->children[i]) { args->children[i]->parent = NULL; addChild(node, args->children[i]); }
+                        args->children[i] = NULL;
+                    }
+                    args->child_count = 0;
+                }
+                freeAST(args);
+            }
+            if (!parser->current_token || parser->current_token->type != TOKEN_RPAREN) { errorParser(parser, "Expected ) after args"); return node; }
+            eat(parser, TOKEN_RPAREN);
+        }
         // If lvalue returned DEREFERENCE, FIELD_ACCESS, ARRAY_ACCESS, it's used as is.
         // No immediate return needed here as lvalue consumed the relevant tokens.
         // Flow continues to end.

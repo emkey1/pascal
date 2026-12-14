@@ -1,0 +1,1 @@
+Parser error at line 3, column 13: Expected ';' or END, found '.' (found token: PERIOD)

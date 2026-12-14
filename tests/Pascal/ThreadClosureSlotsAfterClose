@@ -1,0 +1,45 @@
+program P91;
+{ each spawned closure fills only its own slot of captured arrays (strings, reals, integers); printed after join }
+
+procedure Run;
+var
+  tids: array[1..6] of integer;
+  names: array[1..6] of string;
+  fill: array[1..6] of string;
+  avg: array[1..6] of real;
+  lens: array[1..6] of integer;
+  i: integer;
+
+  procedure Launch(s: integer);
+  begin
+    tids[s] := spawn(procedure
+                     var j: integer; line: string;
+                     begin
+                       line := '';
+                       for j := 1 to 5 do
+                       begin
+                         if j > 1 then line := line + ',';
+                         line := line + IntToStr(j * s);
+                       end;
+                       names[s] := line;
+                       avg[s] := 3.0 * s;
+                       fill[s] := '';
+                       for j := 1 to 2000 do
+                         fill[s] := fill[s] + chr(64 + s);
+                       lens[s] := length(fill[s]);
+                     end);
+  end;
+
+begin
+  for i := 1 to 6 do Launch(i);
+  for i := 1 to 6 do join tids[i];
+  for i := 1 to 6 do
+  begin
+    writeln('slot ', i, ': ', names[i]);
+    writeln('  avg=', avg[i]:0:1, ' len=', lens[i], ' first=', fill[i][1], ' last=', fill[i][lens[i]]);
+  end;
+end;
+
+begin
+  Run;
+end.

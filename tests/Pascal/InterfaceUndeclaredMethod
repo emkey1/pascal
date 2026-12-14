@@ -1,0 +1,39 @@
+program P147;
+// tests: calling a method through an interface that the interface does not declare is a compile error
+type
+  IThing = interface
+    function Get: Integer;
+  end;
+
+  PThing = ^TThing;
+  TThing = record
+    v: Integer;
+    f: function: Integer;
+    function Get: Integer; virtual;
+    function Secret: Integer; virtual;
+  end;
+
+function TThing.Get: Integer;
+var p: PThing;
+begin
+  p := myself;
+  Result := p^.v;
+end;
+
+function TThing.Secret: Integer;
+var p: PThing;
+begin
+  p := myself;
+  Result := p^.v * 2;
+end;
+
+var
+  t: PThing;
+  i: IThing;
+begin
+  new(t);
+  t^.v := 21;
+  i := IThing(t);
+  writeln(i.Get);
+  writeln(i.Secret);
+end.

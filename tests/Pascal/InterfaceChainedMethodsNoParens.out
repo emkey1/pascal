@@ -1,0 +1,8 @@
+a=5 b=9 c=10
+chain=5
+a=100 b=9 c=10
+dup of c=10
+gen of a=0
+d is nil
+d is set
+c=77

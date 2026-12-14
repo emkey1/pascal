@@ -1,0 +1,109 @@
+program P39;
+// RPN calculator: tokenizer closure, operator table of function literals, shared op counter
+type
+  TTok = function: string;
+  TBin = function(a, b: Integer): Integer;
+
+function MakeTokenizer(const s: string): TTok;
+var pos: Integer;
+begin
+  pos := 1;
+  Result := function: string;
+            var tok: string;
+            begin
+              tok := '';
+              while (pos <= Length(s)) and (s[pos] = ' ') do pos := pos + 1;
+              while (pos <= Length(s)) and (s[pos] <> ' ') do
+              begin
+                tok := tok + s[pos];
+                pos := pos + 1;
+              end;
+              Result := tok;
+            end;
+end;
+
+procedure Main;
+var
+  ops: array[1..4] of TBin;
+  stack: array[1..20] of Integer;
+  sp, opCount, k: Integer;
+  exprs: array[1..4] of string;
+
+  function OpIndex(const t: string): Integer;
+  begin
+    Result := 0;
+    if Length(t) = 1 then
+      case t[1] of
+        '+': Result := 1;
+        '-': Result := 2;
+        '*': Result := 3;
+        '/': Result := 4;
+      end;
+  end;
+
+  procedure Eval(const s: string);
+  var
+    next: TTok;
+    t: string;
+    idx, b, a, r: Integer;
+  begin
+    writeln('expr: ', s);
+    sp := 0;
+    next := MakeTokenizer(s);
+    t := next();
+    while t <> '' do
+    begin
+      idx := OpIndex(t);
+      if idx = 0 then
+      begin
+        sp := sp + 1;
+        stack[sp] := StrToInt(t);
+      end
+      else
+      begin
+        b := stack[sp];
+        a := stack[sp - 1];
+        sp := sp - 2;
+        r := ops[idx](a, b);
+        sp := sp + 1;
+        stack[sp] := r;
+        writeln('  ', t, ' -> ', r);
+      end;
+      t := next();
+    end;
+    writeln('= ', stack[sp], ' (depth ', sp, ')');
+  end;
+
+begin
+  opCount := 0;
+  ops[1] := function(a, b: Integer): Integer;
+            begin
+              opCount := opCount + 1;
+              Result := a + b;
+            end;
+  ops[2] := function(a, b: Integer): Integer;
+            begin
+              opCount := opCount + 1;
+              Result := a - b;
+            end;
+  ops[3] := function(a, b: Integer): Integer;
+            begin
+              opCount := opCount + 1;
+              Result := a * b;
+            end;
+  ops[4] := function(a, b: Integer): Integer;
+            begin
+              opCount := opCount + 1;
+              Result := a div b;
+            end;
+  exprs[1] := '5 1 2 + 4 * + 3 -';
+  exprs[2] := '100 7 / 3 -';
+  exprs[3] := '  1   2 3 ';
+  exprs[4] := '8 2 - 3 -';
+  for k := 1 to 4 do Eval(exprs[k]);
+  writeln('ops executed: ', opCount);
+end;
+
+begin
+  Main;
+end.

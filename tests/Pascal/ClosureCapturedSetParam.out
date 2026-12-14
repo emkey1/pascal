@@ -1,0 +1,16 @@
+tok 1: ab
+tok 2: cd
+tok 3: ef
+tail: gh
+steps=14
+tok 1: ab
+tok 2: cd
+limit
+steps=6
+tok 1: x
+tail: y
+steps=3
+tok 1: a b
+tail: c d
+steps=7
+steps=0

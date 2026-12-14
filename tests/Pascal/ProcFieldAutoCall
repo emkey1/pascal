@@ -1,0 +1,54 @@
+program P136;
+// record of closures sharing one captured variable; record copies share the same environment
+type
+  TIntFn = function: Integer;
+  TAct = procedure;
+  TCounter = record
+    bump: TAct;
+    get: TIntFn;
+    zero: TAct;
+  end;
+
+function NewCounter(start: Integer): TCounter;
+var
+  n: Integer;
+begin
+  n := start;
+  Result.bump := procedure
+  begin
+    n := n + 1;
+  end;
+  Result.get := function: Integer;
+  begin
+    Result := n;
+  end;
+  Result.zero := procedure
+  begin
+    n := start;
+  end;
+end;
+
+procedure Main;
+var
+  a, b, c: TCounter;
+begin
+  a := NewCounter(10);
+  b := NewCounter(100);
+  a.bump();
+  a.bump();
+  b.bump();
+  writeln('a=', a.get(), ' b=', b.get());
+  a.zero();
+  writeln('a=', a.get());
+  c := a;
+  c.bump();
+  writeln('a=', a.get(), ' c=', c.get());
+  writeln('a.get+1=', a.get + 1);
+  b.bump;
+  b.bump;
+  writeln('b=', b.get());
+end;
+
+begin
+  Main;
+end.

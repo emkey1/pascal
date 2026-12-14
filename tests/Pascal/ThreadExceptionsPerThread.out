@@ -1,0 +1,6 @@
+good=3432 bad=568 finals=4000
+goodSum=1717716
+worker 1: EConvertError / bad 994
+worker 2: EConvertError / bad 994
+worker 3: plain / bad 994
+worker 4: plain / bad 994

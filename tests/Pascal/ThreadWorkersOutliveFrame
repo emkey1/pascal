@@ -1,0 +1,80 @@
+program P85;
+{ worker threads and closures built inside Start outlive Start's frame; main reads and updates through them after joining }
+
+type
+  TGet = function: integer;
+  TAdd = function(n: integer): integer;
+
+var
+  gTid1, gTid2: integer;
+
+procedure Start(var getter: TGet; var adder: TAdd);
+var
+  total, mid: integer;
+
+  procedure Low;
+  var i: integer;
+  begin
+    for i := 1 to 1000 do
+    begin
+      lock(mid);
+      total := total + i;
+      unlock(mid);
+    end;
+  end;
+
+  procedure High;
+  var i: integer;
+  begin
+    for i := 1001 to 2000 do
+    begin
+      lock(mid);
+      total := total + i;
+      unlock(mid);
+    end;
+  end;
+
+  function Peek: integer;
+  begin
+    lock(mid);
+    Peek := total;
+    unlock(mid);
+  end;
+
+  function Add(n: integer): integer;
+  begin
+    lock(mid);
+    total := total + n;
+    Add := total;
+    unlock(mid);
+  end;
+
+begin
+  total := 0;
+  mid := mutex();
+  gTid1 := spawn Low;
+  gTid2 := spawn High;
+  getter := @Peek;
+  adder := @Add;
+end;
+
+procedure Noise;
+var a, b, c, d, e: integer;
+begin
+  a := 11; b := 22; c := 33; d := 44; e := 55;
+  writeln('noise ', a + b + c + d + e);
+end;
+
+var
+  getv: TGet;
+  addv: TAdd;
+begin
+  Start(getv, addv);
+  Noise;
+  join gTid1;
+  join gTid2;
+  writeln('after join: ', getv());
+  writeln('add 5: ', addv(5));
+  writeln('add 5: ', addv(5));
+  writeln('peek: ', getv());
+end.

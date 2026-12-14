@@ -384,8 +384,13 @@ value and is a value itself, not something to assign to.
   end;
   ```
   These literals are lowered to generated nested routines and therefore share
-  the same closure-capture semantics as named nested routines. They are
-  currently supported only inside routines, not at top level.
+  the same closure-capture semantics as named nested routines: every capture
+  is by reference, also for a closure that outlives its routine. They are
+  currently supported only inside routines, not at top level. The `;` after
+  the header is optional (`function(x: Integer): Integer begin ... end`).
+  A call that returns a procedure value can be called at once
+  (`Curry(9)(8)(7)`, `MakeG()()`), and `f := MakeG` calls `MakeG` when it is
+  a parameterless function returning a procedure value.
   For compatibility, the parser also accepts Pascal `expr:width[:precision]`
   items inside `Format(..., [ ... ])` open-array argument lists. In that
   context the formatting still comes from the format string itself, so the
@@ -601,6 +606,11 @@ Types are defined in a `type` block.
     the derived record's storage, and the base record's fields and methods are
     promoted for member lookup on the derived record. Only a single embedded
     base is currently accepted, and it must resolve to a record type.
+
+    As in Go, a method call is bound by the static type of its receiver: a
+    call through a `^TBase` (including `myself` inside a `TBase` method) runs
+    `TBase`'s method even when the record is a `TChild` that declares its own.
+    `virtual` methods are dispatched dynamically only through an interface.
 
     Variant records are also accepted:
     ```pascal

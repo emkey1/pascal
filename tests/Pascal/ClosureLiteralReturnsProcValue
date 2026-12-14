@@ -1,0 +1,51 @@
+program P126;
+// Make()() call chains and the difference between calling Make and keeping its result
+type
+  TStep = function: Integer;
+  TMaker = function: TStep;
+
+function Make: TStep;
+var
+  n: Integer;
+begin
+  n := 0;
+  Result := function: Integer;
+  begin
+    n := n + 1;
+    Result := n;
+  end;
+end;
+
+function MakeMaker: TMaker;
+begin
+  Result := function: TStep;
+  begin
+    Result := Make();
+  end;
+end;
+
+procedure Main;
+var
+  s, t: TStep;
+  mm: TMaker;
+begin
+  writeln(Make()());
+  writeln(Make()());
+  s := Make;
+  writeln(s());
+  writeln(s());
+  writeln(s());
+  mm := MakeMaker;
+  t := mm();
+  writeln(t());
+  writeln(t());
+  writeln(mm()());
+  writeln(MakeMaker()()());
+  t := s;
+  writeln(t());
+  writeln(s());
+end;
+
+begin
+  Main;
+end.

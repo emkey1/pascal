@@ -1,0 +1,68 @@
+program P55;
+// tests: interface method returning another interface (Dup boxes a fresh heap record); clones are independent, chained calls
+type
+  IBox = interface
+    function Get: Integer;
+    procedure Put(v: Integer);
+    function Dup: IBox;
+  end;
+
+  PBox = ^TBox;
+  TBox = record
+    v: Integer;
+    gen: Integer;
+    function Get: Integer; virtual;
+    procedure Put(v: Integer); virtual;
+    function Dup: IBox; virtual;
+  end;
+
+function TBox.Get: Integer;
+var p: PBox;
+begin
+  p := myself;
+  Get := p^.v;
+end;
+
+procedure TBox.Put(v: Integer);
+var p: PBox;
+begin
+  p := myself;
+  p^.v := v;
+end;
+
+function TBox.Dup: IBox;
+var
+  p, q: PBox;
+begin
+  p := myself;
+  new(q);
+  q^.v := p^.v;
+  q^.gen := p^.gen + 1;
+  Dup := IBox(q);
+end;
+
+var
+  pa: PBox;
+  a, b, c, d: IBox;
+begin
+  new(pa);
+  pa^.v := 5;
+  pa^.gen := 0;
+  a := IBox(pa);
+  b := a.Dup;
+  b.Put(9);
+  c := b.Dup;
+  c.Put(c.Get + 1);
+  writeln('a=', a.Get, ' b=', b.Get, ' c=', c.Get);
+  writeln('chain=', a.Dup.Get);
+  a.Put(100);
+  writeln('a=', a.Get, ' b=', b.Get, ' c=', c.Get);
+  writeln('dup of c=', c.Dup.Get);
+  writeln('gen of a=', pa^.gen);
+  d := nil;
+  if d = nil then writeln('d is nil') else writeln('d is set');
+  d := c;
+  if d = nil then writeln('d is nil') else writeln('d is set');
+  d.Put(77);
+  writeln('c=', c.Get);
+end.
