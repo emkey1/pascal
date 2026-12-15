@@ -1,0 +1,2 @@
+L5: FindFirst with a search record is Free Pascal's, which PSCAL does not have. PSCAL's FindFirst(Dir) gives the first name in a directory and FindNext the next ('' at the end).
+Compilation failed with errors.

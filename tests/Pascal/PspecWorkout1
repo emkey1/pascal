@@ -1,0 +1,121 @@
+program PspecWorkout1;
+{ Bugs found by the 2026-12-15 workout of generated PSCAL Pascal programs. }
+uses mylib, strings;
+type
+  TIntArray = array of Integer;
+  TShort = string[5];
+  TShort2 = TShort;
+  TAcc = record
+    total, count: Integer;
+    procedure Add(x: Integer);
+    function Avg: Integer;
+    function Describe: string;
+  end;
+var
+  trace: string;
+  acc: TAcc;
+  t5: TShort;
+  t6: TShort2;
+  a: TIntArray;
+  grid: array[1..3, 1..3] of Integer;
+  i, j, x, y, total: Integer;
+  p: PChar;
+
+procedure TAcc.Add(x: Integer);
+begin
+  myself^.total := myself^.total + x;
+  myself^.count := myself^.count + 1;
+end;
+
+function TAcc.Avg: Integer;
+begin
+  if myself^.count = 0 then Avg := 0 else Avg := myself^.total div myself^.count;
+end;
+
+function TAcc.Describe: string;
+begin
+  Describe := IntToStr(myself^.total) + '/' + IntToStr(myself^.count);
+end;
+
+{ The program's own Add; mylib.Add is the unit's. }
+function Add(a, b: Integer): Integer;
+begin
+  Add := a * 10 + b;
+end;
+
+function Twice(n: Integer): Integer;
+begin
+  try
+    if n > 0 then Exit(n * 2);
+    Twice := -1;
+  finally
+    trace := trace + 'f' + IntToStr(n) + ' ';
+  end;
+end;
+
+function Tag(n: Integer): string;
+begin
+  try
+    try
+      Exit('t' + IntToStr(n));
+    finally
+      trace := trace + 'in ';
+    end;
+  finally
+    trace := trace + 'out ';
+  end;
+end;
+
+procedure Show(const t: string; const v: TIntArray);
+var k: Integer;
+begin
+  write(t, ':');
+  for k := 0 to High(v) do write(' ', v[k]);
+  writeln;
+end;
+
+begin
+  { Exit(value) in a try..finally runs the finally part. }
+  trace := '';
+  writeln(Twice(5), ' ', Twice(0), ' ', Tag(3));
+  writeln(trace);
+
+  { A function method named bare inside with. }
+  acc.total := 0; acc.count := 0;
+  with acc do
+  begin
+    Add(10); Add(20);
+    writeln(Describe, ' avg=', Avg);
+  end;
+
+  { Low, High and SizeOf of a string[N] through an alias. }
+  writeln(Low(t5), ' ', High(t5), ' ', Low(t6), ' ', High(t6), ' ', SizeOf(t5));
+
+  { Swap of two variables. }
+  x := 3; y := 9; Swap(x, y); writeln(x, ' ', y);
+
+  { Copy of a dynamic array passed as an array argument. }
+  SetLength(a, 6);
+  for i := 0 to 5 do a[i] := i * 10;
+  Show('tail', Copy(a, 3, 10));
+  Show('from2', Copy(a, 2));
+
+  { for-in over a row of a two-dimensional array. }
+  for i := 1 to 3 do for j := 1 to 3 do grid[i, j] := i * 10 + j;
+  total := 0;
+  for x in grid[2] do total := total + x;
+  writeln(total);
+
+  { Unit-qualified call next to the program's own routine. }
+  writeln(Add(1, 2), ' ', mylib.Add(10, 20));
+
+  { UpperCase without uses SysUtils; a literal's ToHexString digits. }
+  writeln(UpperCase('abc'), ' ', 255.ToHexString, ' ', 1000.ToHexString);
+
+  { String literals for PChar parameters. }
+  p := StrPos('hello world', 'wor');
+  writeln(StrPas(p));
+
+  { Power is Real. }
+  writeln(Power(2, 10):0:2);
+end.

@@ -1,0 +1,30 @@
+program PspecWorkoutSqlite;
+{ SQLite and JSON built-ins: a SQL error caught by try, a one-character
+  literal for a text argument, and YyjsonRead's -1 for text that is not JSON. }
+var
+  db, st, rc, doc, root: Integer;
+begin
+  db := SqliteOpen(':memory:');
+  try
+    rc := SqliteExec(db, 'SELEC 1;');
+    writeln('not reached');
+  except
+    on E: Exception do writeln('caught: ', E.Message);
+  end;
+  rc := SqliteExec(db, 'CREATE TABLE t(a TEXT);');
+  st := SqlitePrepare(db, 'INSERT INTO t VALUES (?);');
+  writeln('bind=', SqliteBindText(st, 1, 'x'));
+  writeln('step=', SqliteStep(st));
+  SqliteFinalize(st);
+  st := SqlitePrepare(db, 'SELECT a FROM t;');
+  if SqliteStep(st) = 100 then writeln('row=', SqliteColumnText(st, 0));
+  SqliteFinalize(st);
+  SqliteClose(db);
+
+  doc := YyjsonRead('{"broken": ');
+  writeln('bad doc=', doc);
+  doc := YyjsonRead('{"a": 5}');
+  root := YyjsonGetRoot(doc);
+  writeln('a=', YyjsonGetInt(YyjsonGetKey(root, 'a')));
+  YyjsonDocFree(doc);
+end.

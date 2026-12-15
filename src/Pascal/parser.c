@@ -2544,7 +2544,15 @@ static bool pascalSourceNeedsSysUtils(Parser *parser, List *unit_list) {
         "strtoint", "strtoint64", "strtointdef", "strtoint64def", "strtofloat", "strtofloatdef",
         "trystrtoint", "trystrtoint64", "trystrtofloat", "floattostr",
         "sametext", "isnan", "isinfinite", "iszero", "samevalue", "booltostr", "strtobool", "inttohex", "gettempdir", "deletefile",
-        "encodedate", "encodetime", "decodedate", "decodetime", "getlocaltime"
+        "encodedate", "encodetime", "decodedate", "decodetime", "getlocaltime",
+        /* The reference lists these as working with or without the uses. */
+        "uppercase", "lowercase", "trim", "trimleft", "trimright", "quotedstr",
+        /* Type helpers, rewritten into SysUtils routines (n.ToHexString). */
+        "tostring", "tohexstring", "toupper", "tolower", "padleft", "padright",
+        "startswith", "endswith", "indexof", "lastindexof", "indexofany", "lastindexofany",
+        "substring", "tointeger", "toint64", "todouble", "toboolean", "isempty", "countchar",
+        "quotedstring", "dequotedstring", "tochararray", "isnullorempty", "tryparse",
+        "lastdelimiter", "isnan", "isinfinity", "ispositiveinfinity", "isnegativeinfinity"
     };
     if (!parser || !parser->lexer || !parser->lexer->text) return false;
     if (unit_list) {

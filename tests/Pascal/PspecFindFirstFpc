@@ -1,0 +1,6 @@
+program PspecFindFirstFpc;
+{ Free Pascal's FindFirst with a search record is refused, not run as PSCAL's. }
+var sr: Integer;
+begin
+  sr := FindFirst('/tmp/*', 0, sr);
+end.

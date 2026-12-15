@@ -557,8 +557,9 @@ static AST *rewriteWithFieldReferences(AST *node, AST *recordExpr, AST *recordTy
     }
 
     if (node->type == AST_PROCEDURE_CALL && !node->left && node->token && node->token->value) {
-        Symbol *sym = resolveProcedureSymbolInScope(node->token->value, node, gProgramRoot);
-        if (!sym && findRecordMethod(recordType, node->token->value)) {
+        /* The with's methods are its body's innermost scope, as its
+         * fields are: they hide a routine of the same name, as in fpc. */
+        if (findRecordMethod(recordType, node->token->value)) {
             setLeft(node, copyAST(recordExpr));
         } else if (findRecordFieldDecl(recordType, node->token->value)) {
             /* Fn(x) for a field of a procedural type: a call through the
@@ -580,6 +581,15 @@ static AST *rewriteWithFieldReferences(AST *node, AST *recordExpr, AST *recordTy
                 freeAST(node);
                 return fieldAccess;
             }
+        }
+        /* A parameterless method named bare, as in `writeln(Describe)`:
+         * a call on the with's target, like Add(5) as a statement. */
+        if (findRecordMethod(recordType, node->token->value)) {
+            AST *call = newASTNode(AST_PROCEDURE_CALL, node->token);
+            setLeft(call, copyAST(recordExpr));
+            call->parent = node->parent;
+            freeAST(node);
+            return call;
         }
     }
 
@@ -1561,6 +1571,25 @@ static AST *desugarNodeInner(AST *node, VarType currentFunctionType, ThrowDesuga
         return desugarThrowNode(node, currentFunctionType, throwMode);
     }
 
+    /* PSCAL's FindFirst/FindNext take a directory and give back names;
+     * Free Pascal's search-record forms would run as something else. */
+    if (node->type == AST_PROCEDURE_CALL && !node->left && node->token && node->token->value &&
+        ((strcasecmp(node->token->value, "findfirst") == 0 && node->child_count >= 2) ||
+         (strcasecmp(node->token->value, "findnext") == 0 && node->child_count == 1 &&
+          node->children[0] && node->children[0]->var_type == TYPE_RECORD) ||
+         (strcasecmp(node->token->value, "findclose") == 0 && node->child_count == 1)) &&
+        !findStaticDeclarationInAST(node->token->value, node, gProgramRoot)) {
+        fprintf(stderr,
+                "L%d: %s with a search record is Free Pascal's, which PSCAL does not have. "
+                "PSCAL's FindFirst(Dir) gives the first name in a directory and FindNext "
+                "the next ('' at the end).\n",
+                nodeLine(node),
+                strcasecmp(node->token->value, "findfirst") == 0 ? "FindFirst"
+                : strcasecmp(node->token->value, "findnext") == 0 ? "FindNext" : "FindClose");
+        pascal_semantic_error_count++;
+        return node;
+    }
+
     /* Names Free Pascal's system unit has and the program did not declare
      * (a declared one has its type by now). */
     if (node->type == AST_VARIABLE && node->token && node->token->value &&
@@ -1722,6 +1751,24 @@ static AST *desugarNodeInner(AST *node, VarType currentFunctionType, ThrowDesuga
     if (gTryNesting > 0 && node->type == AST_PROCEDURE_CALL && node->child_count == 0 &&
         node->token && node->token->value && strcasecmp(node->token->value, "exit") == 0) {
         AST *leaving = newASTNode(AST_COMPOUND, NULL);
+        appendTryLeaves(leaving, gTryNesting, node, currentFunctionType);
+        addChild(leaving, node);
+        return leaving;
+    }
+
+    /* Exit(Value) sets the result first, then leaves the try bodies (a
+     * finally part runs and sees the result), then returns. */
+    if (gTryNesting > 0 && node->type == AST_PROCEDURE_CALL && node->child_count == 1 &&
+        currentFunctionType != TYPE_VOID && currentFunctionType != TYPE_UNKNOWN &&
+        node->token && node->token->value && strcasecmp(node->token->value, "exit") == 0 &&
+        node->children[0]) {
+        int line = nodeLine(node);
+        AST *value = node->children[0];
+        node->children[0] = NULL;
+        node->child_count = 0;
+        AST *leaving = newASTNode(AST_COMPOUND, NULL);
+        addChild(leaving, createAssignment(createVarRef("result", currentFunctionType, NULL, line),
+                                           value, line));
         appendTryLeaves(leaving, gTryNesting, node, currentFunctionType);
         addChild(leaving, node);
         return leaving;
@@ -1949,6 +1996,39 @@ static AST *desugarForInNode(AST *node) {
         }
         if (first) freeAST(first);
         if (last) freeAST(last);
+    }
+    /* A row of a multi-dimensional array, grid[2] of array[1..3, 1..3]:
+     * for i := Low to High of the next dimension do x := grid[2, i]. */
+    if (ct != TYPE_ARRAY && ct != TYPE_SET && !isString && collection->type == AST_ARRAY_ACCESS &&
+        collection->left && collection->child_count > 0) {
+        AST *at = resolveTypeAliasLocal(collection->left->type_def);
+        if (!at) at = resolveTypeAliasLocal(withTargetDeclaredType(collection->left, 0));
+        if (at && at->type == AST_TYPE_DECL && at->left) at = resolveTypeAliasLocal(at->left);
+        int used = collection->child_count;
+        AST *range = (at && at->type == AST_ARRAY_TYPE && at->child_count > used) ? at->children[used] : NULL;
+        if (range && range->type == AST_SUBRANGE && range->left && range->right) {
+            AST *decls = forInScopeDecls(node);
+            char indexName[48];
+            snprintf(indexName, sizeof(indexName), "__forin_index_%d", ++gForInCounter);
+            if (!forInDeclareHidden(decls, indexName, TYPE_INTEGER, line)) {
+                return forInError(node, "FOR ... IN is not supported here.");
+            }
+            node->left = NULL;
+            AST *element = collection;
+            addChild(element, createVarRef(indexName, TYPE_INTEGER, NULL, line));
+            setTypeAST(element, loopVar->var_type);
+            AST *loopBody = newASTNode(AST_COMPOUND, NULL);
+            addChild(loopBody, createAssignment(loopVar, element, line));
+            addChild(loopBody, body);
+            AST *loop = newASTNode(AST_FOR_TO, NULL);
+            setLeft(loop, copyAST(range->left));
+            setRight(loop, copyAST(range->right));
+            setExtra(loop, loopBody);
+            addChild(loop, createVarRef(indexName, TYPE_INTEGER, NULL, line));
+            node->extra = NULL; node->children[0] = NULL; node->child_count = 0;
+            freeAST(node);
+            return loop;
+        }
     }
     if (ct != TYPE_ARRAY && ct != TYPE_SET && !isString) {
         return forInError(node, "FOR ... IN needs an array, a set or a string to go through.");

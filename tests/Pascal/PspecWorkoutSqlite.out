@@ -1,0 +1,6 @@
+caught: SqliteExec failed (1): near "SELEC": syntax error
+bind=0
+step=101
+row=x
+bad doc=-1
+a=5
