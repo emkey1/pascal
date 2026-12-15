@@ -55,17 +55,18 @@ begin
     readln(f, i, r, c, s);
     e := ioresult;
     ok := (e = 0) and (i = 99) and (abs(r - 3.14) < 0.000001)
-      and (c = 'Z') and (s = 'hello there');
+      and (c = ' ') and (s = '  Z   hello there');
     if not ok then
     begin
       writeln('  parse details:');
       if e <> 0 then writeln('    ioresult expected 0, got ', e);
       if i <> 99 then writeln('    i expected 99, got ', i);
       if abs(r - 3.14) >= 0.000001 then writeln('    r expected ~3.14, got ', r:0:6);
-      if c <> 'Z' then writeln('    c expected Z, got ', c);
-      if s <> 'hello there' then writeln('    s expected "hello there", got "', s, '"');
+      if c <> ' ' then writeln('    c expected a blank, got ', c);
+      if s <> '  Z   hello there' then writeln('    s expected "  Z   hello there", got "', s, '"');
     end;
-    verify(ok, 'Mixed types parse (i=99, r~3.14, c=Z, s="hello there")');
+    { As in Free Pascal: a Char or string read takes the blanks after a number. }
+    verify(ok, 'Mixed types parse (i=99, r~3.14, c=blank, s="  Z   hello there")');
   end;
 
   if ok then

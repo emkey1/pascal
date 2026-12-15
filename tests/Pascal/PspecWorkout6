@@ -1,0 +1,88 @@
+program PspecWorkout6;
+{ Found by the fourth doc-fed workout (2026-12-15). }
+{$packenum 1}
+type TSmall = (s1, s2, s3);
+{$packenum 2}
+type TMid = (m1, m2);
+{$packenum 4}
+type
+  TBig = (b1, b2);
+  TCell = record q: Integer; t: string[4]; end;
+  TShelf = record cells: array[1..3] of TCell; end;
+  TRack = record id: Integer; sh: array[0..1] of TShelf; end;
+  TPt = record x, y: Integer; end;
+  TPer = record name: string[8]; pos: TPt; score: Integer; end;
+  PQ = ^TQ;
+  TQ = record
+    n: Integer;
+    procedure Push(x: Integer);
+    function Pop: Integer;
+    procedure Absorb(o: PQ);
+    procedure Twice(x: Integer);
+    procedure Assign(x: Integer);
+    procedure Reload(const path: string);
+  end;
+  TStep = function(x: Integer): Integer;
+const
+  One: TPer = (name: 'z'; pos: (x: 7; y: 8); score: 1);
+  Seed: array[1..2] of TPer = (
+    (name: 'dee'; pos: (x: 3; y: 1); score: 40),
+    (name: 'abe'; pos: (x: 0; y: 2); score: 90));
+  Width = 4;
+var
+  a, b: TQ;
+  g: TStep;
+  f: Text;
+  bf: file;
+  i, x, y, done: Integer;
+  s: string;
+  big: array[0..299] of Byte;
+  c: array[0..0] of Byte;
+
+procedure TQ.Push(x: Integer); begin n := n + x; end;
+function TQ.Pop: Integer; begin Pop := n; n := 0; end;
+procedure TQ.Absorb(o: PQ); begin Push(o^.Pop); end;
+procedure TQ.Twice(x: Integer); begin Push(x); myself^.Push(x); end;
+procedure TQ.Assign(x: Integer); begin n := x; end;
+procedure TQ.Reload(const path: string);
+var t: Text;
+begin
+  { two arguments: the standard Assign, not the method }
+  Assign(t, path); Reset(t); ReadLn(t, n); Close(t);
+end;
+
+function MkRack(n: Integer): TRack;
+var r: TRack;
+begin
+  r.id := n; r.sh[1].cells[3].t := 'ab'; r.sh[1].cells[3].q := n * 10;
+  MkRack := r;
+end;
+function Dbl(x: Integer): Integer; begin Dbl := 2 * x; end;
+function MakeStep: TStep; begin MakeStep := @Dbl; end;
+procedure Run(h: TStep); begin writeln(h(5)); end;
+
+begin
+  writeln(SizeOf(TSmall), ' ', SizeOf(TMid), ' ', SizeOf(TBig));
+  writeln(MkRack(2).id, ' ', MkRack(2).sh[1].cells[3].q, ' ', MkRack(3).sh[1].cells[3].t);
+  writeln(One.name, One.pos.x, One.pos.y, ' ', Seed[1].pos.x, ' ', Seed[2].pos.y, ' ', Seed[2].score);
+  a.n := 1; b.n := 5;
+  a.Twice(2); writeln(a.n);
+  a.Absorb(@b); writeln(a.n, ' ', b.n);
+  g := MakeStep(); writeln(g(1));
+  Run(MakeStep()); Run(MakeStep);
+  Assign(f, '/tmp/pspec_workout6.txt'); Rewrite(f);
+  WriteLn(f, '10 20 alpha'); WriteLn(f, '42'); Close(f);
+  Reset(f); Read(f, x, y); ReadLn(f, s); Close(f);
+  writeln(x, '*', y, ' [', s, '] ', Length(s));
+  b.Reload('/tmp/pspec_workout6.txt'); writeln(b.n);
+{$IF (Width shl 1) = 8}
+  writeln('shl in $IF');
+{$IFEND}
+  for i := 0 to 299 do big[i] := i mod 256;
+  Assign(bf, '/tmp/pspec_workout6.bin');
+  Rewrite(bf, 2); Close(bf);
+  Rewrite(bf); BlockWrite(bf, big, 2, done);
+  writeln(done, ' ', FileSize(bf)); Close(bf);
+  Reset(bf, 1); writeln(FileSize(bf)); Seek(bf, 255); BlockRead(bf, c, 1, done); writeln(c[0]); Close(bf);
+  Erase(bf); Erase(f);
+end.

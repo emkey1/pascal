@@ -182,10 +182,11 @@ end;
 This matters for closure-heavy OO code because interface calls seed `myself`
 before dispatch.
 
-Inside a method, a field can be read by its bare name (`Get := n * 2`) or
-through `myself` (`myself^.n`, or `p := myself; p^.n`); a local of the same
-name hides the field. Assigning to a field needs `myself^.n := ...` (a bare
-`n := ...` is `Undefined variable 'n'`). `with myself^ do` is not needed.
+Inside a method, a field can be used by its bare name (`Get := n * 2`,
+`n := 5`, `c[i] := 0`) or through `myself` (`myself^.n`, or `p := myself;
+p^.n`); a local of the same name hides the field. Another method of the
+record is called by its bare name as well (`Push(x)`). `with myself^ do` is
+not needed.
 `myself` keeps the method's receiver across a call to another record's method
 or an interface call, and can be passed in such a call's arguments
 (`other^.Attach(myself)`). Outside a method, a function method is called

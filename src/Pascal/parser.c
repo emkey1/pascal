@@ -4172,6 +4172,8 @@ AST *parseEnumDefinition(Parser *parser, Token* enumTypeNameToken) {
     }
 
     eat(parser, TOKEN_RPAREN); // eatInternal frees the ')' token
+    /* {$packenum N} in force here fixes this type's least size. */
+    node->i_val = pscalLexerPackEnum();
 
     return node; // Return the main AST_ENUM_TYPE node
 }
@@ -6577,6 +6579,7 @@ AST *enumDeclaration(Parser *parser) {
 
     // Remove the incorrect setLeft call (already done in previous fix)
 
+    node->i_val = pscalLexerPackEnum();   /* {$packenum N} in force here */
     insertType(enumToken->value, node); // Register the type name ("tmyenum") linked to the AST_ENUM_TYPE node
     return node; // Return the main AST_ENUM_TYPE node
 }

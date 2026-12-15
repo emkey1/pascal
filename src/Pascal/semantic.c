@@ -1627,6 +1627,107 @@ static AST *desugarNode(AST *node, VarType currentFunctionType, ThrowDesugarMode
     return result;
 }
 
+
+/* Inside a method T.M, a bare call of another method of T (or of M itself)
+ * is a call on the receiver, as in Free Pascal: `Push(x)` is
+ * `myself^.Push(x)`. A local, a parameter or a routine declared inside the
+ * method hides the method; a global routine of the same name does not. */
+static bool pasDeclInside(AST *decl, AST *routine) {
+    for (AST *p = decl; p; p = p->parent) {
+        if (p == routine) return true;
+    }
+    return false;
+}
+
+/* The call's argument count fits the method's parameters (defaults
+ * counted as optional). */
+static bool pasCallFitsMethod(AST *call, AST *method) {
+    int required = 0, total = 0;
+    for (int i = 0; i < method->child_count; i++) {
+        AST *p = method->children[i];
+        if (!p || p->type != AST_VAR_DECL) continue;
+        int names = p->child_count > 0 ? p->child_count : 1;
+        total += names;
+        if (!p->left) required += names;
+    }
+    return call->child_count >= required && call->child_count <= total;
+}
+
+static AST *pasMyselfDeref(int line) {
+    AST *deref = newASTNode(AST_DEREFERENCE, NULL);
+    setLeft(deref, createVarRef("myself", TYPE_POINTER, NULL, line));
+    return deref;
+}
+
+static AST *pasRewriteBareMethodCalls(AST *node, AST *routine, AST *recordType, const char *selfName) {
+    if (!node) return NULL;
+    if (node->type == AST_WITH) return node;   /* the with's own scope comes first */
+    if ((node->type == AST_PROCEDURE_CALL || node->type == AST_VARIABLE) && !node->left &&
+        node->token && node->token->value) {
+        const char *name = node->token->value;
+        bool isOwnResult = node->type == AST_VARIABLE && selfName && strcasecmp(name, selfName) == 0;
+        AST *method = isOwnResult ? NULL : findRecordMethod(recordType, name);
+        if (method && node->type == AST_PROCEDURE_CALL && !pasCallFitsMethod(node, method)) {
+            method = NULL;   /* Assign(f, name) in a method named Assign(src): the routine */
+        }
+        if (method && !findRecordFieldDecl(recordType, name)) {
+            AST *decl = findStaticDeclarationInAST(name, node, gProgramRoot ? gProgramRoot : gLoweringRoot);
+            if (!(decl && pasDeclInside(decl, routine))) {
+                if (node->type == AST_PROCEDURE_CALL) {
+                    setLeft(node, pasMyselfDeref(nodeLine(node)));
+                } else {
+                    AST *call = newASTNode(AST_PROCEDURE_CALL, node->token);
+                    setLeft(call, pasMyselfDeref(nodeLine(node)));
+                    call->parent = node->parent;
+                    freeAST(node);
+                    return call;
+                }
+            }
+        }
+    }
+    if (node->left) {
+        AST *n = pasRewriteBareMethodCalls(node->left, routine, recordType, selfName);
+        if (n != node->left) setLeft(node, n);
+    }
+    if (node->right) {
+        AST *n = pasRewriteBareMethodCalls(node->right, routine, recordType, selfName);
+        if (n != node->right) setRight(node, n);
+    }
+    if (node->extra) {
+        AST *n = pasRewriteBareMethodCalls(node->extra, routine, recordType, selfName);
+        if (n != node->extra) setExtra(node, n);
+    }
+    for (int i = 0; i < node->child_count; i++) {
+        if (!node->children[i]) continue;
+        AST *n = pasRewriteBareMethodCalls(node->children[i], routine, recordType, selfName);
+        if (n != node->children[i]) { node->children[i] = n; n->parent = node; }
+    }
+    return node;
+}
+
+static void pasRewriteMethodBody(AST *routine) {
+    if (!routine || !routine->token || !routine->token->value) return;
+    const char *fullName = routine->token->value;
+    const char *dot = strrchr(fullName, '.');
+    if (!dot || dot == fullName || !dot[1]) return;
+    char typeName[256];
+    size_t len = (size_t)(dot - fullName);
+    if (len >= sizeof(typeName)) return;
+    memcpy(typeName, fullName, len);
+    typeName[len] = '\0';
+    AST *recordType = resolveTypeAliasLocal(lookupType(typeName));
+    if (recordType && recordType->type == AST_TYPE_DECL && recordType->left) {
+        recordType = resolveTypeAliasLocal(recordType->left);
+    }
+    if (!recordType || recordType->type != AST_RECORD_TYPE) return;
+    AST *body = routine->type == AST_FUNCTION_DECL ? routine->extra : routine->right;
+    if (!body) return;
+    AST *n = pasRewriteBareMethodCalls(body, routine, recordType, dot + 1);
+    if (n != body) {
+        if (routine->type == AST_FUNCTION_DECL) setExtra(routine, n); else setRight(routine, n);
+    }
+}
+
 static AST *desugarNodeInner(AST *node, VarType currentFunctionType, ThrowDesugarMode throwMode) {
     if (node->type == AST_ASSIGN || node->type == AST_ARRAY_ACCESS ||
         node->type == AST_FIELD_ACCESS || node->type == AST_PROCEDURE_CALL) {
@@ -1767,6 +1868,9 @@ static AST *desugarNodeInner(AST *node, VarType currentFunctionType, ThrowDesuga
         addChild(node, createVarRef("exitcode", TYPE_INTEGER, NULL, nodeLine(node)));
     }
 
+    if (node->type == AST_FUNCTION_DECL || node->type == AST_PROCEDURE_DECL) {
+        pasRewriteMethodBody(node);
+    }
     if (node->type == AST_FUNCTION_DECL) {
         if (node->left) {
             AST *newLeft = desugarNode(node->left, currentFunctionType, THROW_MODE_RETURN);

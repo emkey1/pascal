@@ -22,7 +22,7 @@ Comments may also carry simple directives. Placing `override builtin` inside a c
 function Length(const S: string): Integer; // override builtin length
 ```
 
-Free Pascal's conditional compilation works as in Free Pascal: `{$IFDEF Name}`, `{$IFNDEF Name}`, `{$IF Expression}`, `{$ELSEIF Expression}`, `{$ELSE}`, `{$ENDIF}` (or `{$IFEND}`), `{$DEFINE Name}` and `{$UNDEF Name}`, also written `(*$...*)`. `{$IF}` takes integers, `not`, `and`, `or`, `xor`, comparisons, arithmetic, `defined(Name)`, `undefined(Name)`, and integer constants the program declared above it. The symbols a Free Pascal 3.2.2 compiler defines are defined: `FPC`, `VER3`, `VER3_2`, `VER3_2_2`, `FPC_VERSION` (3), `FPC_RELEASE` (2), `FPC_PATCH` (2), `FPC_FULLVERSION` (30202), `CPU64`, `ENDIAN_LITTLE`, `UNIX` and the host's (`DARWIN` or `LINUX`, `CPUAARCH64` or `CPUX86_64`), and also `PSCAL`. Text in a branch that is off is not compiled, and line numbers in messages stay those of the source. PSCAL's own `#ifdef` lines still work too.
+Free Pascal's conditional compilation works as in Free Pascal: `{$IFDEF Name}`, `{$IFNDEF Name}`, `{$IF Expression}`, `{$ELSEIF Expression}`, `{$ELSE}`, `{$ENDIF}` (or `{$IFEND}`), `{$DEFINE Name}` and `{$UNDEF Name}`, also written `(*$...*)`. `{$IF}` takes integers, `not`, `and`, `or`, `xor`, comparisons, arithmetic (`shl` and `shr` included), `defined(Name)`, `undefined(Name)`, and integer constants the program declared above it. The symbols a Free Pascal 3.2.2 compiler defines are defined: `FPC`, `VER3`, `VER3_2`, `VER3_2_2`, `FPC_VERSION` (3), `FPC_RELEASE` (2), `FPC_PATCH` (2), `FPC_FULLVERSION` (30202), `CPU64`, `ENDIAN_LITTLE`, `UNIX` and the host's (`DARWIN` or `LINUX`, `CPUAARCH64` or `CPUX86_64`), and also `PSCAL`. Text in a branch that is off is not compiled, and line numbers in messages stay those of the source. PSCAL's own `#ifdef` lines still work too.
 
 Free Pascal's assertion switch is honoured: `{$C+}` or `{$ASSERTIONS ON}` turns `Assert` on from that point, `{$C-}` or `{$ASSERTIONS OFF}` turns it off. Off is the default, as in Free Pascal, and an `Assert` written while assertions are off is not compiled at all, so its arguments are not evaluated. Other `{$...}` directives are ignored.
 
@@ -235,7 +235,9 @@ called through. A typed constant or variable may start out holding routines
 `is nested` takes nested routines that reach their enclosing routines'
 variables, and in `{$mode delphi}` and `{$mode macpas}` a routine's bare name
 passed for a procedure-type parameter (`Apply(Square, 3)`) passes the routine,
-as `@Square` does.
+as `@Square` does. A function that returns a routine of the parameter's type,
+passed as `MakeStep` or `MakeStep()`, is called and its result passed, as in
+Free Pascal.
 
 Compound assignments combine arithmetic with assignment. The parser recognises
 `+=` and `-=` and lowers them to `lhs := lhs + rhs` and `lhs := lhs - rhs`
@@ -706,7 +708,9 @@ Types are defined in a `type` block.
     no padding; `{$packrecords N}` or `{$A N}` caps each alignment at N bytes,
     `{$A-}` packs every record, and `C`, `DEFAULT` or `NORMAL` restore the
     natural layout. An enumeration takes 4 bytes, or 1 in `{$mode delphi}`;
-    `{$packenum N}` or `{$Z N}` sets it. `Move` and `FillChar` over a whole
+    `{$packenum N}` or `{$Z N}` sets it for the enumerations declared after
+    it, also inside one `type` section (a type keeps the size in force where
+    it was declared). As in Free Pascal, `{$Z 4}` with a blank is not read. `Move` and `FillChar` over a whole
     record take that size. `Integer` is 32 bits in PSCAL (16 in Free Pascal's
     default mode), so a record of `Integer` fields can be larger than there.
 
@@ -865,7 +869,11 @@ Inside a method, a field can be used by its bare name (`Get := n * 2`,
 `n := 5`, `c[i] := 0`, `Inc(count)`, `next^.v`) or through `myself`
 (`myself^.n`, or `p := myself; p^.n`); a local variable or parameter of the
 same name hides the field, and the field hides a global of that name.
-`with myself^ do` is not needed. `myself` keeps the method's receiver
+`with myself^ do` is not needed. Another method of the record, or the
+method itself, is called by its bare name too (`Push(x)` is
+`myself^.Push(x)`), as in Free Pascal; a call whose arguments do not fit the
+method (`Assign(f, Name)` in a method of a record that has an `Assign(x)`)
+calls the routine of that name. `myself` keeps the method's receiver
 across a call to another record's method or an interface call, and can be
 used in the arguments of such a call (`other^.Attach(myself)`). Outside a
 method, a function method is called through the record (`r.Dbl`, `p^.Dbl`)
@@ -1213,7 +1221,7 @@ A field can be read straight off a function's record result, as in `CurrentToken
 
 The Pascal front end exposes the PSCAL VM's built-ins, including:
 
-- File I/O: `Assign`, `Reset`, `Rewrite`, `Read`, `ReadLn`, `Write`, `WriteLn`, `Close`, `EOF`, `IOResult`, etc. `Eoln([F])` is true at a line end or the end of the file; `SeekEof([F])` and `SeekEoln([F])` first skip blanks and tabs (`SeekEof` line ends too). `Input` is a real text file: `Assign(Input, Name); Reset(Input)` redirects `Read`, `ReadLn`, `Eof` and `Eoln`. `SetTextBuf(F, Buf)` is accepted and does nothing. SysUtils' `FileRead(Handle, Buf, Count)` reads up to `Count` bytes from a host file descriptor (0 is standard input) into an array of bytes or chars and returns how many it read, or -1. `Append(f)` opens a text file for adding at the end; `Rename(f, NewName)` and `Erase(f)` work on an assigned file, and after `Rename` the file variable names `NewName`, as in Free Pascal; `Truncate` does not exist. A failed `Reset` or `Rewrite` does not end the program, whether or not `{$I-}` is written (the switch is ignored): test `IOResult`, which is 0 after success and the error code after a failure (2 for a missing file, also for `Rewrite` in a missing directory and `Rename` of a missing file); reading it clears it. `Read(f, c)` of a `Char` at a line end gives the line feed (`#10`); `Read(f, s)` of a string reads to the end of the line and leaves the line break, so a second `Read(f, s)` gives `''` until `ReadLn` moves past it. Reading a text file past its end is not an error (`IOResult` stays 0), as in Free Pascal: the variable gets `''`, 0, `False` or, for a `Char`, Ctrl-Z (`#26`); a typed file read past its end sets `IOResult` to 100. `Write(g, 1+2)` on a typed file takes any expression.
+- File I/O: `Assign`, `Reset`, `Rewrite`, `Read`, `ReadLn`, `Write`, `WriteLn`, `Close`, `EOF`, `IOResult`, etc. `Eoln([F])` is true at a line end or the end of the file; `SeekEof([F])` and `SeekEoln([F])` first skip blanks and tabs (`SeekEof` line ends too). `Input` is a real text file: `Assign(Input, Name); Reset(Input)` redirects `Read`, `ReadLn`, `Eof` and `Eoln`. `SetTextBuf(F, Buf)` is accepted and does nothing. SysUtils' `FileRead(Handle, Buf, Count)` reads up to `Count` bytes from a host file descriptor (0 is standard input) into an array of bytes or chars and returns how many it read, or -1. `Append(f)` opens a text file for adding at the end; `Rename(f, NewName)` and `Erase(f)` work on an assigned file, and after `Rename` the file variable names `NewName`, as in Free Pascal; `Truncate` does not exist. A failed `Reset` or `Rewrite` does not end the program, whether or not `{$I-}` is written (the switch is ignored): test `IOResult`, which is 0 after success and the error code after a failure (2 for a missing file, also for `Rewrite` in a missing directory and `Rename` of a missing file); reading it clears it. `Read(f, c)` of a `Char` at a line end gives the line feed (`#10`); `Read(f, s)` of a string reads to the end of the line and leaves the line break, blanks included (`Read(f, a, b); ReadLn(f, s)` on `10 20 alpha` gives `' alpha'`), and `ReadLn` of a string or a `Char` does not skip blanks either; so a second `Read(f, s)` gives `''` until `ReadLn` moves past it. Reading a text file past its end is not an error (`IOResult` stays 0), as in Free Pascal: the variable gets `''`, 0, `False` or, for a `Char`, Ctrl-Z (`#26`); a typed file read past its end sets `IOResult` to 100. `Write(g, 1+2)` on a typed file takes any expression.
 - Untyped files: a plain `File` is opened with a record size, `Reset(F, RecSize)` or `Rewrite(F, RecSize)` (128 bytes when left off, as in Free Pascal). `BlockWrite(F, Buf, Count [, Done])` and `BlockRead(F, Buf, Count [, Done])` move `Count` records of that size between the file and `Buf`, which may be an array of any element type, one element (`W[2]`), a scalar or a record, laid out as `SizeOf` lays it out; `Done` gets the number of whole records moved, fewer than `Count` at the end of the file (0 past it). A transfer stops at the end of `Buf`: it never reads or writes past a string or array. `FileSize`, `FilePos` and `Seek` count records of `RecSize`. `Rewrite(F, 1)` / `Reset(F, 1)` give a byte file.
 - String operations: `Length`, `Copy`, `Pos`, `StringOfChar`, `Concat`, `UpCase`, conversions (`IntToStr`, `RealToStr`).
   - `Delete(S, Index, Count)` removes `Count` characters from position `Index` (counting from 1), as in Free Pascal: `Delete(s, 6, 6)` on `'Hello world'` leaves `Hello`.
