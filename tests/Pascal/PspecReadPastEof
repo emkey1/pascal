@@ -1,0 +1,29 @@
+program PspecReadPastEof;
+{ Reading a text file past its end gives '' / 0 / #26 with IOResult 0, as in
+  Free Pascal; the variables used to keep their old values. }
+var
+  f: Text;
+  s: string;
+  i: Integer;
+  c: Char;
+  r: Real;
+begin
+  Assign(f, '/tmp/pscal_pspec_read_past_eof.txt');
+  Rewrite(f);
+  WriteLn(f, 'only line');
+  Close(f);
+  Reset(f);
+  ReadLn(f, s);
+  WriteLn('[', s, '] ', Eof(f));
+  s := 'old'; i := 7; c := 'q'; r := 1.5;
+  ReadLn(f, s);
+  WriteLn('readln s [', s, '] ', IOResult);
+  Read(f, i);
+  WriteLn('read i ', i, ' ', IOResult);
+  Read(f, c);
+  WriteLn('read c ', Ord(c), ' ', IOResult);
+  Read(f, r);
+  WriteLn('read r ', r:0:1, ' ', IOResult);
+  Close(f);
+  Erase(f);
+end.

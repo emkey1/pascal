@@ -1,0 +1,5 @@
+[only line] TRUE
+readln s [] 0
+read i 0 0
+read c 26 0
+read r 0.0 0
