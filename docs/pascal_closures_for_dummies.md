@@ -18,7 +18,8 @@ PSCAL Pascal now supports all of these patterns inside routines:
 The mental model is:
 
 * a nested routine that captures outer locals becomes a heap-backed closure
-* a record with `virtual` methods can be boxed behind an interface
+* a record with methods can be boxed behind an interface (`virtual` is
+  accepted and changes nothing)
 * `myself` is the implicit receiver inside record methods
 * embedded records are promoted composition, not `class` inheritance
 
@@ -82,7 +83,7 @@ example:
 
 * a local variable
 * a parameter
-* a `var` parameter
+* a `var` or `out` parameter (writes reach the caller's variable)
 
 Example:
 
@@ -144,7 +145,9 @@ A parameterless function variable, function field or method used where a
 value is wanted (an expression, a condition of `if`, `while` or `repeat`, a
 `write`/`writeln` argument) is called; where a procedure value is wanted
 (`h := g`, `if g = nil`, `g = h`) it is the routine itself. Calling a method
-an interface does not declare is a compile error.
+an interface does not declare is a compile error. Inside a function, its own
+bare name reads the result so far; write `F()` to call it again with no
+arguments.
 
 ## Closures and threads
 
@@ -179,10 +182,24 @@ end;
 This matters for closure-heavy OO code because interface calls seed `myself`
 before dispatch.
 
-Inside a method, a field is reached through `myself` (`myself^.n`, or
-`p := myself; p^.n`); a bare `n` is an undefined name. `with myself^ do` is not
-needed. Outside a method, a function method is called through the record
-(`r.Dbl`, `p^.Dbl`) and, inside `with r do`, by its bare name (`Get`).
+Inside a method, a field can be read by its bare name (`Get := n * 2`) or
+through `myself` (`myself^.n`, or `p := myself; p^.n`); a local of the same
+name hides the field. Assigning to a field needs `myself^.n := ...` (a bare
+`n := ...` is `Undefined variable 'n'`). `with myself^ do` is not needed.
+`myself` keeps the method's receiver across a call to another record's method
+or an interface call, and can be passed in such a call's arguments
+(`other^.Attach(myself)`). Outside a method, a function method is called
+through the record (`r.Dbl`, `p^.Dbl`) and, inside `with r do`, by its bare
+name (`Get`). A method called on a record variable (`r.Push(4)`) changes that
+variable through `myself^`.
+
+A method may take or return its own record type, and a method can be called on
+the record a call returns:
+
+```pascal
+writeln(s.Add(2).Add(3).Total);
+writeln(Mk(5).Total);
+```
 
 ## Closures inside records
 
@@ -386,8 +403,12 @@ destroy(sensor as TBaseSensor.fMutex);
 Right:
 
 ```pascal
-destroy((sensor as TBaseSensor).fMutex);
+destroy((sensor as TBaseSensor)^.fMutex);
 ```
+
+`as` gives the receiver pointer, so a field is read through `^`;
+`(sensor as TBaseSensor).fMutex` is refused. `with (sensor as TBaseSensor)^ do`
+works too.
 
 ### Treating embedded-record composition like `class` inheritance
 
@@ -403,6 +424,8 @@ Current limitations worth knowing:
 * an anonymous routine literal at the top of the main program is a compile
   error; make it in a routine (a closure made in a routine may use
   program-level variables and sees later changes to them)
+* closures made in a `for` loop share its one control variable: three made in
+  `for i := 1 to 3` all see 3 once the loop is over
 * a closure compares equal to another copy of itself; compared with a plain
   routine value (`h = @Five`) it is FALSE, unless it captures nothing and is
   that routine
@@ -419,8 +442,9 @@ For new PSCAL Pascal code:
 
 ## Where to read next
 
-* [go_style_closure_interface_demo.md](go_style_closure_interface_demo.md)
-  for the composition/interface walkthrough
+* the `examples/base/GoStyleClosureInterfaceDemo` example for the
+  composition/interface walkthrough (described in the PSCAL umbrella's
+  `Docs/go_style_closure_interface_demo.md`)
 * [pascal_language_reference.md](pascal_language_reference.md) for the complete
   Pascal syntax reference
 * [pascal_overview.md](pascal_overview.md) for the broad language/runtime tour

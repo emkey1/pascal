@@ -7,7 +7,7 @@ The Pascal front end tokenises source text with a hand‑written lexer that reco
 The compiler walks the AST and emits bytecode instructions into a `BytecodeChunk`. It maintains scope information for locals, loop handling, and constant pools【F:src/compiler/compiler.c†L1-L72】.
 
 ### Virtual Machine
-The VM executes the bytecode on a stack-based interpreter. It provides helper routines for stack management and debugging and integrates with built‑in procedures through a dispatch table【F:src/vm/vm.c†L1-L78】【F:src/backend_ast/builtin.c†L35-L77】.
+The VM is a stack-based bytecode virtual machine. It provides helper routines for stack management and debugging and integrates with built‑in procedures through a dispatch table【F:src/vm/vm.c†L1-L78】【F:src/backend_ast/builtin.c†L35-L77】.
 
 ## The Language
 
@@ -20,29 +20,33 @@ Pscal implements a substantial subset of classic Pascal:
 * **Free Pascal conveniences** – `AnsiString` as a name for `string`, `Pred` and `Succ`, value typecasts such as `Integer('A')` and `Char(65)`, and SysUtils conversions (`StrToInt`, `StrToIntDef`, `StrToFloat`, `FloatToStr`, …). Object Pascal (`class`, `object`, properties, generics, operator and routine overloading) is deliberately left out.
 * **Units** – separate compilation modules that export types, variables and routines.
 * **Targeted syntax extensions** – Delphi-style `for var i := ...`, record-field `for rec.field := ... do` loop control variables, implicit multi-statement `case` branches without mandatory `begin ... end`, `inherit BaseRecord;` record embedding with promoted base fields and methods, and anonymous `function`/`procedure` literals inside routines for closure-style callback construction.
-* **Threading and Synchronization** – `spawn` starts a parameterless procedure in a new thread and returns its id; `join` waits for that thread to finish. The front end also accepts `spawn(procedure begin ... end)` as a parameterless anonymous-procedure shorthand inside routines, reusing the same closure-capture machinery as nested procedures. Prefer `CreateThread(@Proc, arg)` and `WaitForThread(t)` when you need to pass a pointer argument; `WaitForThread` returns `0` on success and clears the stored status so idle workers can be reused immediately. The `Threading` unit adds helpers such as `ThreadOptionsNamed('worker')`, `SpawnBuiltinNamed('delay', 'worker')`, and `PoolSubmitNamed('delay', 'queue')` so Pascal code can forward names or queue-only flags to `ThreadSpawnBuiltin`/`ThreadPoolSubmit`, alongside simple wrappers like `ThreadStatsCount` or `ThreadStatusOk` for asynchronous monitoring (`ThreadStatsCount` counts thread-pool workers only, not threads made with `BeginThread`, `CreateThread` or `spawn`). `mutex` and `rcmutex` create standard or recursive mutexes and return ids, while `lock`, `unlock`, and `destroy` manage their lifecycle.
+* **Threading and Synchronization** – `spawn` starts a parameterless procedure in a new thread and returns its id; `join` waits for that thread to finish. The front end also accepts `spawn(procedure begin ... end)` as a parameterless anonymous-procedure shorthand inside routines, reusing the same closure-capture machinery as nested procedures. Prefer `CreateThread(@Proc, arg)` and `WaitForThread(t)` when you need to pass a pointer argument; `WaitForThread` returns `0` on success and clears the stored status so idle workers can be reused immediately. The `Threading` unit adds helpers such as `ThreadOptionsNamed('worker')` and `ThreadOptionsQueue('queue')` so Pascal code can forward names or queue-only flags to `ThreadSpawnBuiltin`/`ThreadPoolSubmit` (`ThreadPoolSubmit('delay', 10, ThreadOptionsQueue('queue'))`); `SpawnBuiltinNamed` and `PoolSubmitNamed` pass the builtin no arguments, so they suit only builtins that take none, alongside simple wrappers like `ThreadStatsCount` or `ThreadStatusOk` for asynchronous monitoring (`ThreadStatsCount` counts thread-pool workers only, not threads made with `BeginThread`, `CreateThread` or `spawn`). `mutex` and `rcmutex` create standard or recursive mutexes and return ids, while `lock`, `unlock`, and `destroy` manage their lifecycle.
 
-Examples
-- See `Examples/pascal/base/ThreadsProcPtrDemo` for a compact demonstration of:
+Examples (paths are in this repository, `examples/base/`; in the PSCAL
+umbrella they are under `components/pascal/examples/base/`)
+- `examples/base/ThreadsProcPtrDemo` is a compact demonstration of:
   - Procedure/function pointers (including indirect calls), and
   - `CreateThread(@Worker, argPtr)`/`WaitForThread(t)` passing a pointer argument.
-- `Examples/pascal/base/ClosureSafeCapture` walks through a mini league table
-  where nested procedures track team scores while staying inside the defining
-  scope, so the compiler accepts the captures.
-- `Examples/pascal/base/ClosureEscapeError` intentionally fails to compile,
-  demonstrating the "closure captures a local value that would escape its
-  lifetime" diagnostic when a delayed callback keeps stack-allocated state.
-- `Examples/pascal/base/ClosureEscapingWorkaround` shows how to enqueue
-  stateful callbacks safely by boxing the payload on the heap and passing it to
-  a global handler instead of capturing local variables.
-- `Docs/pascal_closures_for_dummies.md` collects the current closure rules,
-  anonymous routine literal support, receiver conventions, and interface/record
-  interaction in one practical guide.
-- `Docs/go_style_closure_interface_demo.md` explains how closures, embedded
+- `examples/base/ClosureSafeCapture` walks through a mini league table
+  where nested procedures track team scores inside the defining scope.
+- `examples/base/ClosureEscapeError` registers a delayed callback that
+  captures a routine's locals. It used to be refused with a closure-escape
+  error; it now compiles and runs, since captured variables move to the heap
+  and live as long as the closure.
+- `examples/base/ClosureEscapingWorkaround` shows the older way around that
+  error: boxing the payload on the heap and passing it to a global handler
+  instead of capturing local variables. Capturing the locals directly now
+  works too.
+- `examples/base/GoStyleClosureInterfaceDemo` shows how closures, embedded
   records, `myself`, and interface boxing fit PSCAL's composition-first OO
   direction.
+- [`pascal_closures_for_dummies.md`](pascal_closures_for_dummies.md), beside
+  this file, collects the current closure rules, anonymous routine literal
+  support, receiver conventions, and interface/record interaction in one
+  practical guide.
 
-Example programs: (Examples in this document can be found in Examples/Pascal/base/docs_examples)
+Example programs (the examples in this document are in
+`examples/base/docs_examples`):
 
 ```pascal
 program Demo;
@@ -232,13 +236,17 @@ ANSI terminal control compatible with Turbo Pascal’s CRT unit【F:lib/pascal/c
 ### Dos
 Provides DOS‑style file and environment operations by wrapping builtins【F:lib/pascal/dos.pl†L1-L66】.
 
-* `findFirst(Dir)` gives the first name in a directory and `findNext` the next,
-  `''` at the end. Free Pascal's `FindFirst(Path, Attr, SearchRec)` form is
-  refused with a compile error: the unit declares `SearchRec`, but no routine
-  takes it.
-* `getFAttr`, `mkDir`, `rmDir`
-* `getEnv`
-* `getDate`, `getTime`
+* `findFirst(Dir): string` gives the first name in a directory and
+  `findNext: string` the next, `''` at the end, in the directory's own order
+  (not sorted), subdirectories included, `.` and `..` left out. These are the
+  same built-ins as SysUtils' `FindFirst`/`FindNext` (also reachable as
+  `dosFindfirst`, `dosGetenv` and the like). Free Pascal's
+  `FindFirst(Path, Attr, SearchRec)` form is refused with a compile error: the
+  unit declares `SearchRec`, but no routine takes it.
+* `getFAttr(Path)`: 16 for a directory, 0 otherwise, also for a missing path.
+* `mkDir(Dir)`, `rmDir(Dir)`
+* `getEnv(Name): string`
+* `getDate(Year, Month, Day, DayOfWeek)`, `getTime(Hour, Minute, Second, Sec100)`, all `Word` variables
 * `exec`
 
 ### MathLib
@@ -261,7 +269,7 @@ Helpers exported by MathLib for common constants:
 ### mylib
 Example user unit exporting a record type and routines【F:lib/pascal/mylib.pl†L1-L40】.
 
-* `Greet(name: string)`
+* `Greet(name: string)` – prints `Hello, <name>!`
 * `Add(a, b: integer): integer`
 * `GetPi: real`
 * `TPerson` record and `GlobalCounter` variable
@@ -269,7 +277,8 @@ Example user unit exporting a record type and routines【F:lib/pascal/mylib.pl�
 ### SysUtils
 Common utility routines【F:lib/pascal/sysutils.pl†L1-L132】.
 
-* `UpperCase`, `LowerCase`, `Trim`, `QuotedStr`
+* `UpperCase`, `LowerCase`, `Trim`, `QuotedStr` (doubles a quote inside: `QuotedStr('it''s')` is `'it''''s'`), `AnsiQuotedStr(S, QuoteChar)`
+* `TStringArray` (`array of string`, what `S.Split` returns)
 * `StrToInt`, `StrToInt64`, `StrToFloat` (raise on text that is not a number), `StrToIntDef`, `StrToInt64Def`, `StrToFloatDef`, `TryStrToInt`, `TryStrToInt64`, `TryStrToFloat`, `FloatToStr`
 * `FileExists` (False for a directory, as in Free Pascal), `DirectoryExists`, `DeleteFile`, `GetTempDir`
 * `IntToHex`, `BoolToStr`/`StrToBool`, `SameText`, `SameValue`, `IsZero`, `IsNaN`, `IsInfinite`, `CurrToStr`/`StrToCurr`
@@ -289,10 +298,10 @@ end.
 ```
 
 ```
-% pascal CheckFile 
+% pascal CheckFile
 FILE NOT FOUND
 % touch data.txt
-% pascal check_file
+% pascal CheckFile
 FILE FOUND
 ```
 
@@ -306,5 +315,6 @@ Pscal offers a Pascal environment with a modular architecture, a rich set of bui
 For a complete language specification, see
 [`pascal_language_reference.md`](pascal_language_reference.md).
 For closure-heavy or interface-heavy Pascal code, see
-[`pascal_closures_for_dummies.md`](pascal_closures_for_dummies.md) and
-[`go_style_closure_interface_demo.md`](go_style_closure_interface_demo.md).
+[`pascal_closures_for_dummies.md`](pascal_closures_for_dummies.md) and the
+`examples/base/GoStyleClosureInterfaceDemo` example (the PSCAL umbrella's
+`Docs/go_style_closure_interface_demo.md` walks through it).

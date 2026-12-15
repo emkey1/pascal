@@ -15,9 +15,9 @@ begin
     writeln('PSCAL_THREAD_POOL_SIZE=', poolLimit);
 
   writeln('Queueing a named builtin on the shared worker pool...');
-  handle := PoolSubmitNamed('delay', 'docs-example');
-  WaitForThread(handle);
-  if ThreadStatusOk(handle, True) then
+  handle := ThreadPoolSubmit('delay', 10, ThreadOptionsQueue('docs-example'));
+  { WaitForThread returns 0 on success and clears the stored status. }
+  if WaitForThread(handle) = 0 then
     writeln('delay completed successfully')
   else
     writeln('delay reported an error');
