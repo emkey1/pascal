@@ -616,6 +616,11 @@ static AST *parserCurrentRoutineDeclarations(Parser *parser) {
     return decls;
 }
 
+/* `join` is PSCAL's thread-join statement, but Free Pascal programs name
+ * routines Join. Once a routine of that name is declared, the word is that
+ * routine's name for the rest of the program. */
+static PSCAL_THREAD_LOCAL bool gJoinIsName = false;
+
 static bool tokenTypeIsIdentifierLike(TokenType type) {
     return type == TOKEN_IDENTIFIER || type == TOKEN_LABEL;
 }
@@ -933,6 +938,9 @@ void eatInternal(Parser *parser, TokenType type) {
         parser->prev_token_column = tokenToFree->column;
         // Get the next token BEFORE freeing the current one
         parser->current_token = getNextToken(parser->lexer);
+        if (gJoinIsName && parser->current_token && parser->current_token->type == TOKEN_JOIN) {
+            parser->current_token->type = TOKEN_IDENTIFIER;
+        }
         if (tokenToFree) {
             freeToken(tokenToFree);
         }
@@ -1345,6 +1353,10 @@ static void adoptRoutineParameters(AST *routine, AST *params) {
 static Token *parseQualifiedRoutineName(Parser *parser, const char *missingNameError) {
     if (!parser) {
         return NULL;
+    }
+    if (parser->current_token && parser->current_token->type == TOKEN_JOIN) {
+        parser->current_token->type = TOKEN_IDENTIFIER;
+        gJoinIsName = true;
     }
 
     if (!currentTokenIsIdentifierLike(parser)) {
@@ -2725,6 +2737,7 @@ static AST *buildProgramASTAfterHeader(Parser *main_parser, BytecodeChunk* chunk
                                       Token *copiedProgToken, AST *prog_name_node);
 
 AST *buildProgramAST(Parser *main_parser, BytecodeChunk* chunk) {
+    gJoinIsName = false;
     pascalResetLoadedUnits();
     main_parser->current_unit_name_context = NULL;
     main_parser->current_routine = NULL;

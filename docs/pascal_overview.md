@@ -277,7 +277,7 @@ Example user unit exporting a record type and routines【F:lib/pascal/mylib.pl�
 ### SysUtils
 Common utility routines【F:lib/pascal/sysutils.pl†L1-L132】.
 
-* `UpperCase`, `LowerCase`, `Trim`, `QuotedStr` (doubles a quote inside: `QuotedStr('it''s')` is `'it''''s'`), `AnsiQuotedStr(S, QuoteChar)`
+* `UpperCase`, `LowerCase`, `AnsiUpperCase`, `AnsiLowerCase` (ASCII letters, as Free Pascal with no widestring manager), `AnsiSameText`, `AnsiSameStr`, `Trim` (every character up to a blank goes, tabs and line ends included), `QuotedStr` (doubles a quote inside: `QuotedStr('it''s')` is `'it''''s'`), `AnsiQuotedStr(S, QuoteChar)`
 * `TStringArray` (`array of string`, what `S.Split` returns)
 * `StrToInt`, `StrToInt64`, `StrToFloat` (raise on text that is not a number), `StrToIntDef`, `StrToInt64Def`, `StrToFloatDef`, `TryStrToInt`, `TryStrToInt64`, `TryStrToFloat`, `FloatToStr`
 * `FileExists` (False for a directory, as in Free Pascal), `DirectoryExists`, `DeleteFile`, `GetTempDir`

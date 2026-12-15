@@ -1,0 +1,119 @@
+program PspecWorkout7;
+{ Round five of the doc-fed workout: a var argument through an interface
+  call, a with target worked out once, Join as a routine name, Trim of
+  control characters, the Ansi case routines, a local variable hiding a
+  global constant, and for..in over a set with a subrange loop variable. }
+uses SysUtils;
+const
+  N = 6;
+type
+  TCtx = record steps: Integer; log: string; end;
+  IState = interface
+    function Step(var c: TCtx): IState;
+  end;
+  PStart = ^TStart;
+  TStart = record
+    limit: Integer;
+    function Step(var c: TCtx): IState;
+  end;
+  TP = record x, y: Integer; end;
+  TOp = record op: Char; arg: Integer; end;
+  TVM = record pc, acc: Integer; code: array[1..4] of TOp; end;
+  TDay = (Mon, Tue, Wed, Thu, Fri, Sat, Sun);
+  TWorkDay = Mon..Fri;
+  TWorkSet = set of TWorkDay;
+
+function TStart.Step(var c: TCtx): IState;
+begin
+  Inc(c.steps);
+  c.log := c.log + 'start;';
+  Step := nil;
+end;
+
+function Join(a, b: string): string;
+begin
+  Join := a + '+' + b;
+end;
+
+procedure Shadow;
+var
+  n: Integer;
+begin
+  n := 3;
+  Inc(n);
+  writeln('local n=', n, ' N=', 6);
+end;
+
+var
+  s: TStart;
+  st: IState;
+  ctx: TCtx;
+  p: PStart;
+  pts: array[1..3] of TP;
+  i, k: Integer;
+  vm: TVM;
+  wd: TWorkDay;
+  ws: TWorkSet;
+
+procedure LocalWith;
+var
+  j: Integer;
+begin
+  j := 1;
+  with pts[j] do
+  begin
+    Inc(j);
+    y := 77;
+  end;
+  writeln('local with: ', pts[1].y, ' ', pts[2].y, ' j=', j);
+end;
+
+begin
+  ctx.steps := 0; ctx.log := '';
+  s.Step(ctx);
+  new(p);
+  st := IState(p);
+  st := st.Step(ctx);
+  writeln('steps=', ctx.steps, ' log=', ctx.log, ' nil=', st = nil);
+  dispose(p);
+
+  for k := 1 to 3 do begin pts[k].x := k; pts[k].y := 0; end;
+  i := 1;
+  with pts[i] do
+  begin
+    Inc(i);
+    x := 100;
+  end;
+  writeln('global with: ', pts[1].x, ' ', pts[2].x, ' i=', i);
+  LocalWith;
+
+  vm.code[1].op := 'A'; vm.code[1].arg := 5;
+  vm.code[2].op := 'A'; vm.code[2].arg := 7;
+  vm.code[3].op := 'M'; vm.code[3].arg := 2;
+  vm.code[4].op := 'H'; vm.code[4].arg := 0;
+  with vm do
+  begin
+    pc := 1; acc := 0;
+    while pc <= 4 do
+      with code[pc] do
+      begin
+        Inc(pc);
+        case op of
+          'A': acc := acc + arg;
+          'M': acc := acc * arg;
+          'H': pc := 99;
+        end;
+      end;
+    writeln('vm acc=', acc, ' pc=', pc);
+  end;
+
+  writeln(Join('a', 'b'));
+  writeln('[', Trim(#9' x '#13#10), '] [', TrimLeft(#1#2'y '), '] [', TrimRight(' z'#9#31), ']');
+  writeln(AnsiUpperCase('MiXed 9'), ' ', AnsiLowerCase('MiXed 9'), ' ',
+          AnsiSameText('abc', 'ABC'), ' ', AnsiSameStr('abc', 'ABC'));
+  Shadow;
+  ws := [Tue, Thu, Fri];
+  write('workdays:');
+  for wd in ws do write(' ', wd);
+  writeln;
+end.

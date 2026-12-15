@@ -1,0 +1,9 @@
+steps=2 log=start;start; nil=TRUE
+global with: 100 2 i=2
+local with: 77 0 j=2
+vm acc=24 pc=99
+a+b
+[x] [y ] [ z]
+MIXED 9 mixed 9 TRUE FALSE
+local n=4 N=6
+workdays: Tue Thu Fri

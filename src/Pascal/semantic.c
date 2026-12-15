@@ -13,6 +13,8 @@
 #include <strings.h>
 
 static PSCAL_THREAD_LOCAL AST *gProgramRoot = NULL;
+/* The program being desugared (gProgramRoot is set only afterwards). */
+static PSCAL_THREAD_LOCAL AST *gDesugarRoot = NULL;
 /* The program being lowered (gProgramRoot is set once lowering is done). */
 static PSCAL_THREAD_LOCAL AST *gLoweringRoot = NULL;
 static PSCAL_THREAD_LOCAL ClosureCaptureRegistry gClosureRegistry;
@@ -447,7 +449,7 @@ static AST *withTargetDeclaredType(AST *target, int depth) {
     switch (target->type) {
         case AST_VARIABLE: {
             if (!target->token || !target->token->value) return NULL;
-            AST *decl = findStaticDeclarationInAST(target->token->value, target, gProgramRoot);
+            AST *decl = findStaticDeclarationInAST(target->token->value, target, gProgramRoot ? gProgramRoot : gDesugarRoot);
             if (decl && decl->type == AST_VAR_DECL) return decl->right;
             AST *fn = target->parent;
             while (fn && fn->type != AST_FUNCTION_DECL) fn = fn->parent;
@@ -690,6 +692,124 @@ static AST *rewriteWithFieldReferences(AST *node, AST *recordExpr, AST *recordTy
     return node;
 }
 
+/* A with target is worked out once, on entry (`with a[i] do i := i + 1`
+ * still names the element it started with). The body is rewritten to read
+ * the target again at each field, so an array index that is a variable or
+ * an arithmetic expression is held in a hidden variable first: `held :=
+ * index` goes before the body, and the target reads `a[held]`. */
+static PSCAL_THREAD_LOCAL int gWithHoldCounter = 0;
+
+static AST *withLookupDecl(AST *e) {
+    AST *root = gProgramRoot ? gProgramRoot : gDesugarRoot;
+    return findStaticDeclarationInAST(e->token->value, e, root);
+}
+static AST *forInScopeDecls(AST *node);
+
+static bool withIndexIsArithmetic(AST *e) {
+    if (!e) return false;
+    if (e->type == AST_NUMBER) return true;
+    if (e->type == AST_VARIABLE) {
+        if (!e->token || !e->token->value) return false;
+        AST *decl = withLookupDecl(e);
+        if (!decl) return false;
+        if (decl->type == AST_CONST_DECL) return true;
+        if (decl->type != AST_VAR_DECL) return false;
+        AST *t = resolveTypeAliasLocal(decl->right);
+        if (t && t->type == AST_TYPE_DECL && t->left) t = resolveTypeAliasLocal(t->left);
+        VarType vt = t ? t->var_type : TYPE_UNKNOWN;
+        return isIntegerFamilyType(vt);
+    }
+    if (e->type == AST_BINARY_OP && e->token) {
+        TokenType op = e->token->type;
+        if (op != TOKEN_PLUS && op != TOKEN_MINUS && op != TOKEN_MUL &&
+            op != TOKEN_INT_DIV && op != TOKEN_MOD) return false;
+        return withIndexIsArithmetic(e->left) && withIndexIsArithmetic(e->right);
+    }
+    return false;
+}
+
+static bool withIndexIsFixed(AST *e) {
+    if (!e) return true;
+    if (e->type == AST_NUMBER || e->type == AST_STRING) return true;
+    if (e->type == AST_VARIABLE && e->token && e->token->value) {
+        AST *decl = withLookupDecl(e);
+        return !decl || decl->type != AST_VAR_DECL;
+    }
+    return false;
+}
+
+static void withHoldIndexes(AST *target, AST *decls, AST *pre, int line) {
+    if (!target || !decls || !pre) return;
+    if (target->type == AST_ARRAY_ACCESS) {
+        for (int i = 0; i < target->child_count; i++) {
+            AST *idx = target->children[i];
+            if (withIndexIsFixed(idx)) continue;
+            AST *heldType = NULL;
+            VarType vt = TYPE_INTEGER;
+            if (idx->type == AST_VARIABLE || idx->type == AST_FIELD_ACCESS ||
+                idx->type == AST_ARRAY_ACCESS) {
+                if (idx->type == AST_VARIABLE) {
+                    AST *decl = withLookupDecl(idx);
+                    if (!decl || decl->type != AST_VAR_DECL || !decl->right) continue;
+                    heldType = decl->right;
+                } else {
+                    heldType = withTargetDeclaredType(idx, 0);
+                    if (!heldType) continue;
+                }
+                AST *t = resolveTypeAliasLocal(heldType);
+                if (t && t->type == AST_TYPE_DECL && t->left) t = resolveTypeAliasLocal(t->left);
+                vt = t ? t->var_type : TYPE_UNKNOWN;
+                if (!isOrdinalType(vt) && vt != TYPE_BOOLEAN) continue;
+            } else if (!withIndexIsArithmetic(idx)) {
+                continue;
+            }
+            char name[48];
+            snprintf(name, sizeof(name), "__with_held_%d", ++gWithHoldCounter);
+            AST *decl = newASTNode(AST_VAR_DECL, NULL);
+            Token *tok = newToken(TOKEN_IDENTIFIER, name, line, 0);
+            AST *var = newASTNode(AST_VARIABLE, tok);
+            freeToken(tok);
+            setTypeAST(var, vt);
+            addChild(decl, var);
+            AST *typeNode = heldType ? copyAST(heldType) : cloneTypeForVar(TYPE_INTEGER, NULL, line);
+            if (!typeNode) { freeAST(decl); continue; }
+            setRight(decl, typeNode);
+            decl->type_def = typeNode;
+            setTypeAST(decl, vt);
+            addChild(decls, decl);
+            AST *ref = createVarRef(name, vt, heldType, line);
+            target->children[i] = ref;
+            ref->parent = target;
+            addChild(pre, createAssignment(createVarRef(name, vt, heldType, line), idx, line));
+        }
+        withHoldIndexes(target->left, decls, pre, line);
+        return;
+    }
+    if (target->type == AST_FIELD_ACCESS || target->type == AST_DEREFERENCE) {
+        withHoldIndexes(target->left, decls, pre, line);
+    }
+}
+
+/* An index naming no declared variable may be a field of an enclosing with
+ * target, which rewrites it before this target is desugared again. */
+static bool withTargetHasUndeclaredIndex(AST *target) {
+    if (!target) return false;
+    if (target->type == AST_ARRAY_ACCESS) {
+        for (int i = 0; i < target->child_count; i++) {
+            AST *idx = target->children[i];
+            if (idx && idx->type == AST_VARIABLE && idx->token && idx->token->value &&
+                !withLookupDecl(idx)) {
+                return true;
+            }
+        }
+    }
+    if (target->type == AST_ARRAY_ACCESS || target->type == AST_FIELD_ACCESS ||
+        target->type == AST_DEREFERENCE) {
+        return withTargetHasUndeclaredIndex(target->left);
+    }
+    return false;
+}
+
 static AST *desugarWithNode(AST *node) {
     if (!node) {
         return NULL;
@@ -701,7 +821,8 @@ static AST *desugarWithNode(AST *node) {
     node->right = NULL;
 
     AST *recordType = resolveRecordTypeForWithTarget(target);
-    if ((!recordType || recordType->type != AST_RECORD_TYPE) && gWithDepth > 1) {
+    if (((!recordType || recordType->type != AST_RECORD_TYPE) ||
+         withTargetHasUndeclaredIndex(target)) && gWithDepth > 1) {
         /* `with R` inside `with O^`: R may be a field of the outer target,
          * which rewrites this target and desugars it again. */
         node->left = target;
@@ -712,9 +833,17 @@ static AST *desugarWithNode(AST *node) {
         fprintf(stderr, "Type error: WITH target must be a record expression.\n");
         pascal_semantic_error_count++;
     } else if (body) {
+        AST *pre = newASTNode(AST_COMPOUND, NULL);
+        withHoldIndexes(target, forInScopeDecls(node), pre, nodeLine(node));
         AST *rewritten = rewriteWithFieldReferences(body, target, recordType);
         if (rewritten != body) {
             body = rewritten;
+        }
+        if (pre->child_count > 0) {
+            addChild(pre, body);
+            body = pre;
+        } else {
+            freeAST(pre);
         }
     }
 
@@ -1728,6 +1857,38 @@ static void pasRewriteMethodBody(AST *routine) {
     }
 }
 
+/* A variable or parameter of an enclosing routine named `name`: it hides
+ * a global constant of that name (`const N = 6;` and a local `n`). */
+static bool pasRoutineDeclaresVar(const char *name, AST *node) {
+    for (AST *p = node; p; p = p->parent) {
+        if (p->type != AST_FUNCTION_DECL && p->type != AST_PROCEDURE_DECL) continue;
+        for (int i = 0; i < p->child_count; i++) {
+            AST *g = p->children[i];
+            if (!g || g->type != AST_VAR_DECL) continue;
+            for (int j = 0; j < g->child_count; j++) {
+                AST *v = g->children[j];
+                if (v && v->token && v->token->value && strcasecmp(v->token->value, name) == 0) return true;
+            }
+        }
+        AST *block = (p->type == AST_FUNCTION_DECL) ? p->extra : p->right;
+        AST *decls = (block && block->type == AST_BLOCK && block->child_count > 0) ? block->children[0] : NULL;
+        for (int i = 0; decls && i < decls->child_count; i++) {
+            AST *g = decls->children[i];
+            if (!g) continue;
+            if (g->type == AST_CONST_DECL) {
+                if (g->token && g->token->value && strcasecmp(g->token->value, name) == 0) return false;
+                continue;
+            }
+            if (g->type != AST_VAR_DECL) continue;
+            for (int j = 0; j < g->child_count; j++) {
+                AST *v = g->children[j];
+                if (v && v->token && v->token->value && strcasecmp(v->token->value, name) == 0) return true;
+            }
+        }
+    }
+    return false;
+}
+
 static AST *desugarNodeInner(AST *node, VarType currentFunctionType, ThrowDesugarMode throwMode) {
     if (node->type == AST_ASSIGN || node->type == AST_ARRAY_ACCESS ||
         node->type == AST_FIELD_ACCESS || node->type == AST_PROCEDURE_CALL) {
@@ -1756,7 +1917,8 @@ static AST *desugarNodeInner(AST *node, VarType currentFunctionType, ThrowDesuga
         if (base && base->type == AST_VARIABLE && base->token && base->token->value) {
             AST *decl = findStaticDeclarationInAST(base->token->value, node,
                                                    gProgramRoot ? gProgramRoot : gLoweringRoot);
-            if (decl && decl->type == AST_CONST_DECL) {
+            if (decl && decl->type == AST_CONST_DECL &&
+                !pasRoutineDeclaresVar(base->token->value, node)) {
                 if (decl->right) {
                     fprintf(stderr,
                             "L%d: Cannot assign to typed constant '%s' declared in a routine: Free Pascal "
@@ -1999,7 +2161,6 @@ static AST *desugarNodeInner(AST *node, VarType currentFunctionType, ThrowDesuga
  * array is read in place, so it must be something that can be indexed; a
  * string that is not a plain variable is evaluated once into a hidden
  * variable. */
-static PSCAL_THREAD_LOCAL AST *gDesugarRoot = NULL;
 static PSCAL_THREAD_LOCAL int gForInCounter = 0;
 
 static AST *createCall(const char *name, AST *arg, VarType type, int line) {
@@ -2051,11 +2212,19 @@ static AST *forInError(AST *node, const char *msg) {
 
 static bool forInSetBounds(AST *loopVar, AST *collection, int line, AST **first, AST **last) {
     VarType vt = loopVar->var_type;
+    /* A subrange variable (`wd: Mon..Fri`) is walked over its own range. */
+    AST *declared = resolveTypeAliasLocal(loopVar->type_def);
+    if (declared && declared->type == AST_TYPE_DECL && declared->left) {
+        declared = resolveTypeAliasLocal(declared->left);
+    }
+    if (declared && declared->type == AST_SUBRANGE && declared->left && declared->right &&
+        !isIntegerFamilyType(vt) && vt != TYPE_CHAR) {
+        *first = copyAST(declared->left);
+        *last = copyAST(declared->right);
+        return *first && *last;
+    }
     if (vt == TYPE_ENUM) {
-        AST *enumType = resolveTypeAliasLocal(loopVar->type_def);
-        if (enumType && enumType->type == AST_TYPE_DECL && enumType->left) {
-            enumType = resolveTypeAliasLocal(enumType->left);
-        }
+        AST *enumType = declared;
         if (!enumType || enumType->type != AST_ENUM_TYPE || enumType->child_count < 1) {
             return false;
         }
