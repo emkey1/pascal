@@ -1,0 +1,8 @@
+program PspecRealByteCast;
+{ A real does not cast to an ordinal type, Byte included. }
+var avg: Double; b: Byte;
+begin
+  avg := 3.7;
+  b := Byte(avg);
+  writeln(b);
+end.

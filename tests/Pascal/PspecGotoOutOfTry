@@ -1,0 +1,13 @@
+program PspecGotoOutOfTry;
+{ A goto out of a try statement would skip its finally part: refused. }
+label Done;
+begin
+  try
+    writeln('in try');
+    goto Done;
+  finally
+    writeln('finally');
+  end;
+Done:
+  writeln('done');
+end.

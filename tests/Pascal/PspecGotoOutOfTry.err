@@ -1,0 +1,1 @@
+Parser error at line 10, column 6: goto done jumps out of a try statement; a jump into or out of a try is not allowed (found token: SEMICOLON)

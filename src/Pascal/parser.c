@@ -4881,7 +4881,48 @@ static AST *parseStatementListUntilEither(Parser *parser, TokenType terminatorA,
     return node;
 }
 
+static bool pasTreeHasLabel(AST *n, const char *name) {
+    if (!n) return false;
+    if (n->type == AST_LABEL && n->token && n->token->value && strcasecmp(n->token->value, name) == 0) return true;
+    if (pasTreeHasLabel(n->left, name) || pasTreeHasLabel(n->right, name) || pasTreeHasLabel(n->extra, name)) return true;
+    for (int i = 0; i < n->child_count; i++) {
+        if (pasTreeHasLabel(n->children[i], name)) return true;
+    }
+    return false;
+}
+
+/* A goto inside a try statement whose label is outside it: refused, as in
+ * Free Pascal, since the jump would skip the finally part or leave the
+ * handler's exception pending. */
+static const char *pasGotoLeavingTree(AST *n, AST *root) {
+    if (!n) return NULL;
+    if (n->type == AST_GOTO && n->token && n->token->value && !pasTreeHasLabel(root, n->token->value)) {
+        return n->token->value;
+    }
+    const char *hit = pasGotoLeavingTree(n->left, root);
+    if (!hit) hit = pasGotoLeavingTree(n->right, root);
+    if (!hit) hit = pasGotoLeavingTree(n->extra, root);
+    for (int i = 0; !hit && i < n->child_count; i++) hit = pasGotoLeavingTree(n->children[i], root);
+    return hit;
+}
+
+static AST *tryStatementInner(Parser *parser);
+
 static AST *tryStatement(Parser *parser) {
+    AST *node = tryStatementInner(parser);
+    if (node && node->type == AST_TRY) {
+        const char *label = pasGotoLeavingTree(node, node);
+        if (label) {
+            char msg[256];
+            snprintf(msg, sizeof(msg),
+                     "goto %s jumps out of a try statement; a jump into or out of a try is not allowed", label);
+            errorParser(parser, msg);
+        }
+    }
+    return node;
+}
+
+static AST *tryStatementInner(Parser *parser) {
     eat(parser, TOKEN_TRY);
 
     AST *tryBlock = parseStatementListUntilEither(parser, TOKEN_EXCEPT, TOKEN_FINALLY, "TRY");

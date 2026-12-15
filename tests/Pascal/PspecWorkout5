@@ -1,0 +1,76 @@
+program PspecWorkout5;
+{ Found by the third doc-fed workout (2026-12-15). }
+uses SysUtils;
+type
+  PNode = ^TNode;
+  TNode = record
+    v: Integer;
+    next: PNode;
+    c: array[1..2] of Integer;
+    procedure SetV(x: Integer);
+    procedure Attach(p: PNode);
+    procedure LinkAfter(o: PNode);
+    function Get(i: Integer): Integer;
+    function Add(const o: TNode): TNode;
+  end;
+  TBlock = array[0..7] of Char;
+var
+  lines: array[1..3] of string;
+  t: string;
+  s5: string[5];
+  i, k: Integer;
+  a, b, r: TNode;
+  head: PNode;
+  d: array of Integer;
+  blk: TBlock;
+  avg: Double;
+
+procedure TNode.SetV(x: Integer); begin v := x; c[2] := x * 2; Inc(c[1]); end;
+procedure TNode.Attach(p: PNode); begin next := p; end;
+procedure TNode.LinkAfter(o: PNode); begin o^.Attach(myself); end;
+function TNode.Get(i: Integer): Integer; begin Get := c[i]; end;
+function TNode.Add(const o: TNode): TNode;
+var q: TNode;
+begin
+  q.v := v + o.v;
+  Add := q;
+end;
+function First: PNode; begin First := head; end;
+procedure Clobber(x: array of Integer); begin x[0] := -1; end;
+
+begin
+  { Insert into a ShortString copied from an array element, in a loop }
+  lines[1] := 'alpha'; lines[2] := 'beta'; lines[3] := 'gamma';
+  for i := 1 to 3 do
+  begin
+    t := lines[i];
+    Insert('#', t, 1);
+    write(t, ' ');
+  end;
+  writeln(lines[1], lines[2], lines[3]);
+  { SetLength and Str keep a string[N]'s cap }
+  s5 := 'ab'; SetLength(s5, 3); s5 := 'abcdefgh'; writeln('[', s5, ']');
+  Str(1234567, s5); writeln('[', s5, ']');
+  { DayOfWeek before 1899-12-30 }
+  writeln(DayOfWeek(EncodeDate(1899, 12, 30)), ' ', DayOfWeek(EncodeDate(1899, 12, 25)), ' ',
+          DayOfWeek(EncodeDate(1800, 1, 1)));
+  { bare fields in methods, myself as an argument, F^.field, a.Add(a) }
+  a.SetV(4); writeln(a.v, ' ', a.Get(1), ' ', a.Get(2));
+  b.v := 9; a.LinkAfter(@b); writeln(b.next^.v);
+  head := @b; writeln(First^.v, ' ', First()^.v);
+  r := a.Add(a); writeln(r.v);
+  r := b.Add(a); writeln(r.v);
+  { a by-value open array is the routine's own copy }
+  SetLength(d, 2); d[0] := 5; Clobber(d); writeln(d[0]);
+  { Chr keeps the low byte; Succ of a Boolean }
+  k := 300; writeln(Ord(Chr(k)), ' ', Succ(False), ' ', Pred(True));
+  try writeln(Succ(True)); except on E: ERangeError do writeln('Succ(True): ', E.ClassName); end;
+  { an array of Char assigned to a string }
+  blk[0] := 'h'; blk[1] := 'i'; blk[2] := #0;
+  t := blk; s5 := blk; writeln('[', t, '] [', s5, '] ', Length(t));
+  { ThreadSetName is a Boolean function; query builtins take a Char }
+  writeln(HasExtBuiltin('nosuch', 'x'));
+  writeln(YyjsonReadFile('/nonexistent/pspec5.json'));
+  avg := 2.5;
+  writeln(Trunc(avg));
+end.

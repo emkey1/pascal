@@ -328,7 +328,8 @@ value and is a value itself, not something to assign to.
       statement;
     ```
     The front end also supports Delphi-style inline loop variables inside
-    procedures and functions:
+    procedures and functions (not in the main program block, where it is a
+    parse error that says so):
     ```pascal
     for var i := 0 to High(values) do
       statement;
@@ -594,7 +595,11 @@ end;
 Each label can be referenced more than once, but `goto` cannot cross routine
 boundaries. Free Pascal's non-local goto, from a nested routine to a label of
 an enclosing one, is a compile error that says so; raise an exception or
-return a flag to unwind instead.
+return a flag to unwind instead. A `goto` cannot jump out of a `try`
+statement either (it would skip the `finally` part, or leave a handler's
+exception pending), as in Free Pascal: that is the compile error `goto L
+jumps out of a try statement`. Use `Exit`, `Break` or `Continue`, which run
+the `finally` part.
 
 ### **Procedures and Functions**
 
@@ -664,7 +669,10 @@ An open array parameter, `a: array of T` (with `var`, `const` or neither),
 takes a static array of any bounds, a dynamic array, a function's array result
 or an array constructor (`Sum3([5, -2, 99])`). Inside the routine it counts
 from 0: `Low(a)` is 0, `High(a)` is `Length(a) - 1`, also for an
-`array[-2..2]` passed in. A `var` open array writes to the caller's elements.
+`array[-2..2]` passed in. A `var` open array writes to the caller's elements;
+a by-value one is the routine's own copy, also of a dynamic array, so writing
+to it leaves the caller's array as it was. (A parameter of a named dynamic
+array type, `a: TIntArray`, shares the caller's array, as in Free Pascal.)
 
 A routine is declared once in its scope; there is no overloading. A second
 procedure or function of the same name in the same scope is a compile error
@@ -853,11 +861,11 @@ factory returns.  When you cast a pointer to an interface (`IRunnable(runner)`),
 the runtime boxes the record and its vtable, giving you Go-style method sets
 without introducing new syntax.
 
-Inside a method, a field can be read by its bare name (`Get := n * 2`) or
-through `myself` (`myself^.n`, or `p := myself; p^.n`); a local variable of
-the same name hides the field. Assigning to a field needs `myself`:
-`myself^.n := 5` (a bare `n := 5` is the compile error `Undefined variable
-'n'`). `with myself^ do` is not needed. `myself` keeps the method's receiver
+Inside a method, a field can be used by its bare name (`Get := n * 2`,
+`n := 5`, `c[i] := 0`, `Inc(count)`, `next^.v`) or through `myself`
+(`myself^.n`, or `p := myself; p^.n`); a local variable or parameter of the
+same name hides the field, and the field hides a global of that name.
+`with myself^ do` is not needed. `myself` keeps the method's receiver
 across a call to another record's method or an interface call, and can be
 used in the arguments of such a call (`other^.Attach(myself)`). Outside a
 method, a function method is called through the record (`r.Dbl`, `p^.Dbl`)
