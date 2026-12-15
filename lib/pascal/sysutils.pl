@@ -1039,7 +1039,6 @@ begin
     Trim := Copy(S, First, Last - First + 1); // Use built-in Copy
 end;
 
-// Simplified QuotedStr - doesn't handle doubling internal quotes
 function AnsiQuotedStr(const S: string; Quote: Char): string;
 var
   i: Integer;
