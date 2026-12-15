@@ -1,0 +1,17 @@
+chain 6 4 1
+chain 11 8
+after call v=42
+take 5 v=42
+b.n=5
+crate 2x3 units 6
+pct 99
+pct: ERangeError
+sizes 4 4 252 252 4
+TRUE TRUE
+FALSE FALSE
+range 3..9 span 6
+inner EConvertError
+outer EAbort A
+reraised EAbort A
+'it''s' "say ""hi"""
+succ: ERangeError

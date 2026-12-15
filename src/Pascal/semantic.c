@@ -297,6 +297,11 @@ static AST *createThrowPendingBlock(AST *messageExpr, const char *className, int
     return block;
 }
 
+/* The hidden copies of the exception a handler is running for (see
+ * desugarTryNode); NULL outside a handler. */
+static PSCAL_THREAD_LOCAL const char *gHandlerMessageVar = NULL;
+static PSCAL_THREAD_LOCAL const char *gHandlerClassVar = NULL;
+
 static AST *rewriteExceptionMessageReferences(AST *node, const char *handlerName) {
     if (!node || !handlerName) {
         return node;
@@ -312,8 +317,9 @@ static AST *rewriteExceptionMessageReferences(AST *node, const char *handlerName
         node->left->token && node->left->token->value &&
         strcasecmp(node->left->token->value, handlerName) == 0) {
         int line = nodeLine(node);
-        AST *replacement = createVarRef(wantsClass ? "__pas_exc_class" : "__pas_exc_message",
-                                        TYPE_STRING, NULL, line);
+        const char *var = wantsClass ? (gHandlerClassVar ? gHandlerClassVar : "__pas_exc_class")
+                                     : (gHandlerMessageVar ? gHandlerMessageVar : "__pas_exc_message");
+        AST *replacement = createVarRef(var, TYPE_STRING, NULL, line);
         freeAST(node);
         return replacement;
     }
@@ -455,6 +461,13 @@ static AST *withTargetDeclaredType(AST *target, int depth) {
         case AST_DEREFERENCE: {
             AST *pt = resolveTypeAliasLocal(withTargetDeclaredType(target->left, depth + 1));
             if (pt && pt->type == AST_POINTER_TYPE) return pt->right;
+            /* `(i as TRec)^`: an interface assertion gives a pointer to the
+             * record but carries the record type itself. */
+            if (target->left && target->left->type == AST_TYPE_ASSERT && pt) {
+                AST *rt = pt;
+                if (rt->type == AST_TYPE_DECL && rt->left) rt = resolveTypeAliasLocal(rt->left);
+                if (rt && rt->type == AST_RECORD_TYPE) return pt;
+            }
             return NULL;
         }
         case AST_FIELD_ACCESS: {
@@ -563,10 +576,25 @@ static AST *rewriteWithFieldReferences(AST *node, AST *recordExpr, AST *recordTy
          * fields are: they hide a routine of the same name, as in fpc. */
         if (findRecordMethod(recordType, node->token->value)) {
             setLeft(node, copyAST(recordExpr));
-        } else if (findRecordFieldDecl(recordType, node->token->value)) {
-            /* Fn(x) for a field of a procedural type: a call through the
-             * field, which hides a routine of the same name. */
-            setLeft(node, copyAST(recordExpr));
+        } else {
+            AST *fieldDecl = findRecordFieldDecl(recordType, node->token->value);
+            AST *fieldType = fieldDecl ? resolveTypeAliasLocal(fieldDecl->right) : NULL;
+            bool procField = fieldType && fieldType->type == AST_PROC_PTR_TYPE;
+            if (fieldDecl && !procField && node->child_count == 0) {
+                /* `Max` for a field named like a builtin (Min, Max, Abs):
+                 * the parser took the bare name as a call; it is the field. */
+                AST *fieldAccess = newASTNode(AST_FIELD_ACCESS, node->token);
+                setLeft(fieldAccess, copyAST(recordExpr));
+                setTypeAST(fieldAccess, fieldDecl->var_type);
+                fieldAccess->type_def = fieldDecl->right;
+                freeAST(node);
+                return fieldAccess;
+            }
+            if (fieldDecl) {
+                /* Fn(x) for a field of a procedural type: a call through the
+                 * field, which hides a routine of the same name. */
+                setLeft(node, copyAST(recordExpr));
+            }
         }
     }
 
@@ -853,13 +881,33 @@ static AST *desugarTryNode(AST *node, VarType currentFunctionType, ThrowDesugarM
     if (handlerVar) {
         freeAST(handlerVar);
     }
+    /* Each except part keeps its own copy of the exception: a try inside a
+     * handler sets the program's message and class, and the handler's E and
+     * a bare `raise;` after it are still the outer exception. */
+    char snapMessage[48], snapClass[48];
+    bool snapped = false;
+    const char *savedHandlerMessage = gHandlerMessageVar;
+    const char *savedHandlerClass = gHandlerClassVar;
+    if (!isFinally && clauseCount > 0) {
+        int id = ++gFinallyCounter;
+        snprintf(snapMessage, sizeof(snapMessage), "__handler_message_%d", id);
+        snprintf(snapClass, sizeof(snapClass), "__handler_class_%d", id);
+        snapped = forInDeclareHidden(hiddenDecls, snapMessage, TYPE_STRING, labelLine) &&
+                  forInDeclareHidden(hiddenDecls, snapClass, TYPE_STRING, labelLine);
+    }
     for (int c = 0; c < clauseCount; c++) {
+        if (snapped) {
+            gHandlerMessageVar = snapMessage;
+            gHandlerClassVar = snapClass;
+        }
         if (clauses[c].body) {
             clauses[c].body = desugarNode(clauses[c].body, currentFunctionType, handlerThrowMode);
         }
         if (clauses[c].var && clauses[c].var->token && clauses[c].var->token->value && clauses[c].body) {
             clauses[c].body = rewriteExceptionMessageReferences(clauses[c].body, clauses[c].var->token->value);
         }
+        gHandlerMessageVar = savedHandlerMessage;
+        gHandlerClassVar = savedHandlerClass;
         if (clauses[c].var) {
             freeAST(clauses[c].var);
             clauses[c].var = NULL;
@@ -978,6 +1026,15 @@ static AST *desugarTryNode(AST *node, VarType currentFunctionType, ThrowDesugarM
             addChild(body, createAssignment(createVarRef("__pas_exc_pending", TYPE_BOOLEAN, NULL, labelLine),
                                             createBooleanLiteral(false, labelLine),
                                             labelLine));
+            if (snapped) {
+                /* After the flag is cleared: the VM skips stores while it is set. */
+                addChild(body, createAssignment(createVarRef(snapMessage, TYPE_STRING, NULL, labelLine),
+                                                createVarRef("__pas_exc_message", TYPE_STRING, NULL, labelLine),
+                                                labelLine));
+                addChild(body, createAssignment(createVarRef(snapClass, TYPE_STRING, NULL, labelLine),
+                                                createVarRef("__pas_exc_class", TYPE_STRING, NULL, labelLine),
+                                                labelLine));
+            }
             appendStatementsFromBlock(body, clauses[c].body);
             AST *test = NULL;
             if (!caughtAll && clauses[c].typeName && !clauses[c].isElse) {
@@ -1050,10 +1107,17 @@ static AST *desugarThrowNode(AST *node, VarType currentFunctionType, ThrowDesuga
         freeAST(node->right);
         node->right = NULL;
     }
+    AST *restoreClass = NULL;
     if (!expr) {
         className = NULL;
-        /* A bare `raise;` re-raises: the pending message is kept. */
-        messageExpr = createVarRef("__pas_exc_message", TYPE_STRING, NULL, line);
+        /* A bare `raise;` re-raises the exception its handler is for (a try
+         * inside the handler may have set the program's to another). */
+        messageExpr = createVarRef(gHandlerMessageVar ? gHandlerMessageVar : "__pas_exc_message",
+                                   TYPE_STRING, NULL, line);
+        if (gHandlerClassVar) {
+            restoreClass = createAssignment(createVarRef("__pas_exc_class", TYPE_STRING, NULL, line),
+                                            createVarRef(gHandlerClassVar, TYPE_STRING, NULL, line), line);
+        }
     } else if (namedClass || expr->type == AST_STRING || expr->var_type == TYPE_STRING ||
                expr->var_type == TYPE_CHAR) {
         /* Any string or char expression is the message. Only a literal used
@@ -1090,11 +1154,18 @@ static AST *desugarThrowNode(AST *node, VarType currentFunctionType, ThrowDesuga
      * inside one: a try is open, so there is nothing to ask. */
     if (throwMode == THROW_MODE_TRY_BREAK || throwMode == THROW_MODE_PROPAGATE_PENDING) {
         AST *result = createThrowPendingBlock(messageExpr, className, line);
+        if (restoreClass) {
+            AST *wrap = newASTNode(AST_COMPOUND, NULL);
+            addChild(wrap, restoreClass);
+            addChild(wrap, result);
+            result = wrap;
+        }
         free(node);
         return result;
     }
 
     AST *result = newASTNode(AST_COMPOUND, NULL);
+    if (restoreClass) addChild(result, restoreClass);
     if (className) {
         addChild(result, createAssignment(createVarRef("__pas_exc_class", TYPE_STRING, NULL, line),
                                           createStringLiteral(className, TYPE_STRING, line), line));

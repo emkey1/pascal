@@ -1,0 +1,7 @@
+program PspecNulLiteral;
+{ A string cannot hold #0; the literal was silently ''. }
+var s: string;
+begin
+  s := 'a'#0'b';
+  writeln(Length(s));
+end.

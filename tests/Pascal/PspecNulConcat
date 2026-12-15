@@ -1,0 +1,9 @@
+program PspecNulConcat;
+{ Concatenating #0 dropped it ('a' + #0 + 'b' was 'ab'); a lone #0 Char is fine. }
+var s: string; c: Char;
+begin
+  c := #0;
+  writeln(Ord(c));
+  s := 'a' + c + 'b';
+  writeln(Length(s));
+end.

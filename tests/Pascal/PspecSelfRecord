@@ -1,0 +1,7 @@
+program PspecSelfRecord;
+{ A record cannot hold a field of its own type (it ran into "record type
+  nesting exceeded 256 levels"). }
+type
+  TNode = record v: Integer; next: TNode; end;
+begin
+end.

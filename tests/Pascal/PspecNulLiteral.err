@@ -1,0 +1,1 @@
+Parser error at line 5, column 16: a string cannot contain #0 in PSCAL (the text would end there); use an array of Char or a byte array for data with zero bytes (found token: SEMICOLON)

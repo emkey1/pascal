@@ -1,0 +1,1 @@
+Parser error at line 5, column 46: record 'TNode' cannot contain a field of its own type; use a pointer (^TNode) (found token: SEMICOLON)

@@ -4220,10 +4220,35 @@ AST *typeDeclaration(Parser *parser) {
         if (parser->current_token && parser->current_token->type == TOKEN_INTERFACE) {
             reserveTypePlaceholder(copiedTypeNameToken->value, TYPE_INTERFACE);
         }
+        /* A record's methods may take or return the record itself
+         * (`function Add(n: Integer): TStock;` inside TStock): the name is
+         * known while the record is parsed. A field of the record's own type
+         * is still refused (by the size check of the finished record). */
+        if (parser->current_token && !lookupType(copiedTypeNameToken->value) &&
+            (parser->current_token->type == TOKEN_RECORD ||
+             (parser->current_token->value && strcasecmp(parser->current_token->value, "packed") == 0))) {
+            reserveTypePlaceholder(copiedTypeNameToken->value, TYPE_RECORD);
+        }
         // parse typeSpecifier as before
         typeDefNode = typeSpecifier(parser, 1);
     }
 
+    /* A record cannot hold itself (only a pointer to itself). */
+    if (typeDefNode && typeDefNode->type == AST_RECORD_TYPE) {
+        for (int fi = 0; fi < typeDefNode->child_count; fi++) {
+            AST *field = typeDefNode->children[fi];
+            AST *ft = (field && field->type == AST_VAR_DECL) ? field->right : NULL;
+            if (ft && ft->type == AST_TYPE_REFERENCE && ft->token && ft->token->value &&
+                strcasecmp(ft->token->value, copiedTypeNameToken->value) == 0) {
+                char msg[MAX_SYMBOL_LENGTH * 2 + 96];
+                const char *rn = copiedTypeNameToken->display ? copiedTypeNameToken->display : copiedTypeNameToken->value;
+                snprintf(msg, sizeof(msg), "record '%s' cannot contain a field of its own type; use a pointer (^%s)",
+                         rn, rn);
+                errorParser(parser, msg);
+                break;
+            }
+        }
+    }
     setLeft(node, typeDefNode); // Link the actual type definition (enum, record, etc.)
     // Register the type using the value from the copied token
     insertType(copiedTypeNameToken->value, typeDefNode);
@@ -7194,6 +7219,13 @@ AST *factor(Parser *parser) {
         }
 
         buffer[bufferLen] = '\0';
+
+        /* A PSCAL string cannot hold #0 (its text ends there): 'a'#0'b' was
+         * silently 'a'. A lone #0 is a Char and is fine. */
+        if (bufferLen > 1 && memchr(buffer, 0, bufferLen)) {
+            errorParser(parser, "a string cannot contain #0 in PSCAL (the text would end there); "
+                                "use an array of Char or a byte array for data with zero bytes");
+        }
 
         Token combinedToken = {0};
         combinedToken.type = TOKEN_STRING_CONST;

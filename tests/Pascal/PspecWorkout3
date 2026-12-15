@@ -1,0 +1,94 @@
+program PspecWorkout3;
+{ Bugs the second 100-program workout found (2026-12-15). }
+{$R+}
+uses SysUtils;
+
+type
+  TS = record
+    q: Integer;
+    function Add(n: Integer): TS;
+    function Total: Integer;
+  end;
+  PB = ^TB;
+  TB = record n: Integer; procedure Put(v: Integer); function Get: Integer; end;
+  TA = record v: Integer; procedure Go(b: PB); procedure Take(x: Integer); end;
+  IThing = interface function Units: Integer; end;
+  PCrate = ^TCrate;
+  TCrate = record rows, cols: Integer; function Units: Integer; end;
+  TPct = 0..100;
+  TDay = (Mon, Tue, Sat, Sun);
+  TDays = set of TDay;
+  TWide = set of 10..2000;
+  TSmall = set of 0..20;
+  TRange = record Min, Max: Integer; end;
+  TLevel = (lDebug, lInfo, lWarn);
+
+const
+  Weekend: TDays = [Sat, Sun];
+
+function TS.Add(n: Integer): TS; begin Result := myself^; Result.q := Result.q + n; end;
+function TS.Total: Integer; begin Total := myself^.q; end;
+function Mk(n: Integer): TS; begin Mk.q := n; end;
+procedure TB.Put(v: Integer); begin myself^.n := v; end;
+function TB.Get: Integer; begin Get := myself^.n; end;
+procedure TA.Take(x: Integer); begin writeln('take ', x, ' v=', myself^.v); end;
+procedure TA.Go(b: PB);
+begin
+  b^.Put(5);
+  writeln('after call v=', myself^.v);
+  myself^.Take(b^.Get);
+end;
+function TCrate.Units: Integer; begin Units := myself^.rows * myself^.cols; end;
+function Pct(n: Integer): TPct; begin Pct := n; end;
+procedure ShowDays(s: TDays); begin writeln(Mon in s, ' ', Sat in s); end;
+
+procedure Chains;
+var s: TS;
+begin
+  s.q := 1;
+  writeln('chain ', s.Add(2).Add(3).Total, ' ', Mk(4).Total, ' ', s.q);
+end;
+
+var
+  s: TS; a: TA; b: TB; c: TCrate; it: IThing; r: TRange; lv: TLevel;
+  w: TWide; sm: TSmall;
+begin
+  { a method on a record a call returns, in a routine and in the program }
+  Chains;
+  s.q := 10;
+  writeln('chain ', s.Add(1).Total, ' ', Mk(7).Add(1).Total);
+  { myself survives a call to another record's method }
+  a.v := 42; a.Go(@b); writeln('b.n=', b.n);
+  { with over an interface assertion }
+  c.rows := 2; c.cols := 3; it := c;
+  with (it as TCrate)^ do writeln('crate ', rows, 'x', cols, ' units ', Units);
+  { F := x in function F is range checked }
+  writeln('pct ', Pct(99));
+  try writeln(Pct(120)); except on E: ERangeError do writeln('pct: ', E.ClassName); end;
+  { SizeOf a set type; a set expression as an argument }
+  writeln('sizes ', SizeOf(TSmall), ' ', SizeOf(TDays), ' ', SizeOf(TWide), ' ', SizeOf(w), ' ', SizeOf(sm));
+  ShowDays(Weekend + [Mon]);
+  ShowDays([Tue] + Weekend - [Sat]);
+  { a field named like a builtin inside with }
+  with r do begin Min := 3; Max := 9; writeln('range ', Min, '..', Max, ' span ', Max - Min); end;
+  { a handler's E and a bare raise survive a try inside the handler }
+  try
+    try
+      raise EAbort.Create('A');
+    except
+      on E: Exception do
+      begin
+        try raise EConvertError.Create('inner'); except on X: Exception do writeln('inner ', X.ClassName); end;
+        writeln('outer ', E.ClassName, ' ', E.Message);
+        raise;
+      end;
+    end;
+  except
+    on E: Exception do writeln('reraised ', E.ClassName, ' ', E.Message);
+  end;
+  { QuotedStr doubles quotes }
+  writeln(QuotedStr('it''s'), ' ', AnsiQuotedStr('say "hi"', '"'));
+  { Succ past High(T) raises }
+  lv := High(TLevel);
+  try lv := Succ(lv); writeln('no error'); except on E: ERangeError do writeln('succ: ', E.ClassName); end;
+end.

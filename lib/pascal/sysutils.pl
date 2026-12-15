@@ -99,7 +99,8 @@ function LowerCase(S: string): string;
 function Trim(S: string): string;
 function TrimLeft(S: string): string;
 function TrimRight(S: string): string;
-function QuotedStr(S: string): string; // Simplified: Doesn't handle internal quotes
+function QuotedStr(S: string): string; // S in single quotes, each ' doubled
+function AnsiQuotedStr(const S: string; Quote: Char): string;
 function StringReplace(const S, OldPattern, NewPattern: string;
   Flags: TReplaceFlags): string;
 
@@ -1039,9 +1040,23 @@ begin
 end;
 
 // Simplified QuotedStr - doesn't handle doubling internal quotes
+function AnsiQuotedStr(const S: string; Quote: Char): string;
+var
+  i: Integer;
+  r: string;
+begin
+  r := Quote;
+  for i := 1 to Length(S) do
+  begin
+    r := r + S[i];
+    if S[i] = Quote then r := r + Quote;
+  end;
+  AnsiQuotedStr := r + Quote;
+end;
+
 function QuotedStr(S: string): string;
 begin
-  QuotedStr := '''' + S + ''''; // Basic concatenation
+  QuotedStr := AnsiQuotedStr(S, '''');
 end;
 
 function StringReplace(const S, OldPattern, NewPattern: string;
