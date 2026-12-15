@@ -2546,7 +2546,7 @@ static bool pascalSourceNeedsSysUtils(Parser *parser, List *unit_list) {
         "sametext", "isnan", "isinfinite", "iszero", "samevalue", "booltostr", "strtobool", "inttohex", "gettempdir", "deletefile",
         "encodedate", "encodetime", "decodedate", "decodetime", "getlocaltime",
         /* The reference lists these as working with or without the uses. */
-        "uppercase", "lowercase", "trim", "trimleft", "trimright", "quotedstr",
+        "uppercase", "lowercase", "trim", "trimleft", "trimright", "quotedstr", "directoryexists",
         /* Type helpers, rewritten into SysUtils routines (n.ToHexString). */
         "tostring", "tohexstring", "toupper", "tolower", "padleft", "padright",
         "startswith", "endswith", "indexof", "lastindexof", "indexofany", "lastindexofany",
@@ -3343,9 +3343,12 @@ AST *constDeclaration(Parser *parser) {
     }
 
     if (type_node && (pascalInitHoldsRecord(val_node) || val_node->type == AST_SET ||
-                      type_node->var_type == TYPE_SET)) {
+                      type_node->var_type == TYPE_SET || !parser->current_routine)) {
         /* A typed constant of a record type (or an array of records) or of a
-         * set type is, as in Free Pascal, a variable with an initial value. */
+         * set type is, as in Free Pascal, a variable with an initial value.
+         * So is any typed constant outside a routine: Free Pascal lets the
+         * program write it ({$J+}, its default), and a write used to be
+         * dropped while reads kept the declared value. */
         if (!parser->current_token || parser->current_token->type != TOKEN_SEMICOLON) {
             errorParser(parser, "Expected ';' after constant declaration");
             freeToken(cn);

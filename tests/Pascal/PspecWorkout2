@@ -1,0 +1,60 @@
+program PspecWorkout2;
+{ More bugs found by the 2026-12-15 workout: typed constants outside a routine
+  are writable (Free Pascal's default), Succ past an enumeration's last value
+  is a range error, a closure compares with a plain routine value, and FileExists is False
+  for a directory (DirectoryExists asks about those). }
+type
+  TColor = (Red, Green, Blue);
+  TIntFn = function: Integer;
+const
+  Limit = 5;
+  Count: Integer = 7;
+  Table: array[1..3] of Integer = (1, 2, 3);
+var
+  c: TColor;
+  plain, made: TIntFn;
+
+function Five: Integer;
+begin
+  Five := 5;
+end;
+
+function MakeCounter: TIntFn;
+var n: Integer;
+  function Next: Integer;
+  begin
+    Inc(n);
+    Next := n;
+  end;
+begin
+  n := 0;
+  MakeCounter := @Next;
+end;
+
+begin
+  Count := Count + 1;
+  Table[2] := 20;
+  writeln(Limit, ' ', Count, ' ', Table[1] + Table[2] + Table[3]);
+
+  c := Blue;
+  try
+    c := Succ(c);
+    writeln('no error');
+  except
+    on E: ERangeError do writeln('Succ(Blue): ', E.ClassName);
+  end;
+  c := Red;
+  try
+    c := Pred(c);
+    writeln('no error');
+  except
+    on E: ERangeError do writeln('Pred(Red): ', E.ClassName);
+  end;
+
+  plain := @Five;
+  made := MakeCounter;
+  writeln(made = plain, ' ', made <> plain, ' ', plain = @Five);
+
+  { FileExists is False for a directory, as in Free Pascal. }
+  writeln(FileExists('.'), ' ', DirectoryExists('.'));
+end.

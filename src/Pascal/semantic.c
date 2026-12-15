@@ -13,6 +13,8 @@
 #include <strings.h>
 
 static PSCAL_THREAD_LOCAL AST *gProgramRoot = NULL;
+/* The program being lowered (gProgramRoot is set once lowering is done). */
+static PSCAL_THREAD_LOCAL AST *gLoweringRoot = NULL;
 static PSCAL_THREAD_LOCAL ClosureCaptureRegistry gClosureRegistry;
 static PSCAL_THREAD_LOCAL bool gRegistryInitialized = false;
 typedef enum {
@@ -1571,6 +1573,33 @@ static AST *desugarNodeInner(AST *node, VarType currentFunctionType, ThrowDesuga
         return desugarThrowNode(node, currentFunctionType, throwMode);
     }
 
+    /* A constant cannot be assigned. A write used to compile and change
+     * nothing (reads kept the declared value). A typed constant outside a
+     * routine is a variable by now (Free Pascal's {$J+}). */
+    if (node->type == AST_ASSIGN && node->left) {
+        AST *base = node->left;
+        while (base && (base->type == AST_ARRAY_ACCESS || base->type == AST_FIELD_ACCESS) && base->left) {
+            base = base->left;
+        }
+        if (base && base->type == AST_VARIABLE && base->token && base->token->value) {
+            AST *decl = findStaticDeclarationInAST(base->token->value, node,
+                                                   gProgramRoot ? gProgramRoot : gLoweringRoot);
+            if (decl && decl->type == AST_CONST_DECL) {
+                if (decl->right) {
+                    fprintf(stderr,
+                            "L%d: Cannot assign to typed constant '%s' declared in a routine: Free Pascal "
+                            "keeps such a constant between calls, which PSCAL does not. Use a global variable.\n",
+                            nodeLine(node), base->token->display ? base->token->display : base->token->value);
+                } else {
+                    fprintf(stderr, "L%d: Cannot assign to constant '%s'.\n",
+                            nodeLine(node), base->token->display ? base->token->display : base->token->value);
+                }
+                pascal_semantic_error_count++;
+                return node;
+            }
+        }
+    }
+
     /* PSCAL's FindFirst/FindNext take a directory and give back names;
      * Free Pascal's search-record forms would run as something else. */
     if (node->type == AST_PROCEDURE_CALL && !node->left && node->token && node->token->value &&
@@ -2721,7 +2750,9 @@ void pascalPerformSemanticAnalysis(AST *root) {
             rewriteRandSeedUses(mainBlock, ownRandom);
         }
     }
+    gLoweringRoot = root;
     gProgramRoot = desugarNode(root, TYPE_VOID, THROW_MODE_RETURN);
+    gLoweringRoot = NULL;
     if (gExitCodeDeclared && mainBody) {
         int line = nodeLine(mainBody);
         AST *halt = createCallStatement("halt", createVarRef("exitcode", TYPE_INTEGER, NULL, line), line);

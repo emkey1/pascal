@@ -1,0 +1,5 @@
+5 8 24
+Succ(Blue): ERangeError
+Pred(Red): ERangeError
+FALSE TRUE TRUE
+FALSE TRUE

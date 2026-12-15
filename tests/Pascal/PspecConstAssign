@@ -1,0 +1,7 @@
+program PspecConstAssign;
+{ Assigning a constant is a compile error (it used to be dropped). }
+const Limit = 5;
+begin
+  Limit := 6;
+  writeln(Limit);
+end.
