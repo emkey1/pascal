@@ -1,0 +1,9 @@
+xor ok
+and ok
+or ok
+not ok
+IntBytes=4 WordBytes=4
+102
+pair=8 lead=8 even=6
+frac=50 or=98305
+frac=50 or=229377

@@ -2935,9 +2935,51 @@ static AST *initRecordFieldType(AST *rec, const char *name) {
  * the initializer has a shape this does not take apart. */
 static bool buildInitAssignments(AST *target, AST *init, AST *type, AST *out) {
     AST *t = resolveInitType(type);
+    if (t && t->type == AST_ARRAY_TYPE && init && init->type == AST_ARRAY_LITERAL &&
+        t->child_count == 1 && t->children[0] && t->children[0]->type != AST_SUBRANGE) {
+        /* An array indexed by an enumeration, `array[TState] of THandler`:
+         * the elements go to its members in order. */
+        AST *et = resolveInitType(t->children[0]);
+        if (!et || et->type != AST_ENUM_TYPE || init->child_count > et->child_count) return false;
+        for (int k = 0; k < init->child_count; k++) {
+            AST *member = et->children[k];
+            if (!member || !member->token) return false;
+            AST *idx = newASTNode(AST_VARIABLE, member->token);
+            setTypeAST(idx, TYPE_ENUM);
+            AST *elem = newASTNode(AST_ARRAY_ACCESS, NULL);
+            setLeft(elem, copyAST(target));
+            addChild(elem, idx);
+            bool ok = buildInitAssignments(elem, init->children[k], t->right, out);
+            freeAST(elem);
+            if (!ok) return false;
+        }
+        return true;
+    }
     if (t && t->type == AST_ARRAY_TYPE && init && init->type == AST_ARRAY_LITERAL) {
         if (t->child_count != 1 || !t->children[0] || t->children[0]->type != AST_SUBRANGE) return false;
         Value lo = evaluateCompileTimeValue(t->children[0]->left);
+        if (VALUE_TYPE(lo) == TYPE_ENUM) {
+            /* array[sA..sC] (how an enumeration index arrives): the
+             * elements go to the members from the low one on. */
+            AST *et = resolveInitType(AS_ENUM(lo).enum_type_def);
+            int first = AS_ENUM(lo).ordinal;
+            freeValue(&lo);
+            if (!et || et->type != AST_ENUM_TYPE || first < 0 ||
+                first + init->child_count > et->child_count) return false;
+            for (int k = 0; k < init->child_count; k++) {
+                AST *member = et->children[first + k];
+                if (!member || !member->token) return false;
+                AST *idx = newASTNode(AST_VARIABLE, member->token);
+                setTypeAST(idx, TYPE_ENUM);
+                AST *elem = newASTNode(AST_ARRAY_ACCESS, NULL);
+                setLeft(elem, copyAST(target));
+                addChild(elem, idx);
+                bool ok = buildInitAssignments(elem, init->children[k], t->right, out);
+                freeAST(elem);
+                if (!ok) return false;
+            }
+            return true;
+        }
         if (!isIntegerFamilyType(VALUE_TYPE(lo))) { freeValue(&lo); return false; }
         long long base = AS_INTEGER(lo);
         freeValue(&lo);
@@ -4099,7 +4141,12 @@ AST *typeSpecifier(Parser *parser, int allowAnonymous) {
                     return NULL;
                 }
                 if (!userType) {
-                    char err_msg[128]; snprintf(err_msg, sizeof(err_msg), "Undefined type '%s'", typeNameCopy);
+                    char err_msg[200];
+                    if (strcasecmp(typeNameCopy, "exception") == 0)
+                        snprintf(err_msg, sizeof(err_msg), "Exception is not a type in PSCAL (it has no classes): "
+                                 "in a handler copy E.Message or E.ClassName into a string and pass that");
+                    else
+                        snprintf(err_msg, sizeof(err_msg), "Undefined type '%s'", typeNameCopy);
                     errorParser(parser, err_msg);
                     free(typeNameCopy);
                     return NULL;

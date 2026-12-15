@@ -1,0 +1,72 @@
+program PspecWorkout8;
+{ Round six of the doc-fed workout: and/or/xor/not on bits in $IF, SizeOf
+  of a type in a constant, an enumeration-indexed table of routines, the
+  layout of a record holding a ShortString, and an inlined bitwise `and`
+  inside a procedure. }
+const
+  Mask = 5;
+  IntBytes = SizeOf(LongInt);
+  WordBytes = SizeOf(Word) * 2;
+  FixMask = 65535;
+type
+  TState = (sIdle, sWord, sNum);
+  THandler = function(c: Char): TState;
+  TPair = record S: string[5]; N: Byte; end;
+  TLead = record N: Byte; S: string[5]; end;
+  TEven = record S: string[4]; N: Byte; end;
+
+function OnIdle(c: Char): TState; begin if c = 'a' then OnIdle := sWord else OnIdle := sNum; end;
+function OnWord(c: Char): TState; begin OnWord := sIdle; end;
+function OnNum(c: Char): TState; begin OnNum := sWord; end;
+
+const
+  Table: array[TState] of THandler = (@OnIdle, @OnWord, @OnNum);
+
+function Frac100(a: LongInt): LongInt; inline;
+begin
+  Result := ((a and FixMask) * 100) shr 16;
+end;
+
+function Low8(a: LongInt): LongInt; inline;
+begin
+  Result := a or 1;
+end;
+
+procedure ShowFix(a: LongInt);
+var
+  f: LongInt;
+begin
+  f := Frac100(a);
+  writeln('frac=', f, ' or=', Low8(a));
+end;
+
+var
+  st: TState;
+  s: string;
+  i: Integer;
+begin
+  {$IF (Mask xor 1) = 4}
+  writeln('xor ok');
+  {$ENDIF}
+  {$IF (Mask and 4) = 4}
+  writeln('and ok');
+  {$ENDIF}
+  {$IF (Mask or 2) = 7}
+  writeln('or ok');
+  {$ENDIF}
+  {$IF not defined(NOPE) and (Mask = 5)}
+  writeln('not ok');
+  {$ENDIF}
+  writeln('IntBytes=', IntBytes, ' WordBytes=', WordBytes);
+  st := sIdle;
+  s := 'ab1';
+  for i := 1 to Length(s) do
+  begin
+    st := Table[st](s[i]);
+    write(Ord(st));
+  end;
+  writeln;
+  writeln('pair=', SizeOf(TPair), ' lead=', SizeOf(TLead), ' even=', SizeOf(TEven));
+  ShowFix(98304);
+  ShowFix(229376);
+end.

@@ -22,7 +22,7 @@ Comments may also carry simple directives. Placing `override builtin` inside a c
 function Length(const S: string): Integer; // override builtin length
 ```
 
-Free Pascal's conditional compilation works as in Free Pascal: `{$IFDEF Name}`, `{$IFNDEF Name}`, `{$IF Expression}`, `{$ELSEIF Expression}`, `{$ELSE}`, `{$ENDIF}` (or `{$IFEND}`), `{$DEFINE Name}` and `{$UNDEF Name}`, also written `(*$...*)`. `{$IF}` takes integers, `not`, `and`, `or`, `xor`, comparisons, arithmetic (`shl` and `shr` included), `defined(Name)`, `undefined(Name)`, and integer constants the program declared above it. The symbols a Free Pascal 3.2.2 compiler defines are defined: `FPC`, `VER3`, `VER3_2`, `VER3_2_2`, `FPC_VERSION` (3), `FPC_RELEASE` (2), `FPC_PATCH` (2), `FPC_FULLVERSION` (30202), `CPU64`, `ENDIAN_LITTLE`, `UNIX` and the host's (`DARWIN` or `LINUX`, `CPUAARCH64` or `CPUX86_64`), and also `PSCAL`. Text in a branch that is off is not compiled, and line numbers in messages stay those of the source. PSCAL's own `#ifdef` lines still work too.
+Free Pascal's conditional compilation works as in Free Pascal: `{$IFDEF Name}`, `{$IFNDEF Name}`, `{$IF Expression}`, `{$ELSEIF Expression}`, `{$ELSE}`, `{$ENDIF}` (or `{$IFEND}`), `{$DEFINE Name}` and `{$UNDEF Name}`, also written `(*$...*)`. `{$IF}` takes integers, `not`, `and`, `or`, `xor` (on the bits, as in Free Pascal: `(5 xor 1) = 4`; a truth value is 1, so `not` and these also work on conditions), comparisons, arithmetic (`shl` and `shr` included), `defined(Name)`, `undefined(Name)`, and integer constants the program declared above it. The symbols a Free Pascal 3.2.2 compiler defines are defined: `FPC`, `VER3`, `VER3_2`, `VER3_2_2`, `FPC_VERSION` (3), `FPC_RELEASE` (2), `FPC_PATCH` (2), `FPC_FULLVERSION` (30202), `CPU64`, `ENDIAN_LITTLE`, `UNIX` and the host's (`DARWIN` or `LINUX`, `CPUAARCH64` or `CPUX86_64`), and also `PSCAL`. Text in a branch that is off is not compiled, and line numbers in messages stay those of the source. PSCAL's own `#ifdef` lines still work too.
 
 Free Pascal's assertion switch is honoured: `{$C+}` or `{$ASSERTIONS ON}` turns `Assert` on from that point, `{$C-}` or `{$ASSERTIONS OFF}` turns it off. Off is the default, as in Free Pascal, and an `Assert` written while assertions are off is not compiled at all, so its arguments are not evaluated. Other `{$...}` directives are ignored.
 
@@ -175,7 +175,7 @@ A constant may use `High` and `Low` of an enumeration or a standard ordinal type
 2147483647.
 
 A constant may be built from earlier constants with the arithmetic operators,
-`+` on strings, `High` and `Low` (`Limit = N * 2 + 1`, `Both = Greeting + ',
+`+` on strings, `High` and `Low`, `Ord`, `Length` of a string constant and `SizeOf` of a type (`IntBytes = SizeOf(LongInt)`) (`Limit = N * 2 + 1`, `Both = Greeting + ',
 world'`). `High` of a constant array is not constant (`Constant 'h' must be
 compile-time evaluable`); write the number.
 
@@ -230,7 +230,7 @@ of parameters or gives a different result is refused. A field of a procedure
 type is called like a method, `T[i].Fn(5)`, or by its bare name inside `with
 T[i] do`; a variable of one, even one named like a built-in (`Pred`), is
 called through. A typed constant or variable may start out holding routines
-(`Ops: array[1..2] of TF = (@Add, @Sub)`, or a record constant with an `Fn:
+(`Ops: array[1..2] of TF = (@Add, @Sub)`, an array indexed by an enumeration, `array[TState] of THandler = (@OnIdle, @OnWord)`, or a record constant with an `Fn:
 @Add` field); it is filled in when the program starts. A procedure type
 `is nested` takes nested routines that reach their enclosing routines'
 variables, and in `{$mode delphi}` and `{$mode macpas}` a routine's bare name
@@ -704,7 +704,7 @@ Types are defined in a `type` block.
 
     `SizeOf` of a record is the size Free Pascal lays it out in on a 64-bit
     target: each field starts at a multiple of its alignment (its size up to 8
-    for a number, 1 for a ShortString, 8 for a long string, pointer or dynamic
+    for a number, 2 for a ShortString (so a record of `string[5]` and a `Byte` is 8 bytes), 8 for a long string, pointer or dynamic
     array, its element's for a fixed array, its widest field's for a record),
     the arms of a variant part overlay one another from one offset, and the
     size is rounded up to the record's widest alignment. A `packed record` has
