@@ -1,0 +1,29 @@
+program PspecIoAndDivide;
+{ Found by the second workout's doc pass (2026-12-15): a real division by
+  zero is EZeroDivide, which a try catches; a failed Append, Erase, MkDir
+  and RmDir set IOResult; FileSize counts what is still buffered. }
+{$I-}
+uses SysUtils;
+var
+  f: Text; b: file; x, y: Double; c: Currency; n: Integer;
+  buf: array[1..10] of Byte;
+  base: string;
+begin
+  Randomize;
+  base := GetTempDir + 'pspec_io_' + IntToStr(Random(1000000));
+  y := 0; x := 1;
+  try x := x / y; writeln('no error ', x); except on E: EZeroDivide do writeln('real: ', E.ClassName, ' ', E.Message); end;
+  c := 0;
+  try c := 5 / c; writeln('no error'); except on E: EMathError do writeln('currency: ', E.ClassName); end;
+  Assign(f, base + '_nodir/x.txt'); Append(f); writeln('append ', IOResult);
+  Assign(f, base + '_none.txt'); Erase(f); writeln('erase ', IOResult);
+  MkDir(base + '_nodir/a/b'); writeln('mkdir ', IOResult);
+  RmDir(base + '_nodir'); writeln('rmdir ', IOResult);
+  Assign(b, base + '.bin'); Rewrite(b, 1);
+  for n := 1 to 10 do buf[n] := n;
+  BlockWrite(b, buf, 10);
+  writeln('size open ', FileSize(b));
+  Close(b);
+  Reset(b, 1); writeln('size reopen ', FileSize(b)); Close(b);
+  Erase(b); writeln('erase ', IOResult);
+end.

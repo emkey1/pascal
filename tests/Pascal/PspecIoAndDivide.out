@@ -1,0 +1,9 @@
+real: EZeroDivide Division by zero
+currency: EZeroDivide
+append 2
+erase 2
+mkdir 2
+rmdir 2
+size open 10
+size reopen 10
+erase 0
