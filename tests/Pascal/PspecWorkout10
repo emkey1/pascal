@@ -1,0 +1,61 @@
+program PspecWorkout10;
+{ Round eight of the doc-fed workout: a value parameter wider than its
+  argument takes the argument in its own type, Str of a QWord above
+  High(Int64), board[i][j] on a two-dimensional array, a unit's function
+  called qualified with no argument list, a method named Forward, and a
+  field named like a built-in (floor) inside a method. }
+uses Math;
+const
+  B: array[0..1] of Byte = (200, 3);
+type
+  TCar = record
+    floor: Integer;
+    procedure Up;
+    function Forward: string;
+  end;
+
+procedure TCar.Up;
+begin
+  Inc(floor);
+  floor := floor + 1;
+end;
+
+function TCar.Forward: string;
+begin
+  Forward := 'at ' + IntToStr(floor);
+end;
+
+function Square(a: QWord): QWord; begin a := a * a; Square := a; end;
+function Twice(a: Integer): Integer; begin a := a * 300; Twice := a; end;
+function Big(a: Int64): Int64; begin a := a * 100000; Big := a; end;
+
+var
+  w: Byte;
+  s: SmallInt;
+  i, j: Integer;
+  q: QWord;
+  t: string;
+  board: array[1..2, 1..3] of Char;
+  car: TCar;
+begin
+  w := 200; s := 30000; i := 0;
+  writeln(Square(B[0]), ' ', Square(B[i]), ' ', Square(w));
+  writeln(Twice(w), ' ', Twice(s), ' ', Big(s));
+  q := High(QWord);
+  Str(q, t);
+  writeln(t, ' ', Length(t));
+  for i := 1 to 2 do
+    for j := 1 to 3 do
+      board[i, j] := Chr(64 + i * 3 + j);
+  for i := 1 to 2 do
+  begin
+    for j := 1 to 3 do write(board[i][j]);
+    writeln;
+  end;
+  board[2][3] := 'z';
+  writeln(board[2, 3]);
+  writeln(Math.GetPrecisionMode = pmDouble);
+  car.floor := 1;
+  car.Up;
+  writeln(car.Forward);
+end.

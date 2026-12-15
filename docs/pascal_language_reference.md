@@ -34,7 +34,7 @@ The following are reserved keywords and cannot be used as identifiers:
 
 * `and`, `array`, `as`, `begin`, `break`
 * `case`, `const`, `continue`, `div`, `do`, `downto`
-* `else`, `end`, `enum`, `except`, `false`, `finally`, `for`, `forward`, `function`, `goto`
+* `else`, `end`, `enum`, `except`, `false`, `finally`, `for`, `forward` (only as the directive after a routine's header; elsewhere, as in Free Pascal, it is a name: `function Forward: string`), `function`, `goto`
 * `if`, `implementation`, `in`, `inline`, `initialization`, `interface`, `is`, `join`, `label`
 * `mod`, `nil`, `not`
 * `of`, `on`, `or`
@@ -671,7 +671,10 @@ defaults: a call through a type without them takes every argument.
 Parameters are passed by value (a copy, also of a static array or record),
 `var` (by reference), `const` (by value, read-only) or `out`. An `out`
 parameter behaves like `var`: the routine sees the value the caller's variable
-already held, which is not cleared on entry.
+already held, which is not cleared on entry. An integer value parameter holds
+its argument in the parameter's own type: a `Byte` passed for a `QWord` or
+`Integer` parameter is not a `Byte` inside the routine (`a := a * a` does not
+wrap at 8 bits).
 
 An open array parameter, `a: array of T` (with `var`, `const` or neither),
 takes a static array of any bounds, a dynamic array, a function's array result
@@ -874,7 +877,12 @@ without introducing new syntax.
 Inside a method, a field can be used by its bare name (`Get := n * 2`,
 `n := 5`, `c[i] := 0`, `Inc(count)`, `next^.v`) or through `myself`
 (`myself^.n`, or `p := myself; p^.n`); a local variable or parameter of the
-same name hides the field, and the field hides a global of that name.
+same name hides the field, and the field hides a global of that name, or a
+built-in routine (`Inc(floor)` for a field `floor`). A field and a method of
+one record may not share a name, and two fields may not either: names do not
+differ by case, so `ops` and `function Ops` is the compile error `Duplicate
+identifier`, as in Free Pascal. So is a constant and a variable of one name in
+the same declarations (`const N = 7;` with `var n`).
 `with myself^ do` is not needed. Another method of the record, or the
 method itself, is called by its bare name too (`Push(x)` is
 `myself^.Push(x)`), as in Free Pascal; a call whose arguments do not fit the
@@ -1054,7 +1062,8 @@ A unit named in `uses` that has no file is skipped rather than refused, since
 most of what a Free Pascal program takes from `SysUtils`, `StrUtils` or `Math`
 is built in. Those names, and the other well-known ones, are skipped silently;
 any other name gets a warning. A program's own routine takes a name a unit
-also has (the unit's stays reachable as `Unit.Name`).
+also has (the unit's stays reachable as `Unit.Name`, a function with no
+arguments included: `mylib.GetPi`).
 
 Names available with no declaration and no `uses` clause: `Pi`, `MaxInt` and
 `MaxLongint` (2147483647), `LineEnding` and `sLineBreak` (the line break

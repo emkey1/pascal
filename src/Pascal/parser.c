@@ -958,6 +958,14 @@ void eatInternal(Parser *parser, TokenType type) {
         if (gSpawnIsName && parser->current_token && parser->current_token->type == TOKEN_SPAWN) {
             parser->current_token->type = TOKEN_IDENTIFIER;
         }
+        /* forward is a directive, not a reserved word, in Free Pascal: after
+         * anything but the semicolon that ends a routine's header it is a
+         * name (function Forward, d.Forward, x := Forward); a statement that
+         * starts with it is handled in statement(). */
+        if (parser->current_token && parser->current_token->type == TOKEN_FORWARD &&
+            tokenToFree->type != TOKEN_SEMICOLON) {
+            parser->current_token->type = TOKEN_IDENTIFIER;
+        }
         if (tokenToFree) {
             freeToken(tokenToFree);
         }
@@ -1025,6 +1033,25 @@ static AST *parsePostfixSelectors(Parser *parser, AST *node) {
 
             setLeft(fa_node, node); // The current 'node' (e.g., record variable) becomes the left child
             node = fa_node;         // The new field_access_node becomes the current 'node'
+
+            /* mylib.GetPi: a unit's function called with no argument list. */
+            AST *unitRef = fa_node->left;
+            if (unitRef && unitRef->type == AST_VARIABLE && !unitRef->left && unitRef->token &&
+                unitRef->token->value && fa_node->token && fa_node->token->value &&
+                (!parser->current_token ||
+                 (parser->current_token->type != TOKEN_LPAREN &&
+                  parser->current_token->type != TOKEN_ASSIGN))) {
+                char qualified[512];
+                snprintf(qualified, sizeof(qualified), "%s.%s", unitRef->token->value, fa_node->token->value);
+                Symbol *qs = lookupProcedure(qualified);
+                if (qs && qs->is_alias && qs->real_symbol) qs = qs->real_symbol;
+                if (qs && qs->type_def && qs->type_def->type == AST_FUNCTION_DECL) {
+                    fa_node->type = AST_PROCEDURE_CALL;
+                    pascalApplyDefaultArguments(parser, fa_node);
+                    if (qs->type_def->right) setTypeAST(fa_node, qs->type_def->right->var_type);
+                    else setTypeAST(fa_node, qs->type);
+                }
+            }
 
         } else if (parser->current_token->type == TOKEN_LBRACKET) {
             eat(parser, TOKEN_LBRACKET); // Consume '['
@@ -1731,6 +1758,39 @@ static bool parseVariantRecordSection(Parser *parser, AST *recordNode, int *slot
     }
 
     return true;
+}
+
+/* A field and a method, or two fields, of one name: Free Pascal's
+ * "Duplicate identifier". A method named like a field used to hide it, so
+ * the field could not be read (ops and function Ops). */
+static void recordDuplicateMembers(AST *rec) {
+    const char *names[256];
+    int lines[256];
+    int count = 0;
+    for (int i = 0; rec && i < rec->child_count; i++) {
+        AST *m = rec->children[i];
+        if (!m) continue;
+        AST *one[1];
+        AST **items = NULL;
+        int n = 0;
+        if (m->type == AST_VAR_DECL) { items = m->children; n = m->child_count; }
+        else if ((m->type == AST_PROCEDURE_DECL || m->type == AST_FUNCTION_DECL) && m->token) { one[0] = m; items = one; n = 1; }
+        for (int j = 0; j < n; j++) {
+            AST *v = items[j];
+            if (!v || !v->token || !v->token->value) continue;
+            const char *name = v->token->value;
+            for (int k = 0; k < count; k++) {
+                if (strcasecmp(names[k], name) == 0) {
+                    fprintf(stderr, "L%d: Duplicate identifier '%s' in a record: L%d already declares a field or "
+                                    "method of that name (names do not differ by case).\n",
+                            v->token->line, name, lines[k]);
+                    pascal_parser_error_count++;
+                    return;
+                }
+            }
+            if (count < 256) { names[count] = name; lines[count] = v->token->line; count++; }
+        }
+    }
 }
 
 static bool parseRecordMembers(Parser *parser, AST *recordNode, TokenType terminator, int *slotCursor) {
@@ -3799,6 +3859,7 @@ AST *typeSpecifier(Parser *parser, int allowAnonymous) {
             freeAST(node);
             return NULL;
         }
+        recordDuplicateMembers(node);
 
         if (!parser->current_token || parser->current_token->type != TOKEN_END) {
             errorParser(parser, "Expected END for record");
@@ -5362,6 +5423,11 @@ static AST *parseStatementCallChain(Parser *parser, AST *node) {
 AST *statement(Parser *parser) {
     if (!parser || !parser->current_token) {
         return newASTNode(AST_NOOP, NULL);
+    }
+    if (parser->current_token->type == TOKEN_FORWARD) {
+        /* Forward := s in a function named Forward: the directive never
+         * starts a statement. */
+        parser->current_token->type = TOKEN_IDENTIFIER;
     }
 
     if (parser->current_token->type == TOKEN_IDENTIFIER ||

@@ -1808,6 +1808,18 @@ static AST *pasRewriteBareMethodCalls(AST *node, AST *routine, AST *recordType, 
     if ((node->type == AST_PROCEDURE_CALL || node->type == AST_VARIABLE) && !node->left &&
         node->token && node->token->value) {
         const char *name = node->token->value;
+        if (node->type == AST_PROCEDURE_CALL && node->child_count == 0 &&
+            findRecordFieldDecl(recordType, name) && !findRecordMethod(recordType, name)) {
+            /* Inc(floor) where floor is a field: the parser took the bare
+             * name for the built-in Floor. The field hides it. */
+            AST *decl = findStaticDeclarationInAST(name, node, gProgramRoot ? gProgramRoot : gLoweringRoot);
+            if (!(decl && pasDeclInside(decl, routine))) {
+                node->type = AST_VARIABLE;
+                node->var_type = TYPE_UNKNOWN;
+                node->type_def = NULL;
+                return node;
+            }
+        }
         bool isOwnResult = node->type == AST_VARIABLE && selfName && strcasecmp(name, selfName) == 0;
         AST *method = isOwnResult ? NULL : findRecordMethod(recordType, name);
         if (method && node->type == AST_PROCEDURE_CALL && !pasCallFitsMethod(node, method)) {
