@@ -8,12 +8,19 @@ unit Math;
   SameValue. PSCAL has no routine overloading, so where Free Pascal has an
   Integer and a Double form this unit has one: Sign takes a Double. InRange
   and EnsureRange take Int64; a call with a real argument goes to their
-  Double forms, _InRangeF and _EnsureRangeF. }
+  Double forms, _InRangeF and _EnsureRangeF. CompareValue is the same:
+  Int64, or _CompareValueF for reals and for a call with a Delta. }
 
 interface
 
 type
   TFPUPrecisionMode = (pmSingle, pmReserved, pmDouble, pmExtended);
+  TValueRelationship = -1..1;
+
+const
+  LessThanValue = -1;
+  EqualsValue = 0;
+  GreaterThanValue = 1;
 
 { Reals here are always computed as Double, as on Free Pascal's 64-bit
   targets: the mode is recorded and returned, and changes no arithmetic. }
@@ -43,6 +50,8 @@ function InRange(Value, AMin, AMax: Int64): Boolean;
 function EnsureRange(Value, AMin, AMax: Int64): Int64;
 function _InRangeF(Value, AMin, AMax: Double): Boolean;
 function _EnsureRangeF(Value, AMin, AMax: Double): Double;
+function CompareValue(A, B: Int64): TValueRelationship;
+function _CompareValueF(A, B: Double; Delta: Double = 0): TValueRelationship;
 function RandomRange(AFrom, ATo: Integer): Integer;
 
 function Sum(const Data: array of Double): Double;
@@ -241,6 +250,26 @@ begin
     _EnsureRangeF := AMax
   else
     _EnsureRangeF := Value;
+end;
+
+function CompareValue(A, B: Int64): TValueRelationship;
+begin
+  if A < B then
+    CompareValue := LessThanValue
+  else if A > B then
+    CompareValue := GreaterThanValue
+  else
+    CompareValue := EqualsValue;
+end;
+
+function _CompareValueF(A, B: Double; Delta: Double = 0): TValueRelationship;
+begin
+  if Abs(A - B) <= Delta then
+    _CompareValueF := EqualsValue
+  else if A < B then
+    _CompareValueF := LessThanValue
+  else
+    _CompareValueF := GreaterThanValue;
 end;
 
 function RandomRange(AFrom, ATo: Integer): Integer;

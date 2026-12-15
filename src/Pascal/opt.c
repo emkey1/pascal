@@ -164,12 +164,16 @@ static AST* rewriteIntegerNot(AST* node) {
         const Token* lit = cast->children[0]->token;
         long long v = strtoll(lit->value, NULL, lit->type == TOKEN_HEX_CONST ? 16 : 10);
         char buf[32];
-        snprintf(buf, sizeof(buf), "%lld", ~v);
+        bool qword = pascalCastTargetType(cast->token->value) == TYPE_UINT64;
+        if (qword) snprintf(buf, sizeof(buf), "%llu", (unsigned long long)~v);
+        else snprintf(buf, sizeof(buf), "%lld", ~v);
         Token* nt = newToken(TOKEN_INTEGER_CONST, buf, node->token->line, node->token->column);
         AST* n = newASTNode(AST_NUMBER, nt);
         freeToken(nt);
         n->i_val = ~v;
-        setTypeAST(n, (~v >= INT_MIN && ~v <= INT_MAX) ? TYPE_INTEGER : TYPE_INT64);
+        /* The folded constant is an Int64 (a QWord for a QWord cast), so
+         * (not QWord(0)) shl K and (not LongInt(0)) shl K shift 64 bits. */
+        setTypeAST(n, qword ? TYPE_UINT64 : TYPE_INT64);
         freeAST(node);
         return n;
     }

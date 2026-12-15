@@ -1736,6 +1736,20 @@ static AST *pasRewriteStringList(AST *node) {
     return node;
 }
 
+/* The declarations a constant sits in also declare a variable `name`. */
+static bool pasDeclsAlsoHoldVar(AST *constDecl, const char *name) {
+    AST *decls = constDecl ? constDecl->parent : NULL;
+    for (int i = 0; decls && i < decls->child_count; i++) {
+        AST *g = decls->children[i];
+        if (!g || g->type != AST_VAR_DECL) continue;
+        for (int j = 0; j < g->child_count; j++) {
+            AST *v = g->children[j];
+            if (v && v->token && v->token->value && strcasecmp(v->token->value, name) == 0) return true;
+        }
+    }
+    return false;
+}
+
 static AST *desugarNodeInner(AST *node, VarType currentFunctionType, ThrowDesugarMode throwMode);
 
 static AST *desugarNode(AST *node, VarType currentFunctionType, ThrowDesugarMode throwMode) {
@@ -1924,6 +1938,12 @@ static AST *desugarNodeInner(AST *node, VarType currentFunctionType, ThrowDesuga
                             "L%d: Cannot assign to typed constant '%s' declared in a routine: Free Pascal "
                             "keeps such a constant between calls, which PSCAL does not. Use a global variable.\n",
                             nodeLine(node), base->token->display ? base->token->display : base->token->value);
+                } else if (pasDeclsAlsoHoldVar(decl, base->token->value)) {
+                    /* const N = 7; var n: Integer; -- one name twice, as
+                     * Free Pascal's "Duplicate identifier" says. */
+                    fprintf(stderr, "L%d: Duplicate identifier '%s': it is declared both as a constant and as a "
+                                    "variable (names do not differ by case).\n",
+                            nodeLine(decl), base->token->display ? base->token->display : base->token->value);
                 } else {
                     fprintf(stderr, "L%d: Cannot assign to constant '%s'.\n",
                             nodeLine(node), base->token->display ? base->token->display : base->token->value);

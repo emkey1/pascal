@@ -211,6 +211,9 @@ shift count is taken modulo that width, and `shr` always shifts zeros in, so
 `Longint($FCD3FDE0) shr 3` is `$1F9A7FBC`, and for a Longint variable `I`
 holding 1, `I shl 63` is `$80000000` (-2147483648). Shift an `Int64(1)` or a
 QWord to reach the upper 32 bits (`QWord(1) shl 63` is 9223372036854775808).
+`not` of a typecast constant is folded to an Int64 constant, or a QWord one
+for a QWord cast, as Free Pascal folds it: `(not QWord(0)) shl K` shifts 64
+bits and `not QWord(0)` is 18446744073709551615.
 As in Free Pascal, `+`, `-`, `*`, `div`, `mod` and unary minus give an Int64
 when their operands are narrower, so `(I + J) shr 1` shifts 64 bits even for
 two Longints. A shift of two constants is done in 64 bits too: `1 shl 63` is
@@ -879,7 +882,8 @@ method (`Assign(f, Name)` in a method of a record that has an `Assign(x)`)
 calls the routine of that name. `myself` keeps the method's receiver
 across a call to another record's method or an interface call, and can be
 used in the arguments of such a call (`other^.Attach(myself)`). Outside a
-method, a function method is called through the record (`r.Dbl`, `p^.Dbl`)
+method, a function method is called through the record (`r.Dbl`, `p^.Dbl`,
+or through a call that returns a pointer to one, `bank.At(3)^.Deposit(5)`)
 and, inside `with r do`, by its bare name (`Get`).
 
 Every method an interface names must exist on the record; `virtual` is
@@ -1145,7 +1149,10 @@ else is refused, as Free Pascal refuses it.
   `Csc`, `DegToRad`, `RadToDeg`, `GradToRad`, `RadToGrad`, `CycleToRad`,
   `RadToCycle`, `IntPower`, `Ldexp`, `Log2`, `LogN`, `Sign`, `EnsureRange`,
   `InRange` (`EnsureRange` and `InRange` take Int64, and a call with a real
-  argument uses their Double forms, as Free Pascal's overloads do), `RandomRange`, `MinValue`, `MaxValue`, `MinIntValue`,
+  argument uses their Double forms, as Free Pascal's overloads do), `CompareValue`
+  (-1, 0 or 1, the `TValueRelationship` constants `LessThanValue`,
+  `EqualsValue` and `GreaterThanValue`; integers, or reals with an optional
+  `Delta` within which two values are equal), `RandomRange`, `MinValue`, `MaxValue`, `MinIntValue`,
   `MaxIntValue`, `Sum`, `SumInt`, `SumOfSquares`, `Mean`, `Variance`, `StdDev`,
   `PopnVariance`, `PopnStdDev`, `SquaredDeviations`, and `GetPrecisionMode` /
   `SetPrecisionMode` (accepted; arithmetic stays Double). `Variance` and
@@ -1265,9 +1272,10 @@ The VM provides lightweight threads and mutexes for safe concurrency.
 Thread lifecycle
 - `spawn <ProcIdent>`: starts a new thread running a parameterless procedure, returns an `integer` thread id.
 - `join <tid>`: blocks until the target thread finishes.
-  `join` is a reserved word, but a program may declare a routine named
-  `Join` (as Free Pascal programs do); from that declaration on, the word is
-  that routine's name and the statement is not available.
+  `join` and `spawn` are reserved words, but a program may declare a
+  routine named `Join` or `Spawn` (a record's method included), as Free
+  Pascal programs do; from that declaration on, the word is that routine's
+  name and the statement is not available.
 
 Mutex APIs
 - `mutex(): integer`: create a standard (non-recursive) mutex; returns an id.

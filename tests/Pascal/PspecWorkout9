@@ -1,0 +1,60 @@
+program PspecWorkout9;
+{ Round seven of the doc-fed workout: a shift of `not QWord(0)` by a
+  variable count is 64 bits wide, routines may be named Join and Spawn, a
+  method is called on the record a call's pointer result points to, and
+  Math's CompareValue. }
+uses Math;
+type
+  PAcc = ^TAcc;
+  TAcc = record
+    bal: Integer;
+    procedure Deposit(n: Integer);
+    function Withdraw(n: Integer): Integer;
+    procedure Join(var o: TAcc);
+  end;
+  TBank = record
+    acc: array[1..3] of TAcc;
+    function At(i: Integer): PAcc;
+  end;
+
+procedure TAcc.Deposit(n: Integer); begin bal := bal + n; end;
+function TAcc.Withdraw(n: Integer): Integer;
+begin
+  if n > bal then n := bal;
+  bal := bal - n;
+  Result := n;
+end;
+procedure TAcc.Join(var o: TAcc); begin bal := bal + o.bal; o.bal := 0; end;
+function TBank.At(i: Integer): PAcc; begin Result := @acc[i]; end;
+
+var
+  spawned: Integer;
+
+procedure Spawn;
+begin
+  Inc(spawned);
+end;
+
+var
+  k: Integer;
+  x: QWord;
+  bank: TBank;
+begin
+  k := 36;
+  x := (not QWord(0)) shl k;
+  writeln(x);
+  writeln((not Int64(0)) shl k, ' ', (not LongInt(0)) shl k);
+  writeln(not QWord(0));
+  k := 100;
+  x := QWord(12) shl 36;
+  writeln((x and ((not QWord(0)) shl (k and 63))) shr 36);
+  spawned := 0;
+  Spawn; Spawn;
+  writeln('spawned=', spawned);
+  bank.acc[1].bal := 100; bank.acc[2].bal := 50; bank.acc[3].bal := 7;
+  bank.At(3)^.Deposit(bank.At(1)^.Withdraw(30));
+  bank.acc[2].Join(bank.acc[3]);
+  writeln(bank.acc[1].bal, ' ', bank.acc[2].bal, ' ', bank.acc[3].bal);
+  writeln(CompareValue(3, 5), ' ', CompareValue(5, 5), ' ', CompareValue(9, 5));
+  writeln(CompareValue(2.0, 2.0000001, 0.001), ' ', CompareValue(2.0, 2.5), ' ', CompareValue(2.5, 2.0));
+end.

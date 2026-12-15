@@ -620,6 +620,20 @@ static AST *parserCurrentRoutineDeclarations(Parser *parser) {
  * routines Join. Once a routine of that name is declared, the word is that
  * routine's name for the rest of the program. */
 static PSCAL_THREAD_LOCAL bool gJoinIsName = false;
+/* A program that declares a routine named Spawn calls it by that name. */
+static PSCAL_THREAD_LOCAL bool gSpawnIsName = false;
+/* join and spawn are PSCAL words, not Free Pascal ones: in a routine's name
+ * they are the program's own, and from then on every use of them is. */
+static void routineNameKeyword(Parser *parser) {
+    if (!parser || !parser->current_token) return;
+    if (parser->current_token->type == TOKEN_JOIN) {
+        parser->current_token->type = TOKEN_IDENTIFIER;
+        gJoinIsName = true;
+    } else if (parser->current_token->type == TOKEN_SPAWN) {
+        parser->current_token->type = TOKEN_IDENTIFIER;
+        gSpawnIsName = true;
+    }
+}
 
 static bool tokenTypeIsIdentifierLike(TokenType type) {
     return type == TOKEN_IDENTIFIER || type == TOKEN_LABEL;
@@ -939,6 +953,9 @@ void eatInternal(Parser *parser, TokenType type) {
         // Get the next token BEFORE freeing the current one
         parser->current_token = getNextToken(parser->lexer);
         if (gJoinIsName && parser->current_token && parser->current_token->type == TOKEN_JOIN) {
+            parser->current_token->type = TOKEN_IDENTIFIER;
+        }
+        if (gSpawnIsName && parser->current_token && parser->current_token->type == TOKEN_SPAWN) {
             parser->current_token->type = TOKEN_IDENTIFIER;
         }
         if (tokenToFree) {
@@ -1354,10 +1371,7 @@ static Token *parseQualifiedRoutineName(Parser *parser, const char *missingNameE
     if (!parser) {
         return NULL;
     }
-    if (parser->current_token && parser->current_token->type == TOKEN_JOIN) {
-        parser->current_token->type = TOKEN_IDENTIFIER;
-        gJoinIsName = true;
-    }
+    routineNameKeyword(parser);
 
     if (!currentTokenIsIdentifierLike(parser)) {
         if (missingNameError) {
@@ -1410,6 +1424,7 @@ static Token *parseQualifiedRoutineName(Parser *parser, const char *missingNameE
 static AST *parseInterfaceMethod(Parser *parser, bool isFunction) {
     TokenType keyword = isFunction ? TOKEN_FUNCTION : TOKEN_PROCEDURE;
     eat(parser, keyword);
+    routineNameKeyword(parser);
 
     if (!currentTokenIsIdentifierLike(parser)) {
         errorParser(parser, isFunction ? "Expected function name after FUNCTION" :
@@ -2738,6 +2753,7 @@ static AST *buildProgramASTAfterHeader(Parser *main_parser, BytecodeChunk* chunk
 
 AST *buildProgramAST(Parser *main_parser, BytecodeChunk* chunk) {
     gJoinIsName = false;
+    gSpawnIsName = false;
     pascalResetLoadedUnits();
     main_parser->current_unit_name_context = NULL;
     main_parser->current_routine = NULL;
@@ -5537,6 +5553,28 @@ AST *statement(Parser *parser) {
                          parser->current_token->type == TOKEN_MUL_EQUAL ||
                          parser->current_token->type == TOKEN_SLASH_EQUAL)) {
                         node = assignmentStatement(parser, target);
+                    } else if (target && target->type == AST_FIELD_ACCESS && target->token &&
+                               (!parser->current_token ||
+                                parser->current_token->type == TOKEN_LPAREN ||
+                                parser->current_token->type == TOKEN_SEMICOLON ||
+                                parser->current_token->type == TOKEN_END ||
+                                parser->current_token->type == TOKEN_ELSE ||
+                                parser->current_token->type == TOKEN_UNTIL)) {
+                        /* bank.At(3)^.Deposit(5): a method of the record a
+                         * call's pointer result points to. */
+                        AST *call = newASTNode(AST_PROCEDURE_CALL, target->token);
+                        AST *recv = target->left;
+                        target->left = NULL;
+                        setLeft(call, recv);
+                        freeAST(target);
+                        if (parser->current_token && parser->current_token->type == TOKEN_LPAREN) {
+                            eat(parser, TOKEN_LPAREN);
+                            if (parser->current_token && parser->current_token->type != TOKEN_RPAREN) {
+                                moveArgsIntoCall(call, exprList(parser));
+                            }
+                            eat(parser, TOKEN_RPAREN);
+                        }
+                        node = parseStatementCallChain(parser, call);
                     } else {
                         errorParser(parser, "Expected ':=' after a dereferenced typecast");
                         freeAST(target);
