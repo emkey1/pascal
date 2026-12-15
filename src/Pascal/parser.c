@@ -3283,6 +3283,53 @@ static bool parenthesesHoldRow(Parser *parser) {
     return parenthesesHoldListOf(parser, false);
 }
 
+/* True when the source assigns name: `name :=`, `name[i] :=`,
+ * `name.f :=`, or Inc/Dec(name...). A word match, so a comment or another
+ * scope's name of the same spelling can also count (harmless: the typed
+ * constant then becomes a variable with the same initial value). */
+static bool pascalNameWrittenInSource(const char *text, const char *name) {
+    if (!text || !name || !*name) return false;
+    size_t n = strlen(name);
+    for (const char *p = text; *p; p++) {
+        if (strncasecmp(p, name, n) != 0) continue;
+        if (p != text && (isalnum((unsigned char)p[-1]) || p[-1] == '_')) continue;
+        const char *q = p + n;
+        if (isalnum((unsigned char)*q) || *q == '_') continue;
+        /* Inc(name / Dec(name */
+        const char *b = p;
+        while (b > text && isspace((unsigned char)b[-1])) b--;
+        if (b > text && b[-1] == '(') {
+            const char *e = b - 1;
+            while (e > text && isspace((unsigned char)e[-1])) e--;
+            if (e - text >= 3 && (strncasecmp(e - 3, "inc", 3) == 0 || strncasecmp(e - 3, "dec", 3) == 0) &&
+                (e - 3 == text || !(isalnum((unsigned char)e[-4]) || e[-4] == '_'))) {
+                return true;
+            }
+        }
+        for (;;) {
+            while (isspace((unsigned char)*q)) q++;
+            if (*q == '[') {
+                int depth = 0;
+                for (; *q; q++) {
+                    if (*q == '[') depth++;
+                    else if (*q == ']' && --depth == 0) { q++; break; }
+                }
+                continue;
+            }
+            if (*q == '.' && q[1] != '.') {
+                q++;
+                while (isspace((unsigned char)*q)) q++;
+                while (isalnum((unsigned char)*q) || *q == '_') q++;
+                continue;
+            }
+            if (*q == '^') { q++; continue; }
+            break;
+        }
+        if (q[0] == ':' && q[1] == '=') return true;
+    }
+    return false;
+}
+
 AST *constDeclaration(Parser *parser) {
 #ifdef DEBUG
     if (parser && parser->current_token) {
@@ -3343,12 +3390,14 @@ AST *constDeclaration(Parser *parser) {
     }
 
     if (type_node && (pascalInitHoldsRecord(val_node) || val_node->type == AST_SET ||
-                      type_node->var_type == TYPE_SET || !parser->current_routine)) {
+                      type_node->var_type == TYPE_SET ||
+                      (!parser->current_routine && parser->lexer &&
+                       pascalNameWrittenInSource(parser->lexer->text, cn->value)))) {
         /* A typed constant of a record type (or an array of records) or of a
          * set type is, as in Free Pascal, a variable with an initial value.
-         * So is any typed constant outside a routine: Free Pascal lets the
-         * program write it ({$J+}, its default), and a write used to be
-         * dropped while reads kept the declared value. */
+         * So is a typed constant outside a routine that the program writes:
+         * Free Pascal allows that ({$J+}, its default), and a write used to
+         * be dropped while reads kept the declared value. */
         if (!parser->current_token || parser->current_token->type != TOKEN_SEMICOLON) {
             errorParser(parser, "Expected ';' after constant declaration");
             freeToken(cn);

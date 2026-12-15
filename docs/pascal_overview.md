@@ -20,7 +20,7 @@ Pscal implements a substantial subset of classic Pascal:
 * **Free Pascal conveniences** – `AnsiString` as a name for `string`, `Pred` and `Succ`, value typecasts such as `Integer('A')` and `Char(65)`, and SysUtils conversions (`StrToInt`, `StrToIntDef`, `StrToFloat`, `FloatToStr`, …). Object Pascal (`class`, `object`, properties, generics, operator and routine overloading) is deliberately left out.
 * **Units** – separate compilation modules that export types, variables and routines.
 * **Targeted syntax extensions** – Delphi-style `for var i := ...`, record-field `for rec.field := ... do` loop control variables, implicit multi-statement `case` branches without mandatory `begin ... end`, `inherit BaseRecord;` record embedding with promoted base fields and methods, and anonymous `function`/`procedure` literals inside routines for closure-style callback construction.
-* **Threading and Synchronization** – `spawn` starts a parameterless procedure in a new thread and returns its id; `join` waits for that thread to finish. The front end also accepts `spawn(procedure begin ... end)` as a parameterless anonymous-procedure shorthand inside routines, reusing the same closure-capture machinery as nested procedures. Prefer `CreateThread(@Proc, arg)` and `WaitForThread(t)` when you need to pass a pointer argument; `WaitForThread` returns `0` on success and clears the stored status so idle workers can be reused immediately. The `Threading` unit adds helpers such as `ThreadOptionsNamed('worker')`, `SpawnBuiltinNamed('delay', 'worker')`, and `PoolSubmitNamed('delay', 'queue')` so Pascal code can forward names or queue-only flags to `ThreadSpawnBuiltin`/`ThreadPoolSubmit`, alongside simple wrappers like `ThreadStatsCount` or `ThreadStatusOk` for asynchronous monitoring. `mutex` and `rcmutex` create standard or recursive mutexes and return ids, while `lock`, `unlock`, and `destroy` manage their lifecycle.
+* **Threading and Synchronization** – `spawn` starts a parameterless procedure in a new thread and returns its id; `join` waits for that thread to finish. The front end also accepts `spawn(procedure begin ... end)` as a parameterless anonymous-procedure shorthand inside routines, reusing the same closure-capture machinery as nested procedures. Prefer `CreateThread(@Proc, arg)` and `WaitForThread(t)` when you need to pass a pointer argument; `WaitForThread` returns `0` on success and clears the stored status so idle workers can be reused immediately. The `Threading` unit adds helpers such as `ThreadOptionsNamed('worker')`, `SpawnBuiltinNamed('delay', 'worker')`, and `PoolSubmitNamed('delay', 'queue')` so Pascal code can forward names or queue-only flags to `ThreadSpawnBuiltin`/`ThreadPoolSubmit`, alongside simple wrappers like `ThreadStatsCount` or `ThreadStatusOk` for asynchronous monitoring (`ThreadStatsCount` counts thread-pool workers only, not threads made with `BeginThread`, `CreateThread` or `spawn`). `mutex` and `rcmutex` create standard or recursive mutexes and return ids, while `lock`, `unlock`, and `destroy` manage their lifecycle.
 
 Examples
 - See `Examples/pascal/base/ThreadsProcPtrDemo` for a compact demonstration of:
@@ -84,10 +84,13 @@ end.
 ### Interfaces and Virtual Dispatch
 
 Interfaces capture the receiver pointer and a method table so concrete records
-with virtual methods can be passed around abstractly. During compilation
-`validateInterfaceImplementation` ensures the target record provides every
-required virtual, so casts now fail at compile time when a method is missing
-rather than deferring to runtime.【F:src/compiler/compiler.c†L1860-L1963】 The
+can be passed around abstractly. Every method the interface names must exist on
+the record; `virtual` is allowed but not required, and a plain method dispatches
+through the interface the same way. During compilation
+`validateInterfaceImplementation` checks that the target record provides each
+of them, so a cast fails at compile time when a method is missing (`Record 'ty'
+is missing virtual method 'a' required by interface 'ia'`) rather than at run
+time.【F:src/compiler/compiler.c†L1860-L1963】 The
 code generator then emits `CALL_HOST HOST_FN_BOX_INTERFACE`, passing the class
 and interface names so `vmHostBoxInterface` can box the receiver and initialise
 its table; subsequent calls dispatch through
@@ -127,6 +130,12 @@ Running the program prints the log message instead of the boxed receiver pointer
 [console] ready
 ```
 
+An interface method may be a function (`function Name: string;`). A method
+promoted by `inherit` satisfies an interface (`IGreeter(childPtr)` with the
+method declared in `TBase`). A pointer to a derived record assigns to a pointer
+to its base record (`b := c`). Converting a record *value* to an interface
+(`g := v`) boxes a copy: changing `v` afterwards does not change what `g` calls.
+
 ### Interface assertions
 
 Boxed interface values retain the identity of the concrete record they wrap.
@@ -140,17 +149,19 @@ var
 begin
   new(concrete);
   logger := ILogger(concrete);
-  concrete := logger as TConsoleLogger; { raises an error if the receiver is not TConsoleLogger }
+  concrete := logger as TConsoleLogger; { ends the program if the receiver is not TConsoleLogger }
   concrete^.Log('asserted receiver');
 end.
 ```
 
-Both `expr as TRecord` and `expr is TRecord` perform the same runtime check.
-The parser lowers them into assertion nodes, the compiler emits
-`HOST_FN_INTERFACE_ASSERT`, and `vmHostInterfaceAssert` compares the stored
-class identity before handing the receiver back to Pascal code. Mismatches raise
-clear runtime errors, while successful assertions return the boxed pointer for
-immediate use.【F:src/Pascal/parser.c†L3755-L3787】【F:src/compiler/compiler.c†L6863-L6903】【F:src/vm/vm.c†L3250-L3325】
+`expr as TRecord` and `expr is TRecord` are both an assertion, not a test: each
+gives the receiver pointer when the record matches (`is` gives the pointer, not
+a Boolean), and a mismatch ends the program with `Interface assertion expected
+'ty' but receiver is 'tx'`, even inside `try`. There is no way to ask "is it a
+TRecord?" without stopping. `as` takes the record's name, not its pointer type
+(`i as PX` is refused). The parser lowers them into assertion nodes, the
+compiler emits `HOST_FN_INTERFACE_ASSERT`, and `vmHostInterfaceAssert` compares
+the stored class identity before handing the receiver back to Pascal code.【F:src/Pascal/parser.c†L3755-L3787】【F:src/compiler/compiler.c†L6863-L6903】【F:src/vm/vm.c†L3250-L3325】
 
 ## Builtins
 
@@ -182,7 +193,9 @@ end.
 ## Included Units
 
 ### StringUtil
-Provides simple string helpers such as reversing text【F:lib/pascal/StringUtil.pl†L1-L28】.
+Provides simple string helpers such as reversing text【F:lib/pascal/stringutil.pl†L1-L28】.
+Using it together with `StrUtils` is fine: `ReverseString` behaves the same
+either way.
 
 * `ReverseString(s: string): string` – returns the characters of `s` in reverse order.
 
@@ -219,7 +232,10 @@ ANSI terminal control compatible with Turbo Pascal’s CRT unit【F:lib/pascal/c
 ### Dos
 Provides DOS‑style file and environment operations by wrapping builtins【F:lib/pascal/dos.pl†L1-L66】.
 
-* `findFirst`, `findNext`
+* `findFirst(Dir)` gives the first name in a directory and `findNext` the next,
+  `''` at the end. Free Pascal's `FindFirst(Path, Attr, SearchRec)` form is
+  refused with a compile error: the unit declares `SearchRec`, but no routine
+  takes it.
 * `getFAttr`, `mkDir`, `rmDir`
 * `getEnv`
 * `getDate`, `getTime`
@@ -236,7 +252,7 @@ Compatibility shim for math routines【F:lib/pascal/mathlib.pl†L1-L80】.
 
 Provided wrappers:
 - Trigonometry: `ArcTan`, `ArcSin`, `ArcCos`, `Cotan`
-- Exponentials: `Power`, `Log10`, `Sinh`, `Cosh`, `Tanh`
+- Exponentials: `Power` (always a Real: `Power(2, 10)` is 1024.0), `Log10`, `Sinh`, `Cosh`, `Tanh`
 - Helpers: `Max`, `Min`, `Floor`, `Ceil`
 
 Helpers exported by MathLib for common constants:
@@ -255,7 +271,7 @@ Common utility routines【F:lib/pascal/sysutils.pl†L1-L132】.
 
 * `UpperCase`, `LowerCase`, `Trim`, `QuotedStr`
 * `StrToInt`, `StrToInt64`, `StrToFloat` (raise on text that is not a number), `StrToIntDef`, `StrToInt64Def`, `StrToFloatDef`, `TryStrToInt`, `TryStrToInt64`, `TryStrToFloat`, `FloatToStr`
-* `FileExists`, `DeleteFile`, `GetTempDir`
+* `FileExists` (False for a directory, as in Free Pascal), `DirectoryExists`, `DeleteFile`, `GetTempDir`
 * `IntToHex`, `BoolToStr`/`StrToBool`, `SameText`, `SameValue`, `IsZero`, `IsNaN`, `IsInfinite`, `CurrToStr`/`StrToCurr`
 * Dates and times: `Now`, `Date`, `Time`, `EncodeDate`/`DecodeDate`, `EncodeTime`/`DecodeTime`, `DayOfWeek`, `DateToStr`, `TimeToStr`, `DateTimeToStr`, `FormatDateTime`, `GetLocalTime`
 

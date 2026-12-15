@@ -54,9 +54,9 @@ enough that a named helper reads better.
 
 ```pascal
 type
-  TStep = function(delta: Integer): Integer;
+  TAdder = function(delta: Integer): Integer;
 
-function MakeAdder(base: Integer): TStep;
+function MakeAdder(base: Integer): TAdder;
 begin
   Result := function(delta: Integer): Integer;
   begin
@@ -69,7 +69,8 @@ Use this when the callback is single-use and tightly local to the surrounding
 routine.
 
 Anonymous routine literals are currently supported only inside routines, not at
-top level.
+top level. One at the top of the main program is the compile error
+`Anonymous routine literals are only supported inside routines`.
 
 The `;` after a literal's header is optional, as in Free Pascal:
 `Result := function(delta: Integer): Integer begin Result := base + delta end;`
@@ -177,6 +178,11 @@ end;
 
 This matters for closure-heavy OO code because interface calls seed `myself`
 before dispatch.
+
+Inside a method, a field is reached through `myself` (`myself^.n`, or
+`p := myself; p^.n`); a bare `n` is an undefined name. `with myself^ do` is not
+needed. Outside a method, a function method is called through the record
+(`r.Dbl`, `p^.Dbl`) and, inside `with r do`, by its bare name (`Get`).
 
 ## Closures inside records
 
@@ -392,10 +398,14 @@ turn PSCAL records into Delphi classes.
 
 Current limitations worth knowing:
 
-* anonymous routine literals are routine-local only
 * `spawn(procedure ... end)` is procedure-only and parameterless
 * embedded records currently allow one base record
-* global-scope capturing closures are still rejected
+* an anonymous routine literal at the top of the main program is a compile
+  error; make it in a routine (a closure made in a routine may use
+  program-level variables and sees later changes to them)
+* a closure compares equal to another copy of itself; compared with a plain
+  routine value (`h = @Five`) it is FALSE, unless it captures nothing and is
+  that routine
 
 ## Recommended style
 
