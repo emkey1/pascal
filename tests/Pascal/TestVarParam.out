@@ -9,7 +9,7 @@ Inside Test after modifying refVal: refVal = 40
 After calling Test: x = 15, y = 40
 
 Before calling Double: x = 15
-Inside Double: n = 15
+Result of Double: Inside Double: n = 15
 Inside Double after modification: n = 30
-Result of Double: 30
+30
 After calling Double: x = 30

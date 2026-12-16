@@ -1,10 +1,10 @@
 value 1
-caught too big
-finally in the middle
+value caught too big
+value finally in the middle
 caught after finally: too big
-inner saw too big
+value inner saw too big
 outer saw too big
 unit raise caught
 early 4
-caught after an exit inside a try
+value caught after an exit inside a try
 done

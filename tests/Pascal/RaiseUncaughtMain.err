@@ -1,3 +1,2 @@
-Unhandled exception: nobody catches this
-[Error Location] Offset: 70, Line: 5
-
+An unhandled exception occurred (line 5):
+Exception: nobody catches this

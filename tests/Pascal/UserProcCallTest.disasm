@@ -17,62 +17,66 @@ Offset Line Opcode           Operand  Value / Target (Args)
 0039    | SET_LOCAL           1 (slot)
 0041    6 GET_LOCAL           1 (slot)
 0043    | RETURN
-0044   11 JUMP               12 (to 0061)
+0044   11 JUMP               18 (to 0067)
 
 --- Procedure printvalue (at 0049) ---
 0049   13 CONST_1
 0050    | CONSTANT           10 'value='
 0052    | GET_LOCAL           0 (slot)
 0054    | CALL_BUILTIN_PROC   181 'write' (3 args)
-0060   11 RETURN
-0061   20 CONST_1
-0062    | CONSTANT           12 'double='
-0064    | PUSH_IMM_I8         5
-0066    | CALL_USER_PROC      14 'doubleit' @0031 (1 args)
-0070    | CALL_BUILTIN_PROC   181 'write' (3 args)
-0076   21 PUSH_IMM_I8         3
-0078    | GET_GSLOT_ADDRESS    1 'data'
-0081    | GET_ELEMENT_ADDRESS_CONST          0 (flat offset)
-0086    0 SWAP
-0087    | SET_INDIRECT
-0088   22 PUSH_IMM_I8         4
-0090    | GET_GSLOT_ADDRESS    1 'data'
-0093    | GET_ELEMENT_ADDRESS_CONST          1 (flat offset)
-0098    0 SWAP
-0099    | SET_INDIRECT
-0100   23 PUSH_IMM_I8         5
-0102    | GET_GSLOT_ADDRESS    1 'data'
-0105    | GET_ELEMENT_ADDRESS_CONST          2 (flat offset)
-0110    0 SWAP
-0111    | SET_INDIRECT
-0112   24 CONST_1
-0113    | DUP
-0114    | PUSH_IMM_I8         3
-0116    | LESS_EQUAL
-0117    | JUMP_IF_FALSE      43 (to 0165)
-0122    | GET_GSLOT_ADDRESS    2 'i'
-0125    | SWAP
-0126    | SET_INDIRECT
-0127   25 GET_GSLOT           2 'i'
-0130    | GET_GSLOT_ADDRESS    1 'data'
-0133    | LOAD_ELEMENT_VALUE    1 (dims)
-0135    | CALL_USER_PROC      16 'printvalue' @0049 (1 args)
-0139   24 GET_GSLOT           2 'i'
-0142    | PUSH_IMM_I8         3
-0144    | LESS
-0145    | JUMP_IF_FALSE      16 (to 0166)
-0150    | GET_GSLOT           2 'i'
-0153    | CONST_1
-0154    | ADD
-0155    | GET_GSLOT_ADDRESS    2 'i'
-0158    | SWAP
-0159    | SET_INDIRECT
-0160    | JUMP              -38 (to 0127)
-0165    | POP
-0166    1 HALT
+0060    | CALL_BUILTIN_PROC   405 '__pas_iocheck' (0 args)
+0066   11 RETURN
+0067   20 CONST_0
+0068    | CONSTANT           13 'double='
+0070    | CALL_BUILTIN_PROC   181 'write' (2 args)
+0076    | CONST_1
+0077    | PUSH_IMM_I8         5
+0079    | CALL_USER_PROC      15 'doubleit' @0031 (1 args)
+0083    | CALL_BUILTIN_PROC   181 'write' (2 args)
+0089    | CALL_BUILTIN_PROC   405 '__pas_iocheck' (0 args)
+0095   21 PUSH_IMM_I8         3
+0097    | GET_GSLOT_ADDRESS    1 'data'
+0100    | GET_ELEMENT_ADDRESS_CONST          0 (flat offset)
+0105    0 SWAP
+0106    | SET_INDIRECT
+0107   22 PUSH_IMM_I8         4
+0109    | GET_GSLOT_ADDRESS    1 'data'
+0112    | GET_ELEMENT_ADDRESS_CONST          1 (flat offset)
+0117    0 SWAP
+0118    | SET_INDIRECT
+0119   23 PUSH_IMM_I8         5
+0121    | GET_GSLOT_ADDRESS    1 'data'
+0124    | GET_ELEMENT_ADDRESS_CONST          2 (flat offset)
+0129    0 SWAP
+0130    | SET_INDIRECT
+0131   24 CONST_1
+0132    | DUP
+0133    | PUSH_IMM_I8         3
+0135    | LESS_EQUAL
+0136    | JUMP_IF_FALSE      43 (to 0184)
+0141    | GET_GSLOT_ADDRESS    2 'i'
+0144    | SWAP
+0145    | SET_INDIRECT
+0146   25 GET_GSLOT           2 'i'
+0149    | GET_GSLOT_ADDRESS    1 'data'
+0152    | LOAD_ELEMENT_VALUE    1 (dims)
+0154    | CALL_USER_PROC      17 'printvalue' @0049 (1 args)
+0158   24 GET_GSLOT           2 'i'
+0161    | PUSH_IMM_I8         3
+0163    | LESS
+0164    | JUMP_IF_FALSE      16 (to 0185)
+0169    | GET_GSLOT           2 'i'
+0172    | CONST_1
+0173    | ADD
+0174    | GET_GSLOT_ADDRESS    2 'i'
+0177    | SWAP
+0178    | SET_INDIRECT
+0179    | JUMP              -38 (to 0146)
+0184    | POP
+0185    1 HALT
 == End Disassembly: Pascal/UserProcCallTest ==
 
-Constants (17):
+Constants (18):
   0000: STR   "myself"
   0001: NIL
   0002: STR   ""
@@ -85,9 +89,10 @@ Constants (17):
   0009: INT   2
   0010: STR   "value="
   0011: STR   "write"
-  0012: STR   "double="
-  0013: INT   5
-  0014: STR   "doubleit"
-  0015: INT   4
-  0016: STR   "printvalue"
+  0012: STR   "__pas_iocheck"
+  0013: STR   "double="
+  0014: INT   5
+  0015: STR   "doubleit"
+  0016: INT   4
+  0017: STR   "printvalue"
 

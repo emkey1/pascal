@@ -1,0 +1,15 @@
+program FpcShortStringBuffer;
+{ A ShortString's characters past its length, up to its size, are its
+  buffer: writing one keeps the length, and s[0] := Chr(n) takes it in, as
+  in Free Pascal. A plain string under $H- is a ShortString. }
+{$mode objfpc}
+{$R+}
+var s: string; t: string[4]; i: integer;
+begin
+  for i := 1 to 5 do s[i] := chr(64 + i);
+  s[0] := chr(5); writeln(s, ' ', length(s));
+  s := 'hello'; s[0] := #3; writeln(s); s[4] := 'L'; s[0] := #5; writeln(s);
+  t := 'ab'; t[3] := 'p'; t[4] := 'q'; writeln(t, ' ', length(t)); t[0] := #4; writeln(t);
+  i := 5;
+  try t[i] := 'x'; writeln('not reached'); except writeln('t[5] is past the size of a string[4]'); end;
+end.

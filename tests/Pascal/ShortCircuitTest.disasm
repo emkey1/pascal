@@ -9,110 +9,117 @@ Offset Line Opcode           Operand  Value / Target (Args)
 0020    | DEFINE_GLOBAL_SLOT Slot:3   'r2' Type:BOOLEAN ('boolean')
 0026    | DEFINE_GLOBAL_SLOT Slot:4   'r3' Type:BOOLEAN ('boolean')
 0032    | DEFINE_GLOBAL_SLOT Slot:5   'r4' Type:BOOLEAN ('boolean')
-0038    3 JUMP               15 (to 0058)
+0038    3 JUMP               21 (to 0064)
 
 --- Function rhs1 (at 0043) ---
 0043    5 CONST_1
 0044    | CONSTANT           10 'R1'
 0046    | CALL_BUILTIN_PROC   181 'write' (2 args)
-0052    6 CONST_TRUE
-0053    | SET_LOCAL           0 (slot)
-0055    3 GET_LOCAL           0 (slot)
-0057    | RETURN
-0058    9 JUMP               15 (to 0078)
+0052    | CALL_BUILTIN_PROC   405 '__pas_iocheck' (0 args)
+0058    6 CONST_TRUE
+0059    | SET_LOCAL           0 (slot)
+0061    3 GET_LOCAL           0 (slot)
+0063    | RETURN
+0064    9 JUMP               21 (to 0090)
 
---- Function rhs0 (at 0063) ---
-0063   11 CONST_1
-0064    | CONSTANT           13 'R0'
-0066    | CALL_BUILTIN_PROC   181 'write' (2 args)
-0072   12 CONST_FALSE
-0073    | SET_LOCAL           0 (slot)
-0075    9 GET_LOCAL           0 (slot)
-0077    | RETURN
-0078   18 CONST_FALSE
-0079    | JUMP_IF_FALSE      10 (to 0094)
-0084    | CALL_USER_PROC      16 'rhs1' @0043 (0 args)
-0088    | TO_BOOL
-0089    | JUMP                1 (to 0095)
-0094    | CONST_FALSE
-0095    | JUMP_IF_FALSE      14 (to 0114)
-0100    | CONST_1
-0101    | CONSTANT           18 'A triggered'
-0103    | CALL_BUILTIN_PROC   181 'write' (2 args)
-0109    | JUMP                9 (to 0123)
-0114    | CONST_1
-0115    | CONSTANT           19 'A skipped'
-0117    | CALL_BUILTIN_PROC   181 'write' (2 args)
-0123   19 CONST_TRUE
-0124    | JUMP_IF_FALSE       6 (to 0135)
-0129    | CONST_TRUE
-0130    | JUMP                5 (to 0140)
-0135    | CALL_USER_PROC      16 'rhs1' @0043 (0 args)
-0139    | TO_BOOL
-0140    | JUMP_IF_FALSE      14 (to 0159)
-0145    | CONST_1
-0146    | CONSTANT           22 'B taken'
-0148    | CALL_BUILTIN_PROC   181 'write' (2 args)
-0154    | JUMP                9 (to 0168)
-0159    | CONST_1
-0160    | CONSTANT           23 'B skipped'
-0162    | CALL_BUILTIN_PROC   181 'write' (2 args)
-0168   21 CONST_FALSE
-0169    | JUMP_IF_FALSE      10 (to 0184)
-0174    | CALL_USER_PROC      16 'rhs1' @0043 (0 args)
-0178    | TO_BOOL
-0179    | JUMP                1 (to 0185)
-0184    | CONST_FALSE
-0185    | SET_GSLOT           1 'r0'
-0188   22 CONST_TRUE
-0189    | JUMP_IF_FALSE       6 (to 0200)
-0194    | CONST_TRUE
-0195    | JUMP                5 (to 0205)
-0200    | CALL_USER_PROC      16 'rhs1' @0043 (0 args)
-0204    | TO_BOOL
-0205    | SET_GSLOT           2 'r1'
-0208   23 CONST_TRUE
-0209    | JUMP_IF_FALSE      10 (to 0224)
-0214    | CALL_USER_PROC      16 'rhs1' @0043 (0 args)
-0218    | TO_BOOL
-0219    | JUMP                1 (to 0225)
-0224    | CONST_FALSE
-0225    | SET_GSLOT           3 'r2'
-0228   24 CONST_FALSE
-0229    | JUMP_IF_FALSE       6 (to 0240)
-0234    | CONST_TRUE
-0235    | JUMP                5 (to 0245)
-0240    | CALL_USER_PROC      32 'rhs0' @0063 (0 args)
-0244    | TO_BOOL
-0245    | SET_GSLOT           4 'r3'
-0248   25 CONST_FALSE
-0249    | JUMP_IF_FALSE       6 (to 0260)
-0254    | CONST_TRUE
-0255    | JUMP                5 (to 0265)
-0260    | CALL_USER_PROC      16 'rhs1' @0043 (0 args)
-0264    | TO_BOOL
-0265    | SET_GSLOT           5 'r4'
-0268   27 CONST_1
-0269    | CONSTANT           35 'vals:'
-0271    | GET_GSLOT           1 'r0'
-0274    | CALL_BUILTIN        36 'ord' (1 args)
-0278    | CONSTANT           37 ' '
-0280    | GET_GSLOT           2 'r1'
-0283    | CALL_BUILTIN        36 'ord' (1 args)
-0287    | CONSTANT           37 ' '
-0289    | GET_GSLOT           3 'r2'
-0292    | CALL_BUILTIN        36 'ord' (1 args)
-0296    | CONSTANT           37 ' '
-0298    | GET_GSLOT           4 'r3'
-0301    | CALL_BUILTIN        36 'ord' (1 args)
-0305    | CONSTANT           37 ' '
-0307    | GET_GSLOT           5 'r4'
-0310    | CALL_BUILTIN        36 'ord' (1 args)
-0314    | CALL_BUILTIN_PROC   181 'write' (11 args)
-0320    1 HALT
+--- Function rhs0 (at 0069) ---
+0069   11 CONST_1
+0070    | CONSTANT           14 'R0'
+0072    | CALL_BUILTIN_PROC   181 'write' (2 args)
+0078    | CALL_BUILTIN_PROC   405 '__pas_iocheck' (0 args)
+0084   12 CONST_FALSE
+0085    | SET_LOCAL           0 (slot)
+0087    9 GET_LOCAL           0 (slot)
+0089    | RETURN
+0090   18 CONST_FALSE
+0091    | JUMP_IF_FALSE      10 (to 0106)
+0096    | CALL_USER_PROC      17 'rhs1' @0043 (0 args)
+0100    | TO_BOOL
+0101    | JUMP                1 (to 0107)
+0106    | CONST_FALSE
+0107    | JUMP_IF_FALSE      20 (to 0132)
+0112    | CONST_1
+0113    | CONSTANT           19 'A triggered'
+0115    | CALL_BUILTIN_PROC   181 'write' (2 args)
+0121    | CALL_BUILTIN_PROC   405 '__pas_iocheck' (0 args)
+0127    | JUMP               15 (to 0147)
+0132    | CONST_1
+0133    | CONSTANT           20 'A skipped'
+0135    | CALL_BUILTIN_PROC   181 'write' (2 args)
+0141    | CALL_BUILTIN_PROC   405 '__pas_iocheck' (0 args)
+0147   19 CONST_TRUE
+0148    | JUMP_IF_FALSE       6 (to 0159)
+0153    | CONST_TRUE
+0154    | JUMP                5 (to 0164)
+0159    | CALL_USER_PROC      17 'rhs1' @0043 (0 args)
+0163    | TO_BOOL
+0164    | JUMP_IF_FALSE      20 (to 0189)
+0169    | CONST_1
+0170    | CONSTANT           23 'B taken'
+0172    | CALL_BUILTIN_PROC   181 'write' (2 args)
+0178    | CALL_BUILTIN_PROC   405 '__pas_iocheck' (0 args)
+0184    | JUMP               15 (to 0204)
+0189    | CONST_1
+0190    | CONSTANT           24 'B skipped'
+0192    | CALL_BUILTIN_PROC   181 'write' (2 args)
+0198    | CALL_BUILTIN_PROC   405 '__pas_iocheck' (0 args)
+0204   21 CONST_FALSE
+0205    | JUMP_IF_FALSE      10 (to 0220)
+0210    | CALL_USER_PROC      17 'rhs1' @0043 (0 args)
+0214    | TO_BOOL
+0215    | JUMP                1 (to 0221)
+0220    | CONST_FALSE
+0221    | SET_GSLOT           1 'r0'
+0224   22 CONST_TRUE
+0225    | JUMP_IF_FALSE       6 (to 0236)
+0230    | CONST_TRUE
+0231    | JUMP                5 (to 0241)
+0236    | CALL_USER_PROC      17 'rhs1' @0043 (0 args)
+0240    | TO_BOOL
+0241    | SET_GSLOT           2 'r1'
+0244   23 CONST_TRUE
+0245    | JUMP_IF_FALSE      10 (to 0260)
+0250    | CALL_USER_PROC      17 'rhs1' @0043 (0 args)
+0254    | TO_BOOL
+0255    | JUMP                1 (to 0261)
+0260    | CONST_FALSE
+0261    | SET_GSLOT           3 'r2'
+0264   24 CONST_FALSE
+0265    | JUMP_IF_FALSE       6 (to 0276)
+0270    | CONST_TRUE
+0271    | JUMP                5 (to 0281)
+0276    | CALL_USER_PROC      33 'rhs0' @0069 (0 args)
+0280    | TO_BOOL
+0281    | SET_GSLOT           4 'r3'
+0284   25 CONST_FALSE
+0285    | JUMP_IF_FALSE       6 (to 0296)
+0290    | CONST_TRUE
+0291    | JUMP                5 (to 0301)
+0296    | CALL_USER_PROC      17 'rhs1' @0043 (0 args)
+0300    | TO_BOOL
+0301    | SET_GSLOT           5 'r4'
+0304   27 CONST_1
+0305    | CONSTANT           36 'vals:'
+0307    | GET_GSLOT           1 'r0'
+0310    | CALL_BUILTIN        37 'ord' (1 args)
+0314    | CONSTANT           38 ' '
+0316    | GET_GSLOT           2 'r1'
+0319    | CALL_BUILTIN        37 'ord' (1 args)
+0323    | CONSTANT           38 ' '
+0325    | GET_GSLOT           3 'r2'
+0328    | CALL_BUILTIN        37 'ord' (1 args)
+0332    | CONSTANT           38 ' '
+0334    | GET_GSLOT           4 'r3'
+0337    | CALL_BUILTIN        37 'ord' (1 args)
+0341    | CONSTANT           38 ' '
+0343    | GET_GSLOT           5 'r4'
+0346    | CALL_BUILTIN        37 'ord' (1 args)
+0350    | CALL_BUILTIN_PROC   181 'write' (11 args)
+0356    | CALL_BUILTIN_PROC   405 '__pas_iocheck' (0 args)
+0362    1 HALT
 == End Disassembly: Pascal/ShortCircuitTest ==
 
-Constants (38):
+Constants (39):
   0000: STR   "myself"
   0001: NIL
   0002: STR   ""
@@ -125,30 +132,31 @@ Constants (38):
   0009: INT   1
   0010: STR   "R1"
   0011: STR   "write"
-  0012: BOOL  true
-  0013: STR   "R0"
-  0014: BOOL  false
+  0012: STR   "__pas_iocheck"
+  0013: BOOL  true
+  0014: STR   "R0"
   0015: BOOL  false
-  0016: STR   "rhs1"
-  0017: BOOL  false
-  0018: STR   "A triggered"
-  0019: STR   "A skipped"
-  0020: BOOL  true
+  0016: BOOL  false
+  0017: STR   "rhs1"
+  0018: BOOL  false
+  0019: STR   "A triggered"
+  0020: STR   "A skipped"
   0021: BOOL  true
-  0022: STR   "B taken"
-  0023: STR   "B skipped"
-  0024: BOOL  false
+  0022: BOOL  true
+  0023: STR   "B taken"
+  0024: STR   "B skipped"
   0025: BOOL  false
-  0026: BOOL  true
+  0026: BOOL  false
   0027: BOOL  true
   0028: BOOL  true
-  0029: BOOL  false
+  0029: BOOL  true
   0030: BOOL  false
-  0031: BOOL  true
-  0032: STR   "rhs0"
-  0033: BOOL  false
-  0034: BOOL  true
-  0035: STR   "vals:"
-  0036: STR   "ord"
-  0037: CHAR  ' '
+  0031: BOOL  false
+  0032: BOOL  true
+  0033: STR   "rhs0"
+  0034: BOOL  false
+  0035: BOOL  true
+  0036: STR   "vals:"
+  0037: STR   "ord"
+  0038: CHAR  ' '
 

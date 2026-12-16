@@ -1,0 +1,12 @@
+program FpcSysUtilsUnhandled;
+{ With SysUtils a runtime error no try takes is an unhandled exception, as in
+  Free Pascal: reported with its class, and the exit status is 217. }
+uses sysutils;
+{$R+}
+var a: array[1..3] of integer; i: integer;
+begin
+  writeln('start');
+  i := 5;
+  a[i] := 1;
+  writeln('not reached');
+end.

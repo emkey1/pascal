@@ -125,21 +125,46 @@ wrapping (a hash, a random generator) can turn them off around itself. A
 `try` catches these exceptions like any other; with none open the program ends
 with the value and the range, and its exit status is Free Pascal's runtime
 error number (201 for a range check, 215 for an overflow, 200 for a division
-by zero, 217 for any other unhandled exception). Whatever the switches,
+by zero, 217 for any other unhandled exception). A program that uses SysUtils
+reports it as Free Pascal does, as an unhandled exception, on standard error:
+`An unhandled exception occurred (line L):` and then `ERangeError: Range check
+error`, with exit status 217 whatever the error (PSCAL gives the source line
+where Free Pascal gives a code address). Whatever the switches,
 integer `div` and `mod` by zero raise `EDivByZero`, and an array index or a
-string index out of bounds `ERangeError` (a string's index runs 1 to its
-length; a `string[N]` or `ShortString` read may also take a character past
-its length, up to its size).
+string index out of bounds `ERangeError`.
+
+A string's index runs 1 to its length. A `string[N]` or `ShortString` (a plain
+`string` without `{$H+}`) also has the characters past its length, up to its
+size, as its buffer, as in Free Pascal: `s[i]` past the length can be read and
+written, writing one leaves the length alone, and `s[0] := Chr(n)` then takes
+it in (`for i := 1 to 5 do s[i] := ...; s[0] := #5`). A position the string has
+never held cannot be taken in, since a PSCAL string cannot hold `#0`: that
+`s[0] := Chr(n)` is an error. Under `{$H+}` with `{$R+}`, a string is an
+`AnsiString` and `s[0]`, or `s[i]` past the length, raises `ERangeError`.
+
+`Read` and `Val` take an integer as an `Int64` (a `QWord` for an unsigned
+variable) and store the variable's bits, as Free Pascal does: `300` read into
+a `Byte` is 44 and `99999999999` into a `LongInt` 1215752191. A number past
+that, or a minus sign before an unsigned variable's number, is error 106
+(`Val` reports the position). `{$R+}` does not check what `Read` stores.
 
 **I/O checks.** `{$I+}` (`{$IOCHECKS ON}`) is on unless switched off, as in Free
 Pascal: when `Reset`, `Rewrite`, `Append`, `Close`, `Rename`, `Erase`, `Seek`,
-`FilePos`, `FileSize`, `BlockRead`, `BlockWrite`, `MkDir`, `ChDir`, `RmDir`, a
-`Read` or `ReadLn`, or a `Write` or `WriteLn` to a file fails, the program ends
-with `Runtime error N (line L): text` and exit status N (2 for a missing file,
-103 for a file that is not open, 106 for input that is not a number), or, in a
-`try`, raises `EInOutError` with Free Pascal's text (`File not found`). Under
-`{$I-}` the error waits in `IOResult` instead, which reading clears. A switch
-holds from where it is written, so the usual form works:
+`FilePos`, `FileSize`, `Eof`, `Eoln`, `BlockRead`, `BlockWrite`, `MkDir`,
+`ChDir`, `RmDir`, a `Read` or `ReadLn`, or a `Write` or `WriteLn` (to the
+screen too) fails, the program ends with `Runtime error N (line L): text` and
+exit status N, or, in a `try`, raises `EInOutError` with Free Pascal's text
+(`File not found`) and the number in `ErrorCode`. The numbers are Free
+Pascal's, not the system's: 2 for a missing file or directory, 3 for `ChDir`
+to a missing directory, 5 for access denied (a directory where a file is
+wanted, `MkDir` of one that exists), 102 for a file never assigned, 103 for
+a file that is not open (`Close(Output)` closes the screen until
+`Rewrite(Output)`), 106 for input that is not a number. Under `{$I-}` the
+error waits in `IOResult` instead, which reading clears, and until then every
+I/O call does nothing, as in Free Pascal: `Eof` and `Eoln` answer `True`,
+`FilePos` and `FileSize` 0, a `Read` empties its variables and a `Write`
+writes nothing. A switch holds from where it is written, so the usual form
+works:
 
 ```pascal
 {$I-}
@@ -148,9 +173,10 @@ Reset(F);
 if IOResult <> 0 then ...
 ```
 
-Free Pascal also checks writes to the screen, and skips every I/O call while
-an error waits unread in `IOResult`; PSCAL does neither, so read `IOResult`
-straight after the call it is about. `EInOutError` has no `ErrorCode` field.
+`Write` and `WriteLn` write each argument before they work out the next, as
+in Free Pascal, so `WriteLn('x=', F(1))` prints `x=` before anything `F`
+writes, and `WriteLn(IOResult)` after a failed `WriteLn` part prints nothing:
+read `IOResult` into a variable first.
 
 **PChar.** A `PChar` is a `^Char` read as a C string, up to its `#0`. A PChar into
 a string pins the string, so writing through it changes the string; a PChar into

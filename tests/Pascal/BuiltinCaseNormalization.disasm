@@ -13,18 +13,21 @@ Offset Line Opcode           Operand  Value / Target (Args)
 0024    | GET_GSLOT           1 's'
 0027    | CALL_BUILTIN         8 'length' (1 args)
 0031    | CALL_BUILTIN_PROC   181 'write' (2 args)
-0037    7 CONST_1
-0038    | GET_GSLOT           1 's'
-0041    | CALL_BUILTIN         8 'length' (1 args)
-0045    | CALL_BUILTIN_PROC   181 'write' (2 args)
-0051    8 CONST_1
-0052    | GET_GSLOT           1 's'
-0055    | CALL_BUILTIN         8 'length' (1 args)
-0059    | CALL_BUILTIN_PROC   181 'write' (2 args)
-0065    1 HALT
+0037    | CALL_BUILTIN_PROC   405 '__pas_iocheck' (0 args)
+0043    7 CONST_1
+0044    | GET_GSLOT           1 's'
+0047    | CALL_BUILTIN         8 'length' (1 args)
+0051    | CALL_BUILTIN_PROC   181 'write' (2 args)
+0057    | CALL_BUILTIN_PROC   405 '__pas_iocheck' (0 args)
+0063    8 CONST_1
+0064    | GET_GSLOT           1 's'
+0067    | CALL_BUILTIN         8 'length' (1 args)
+0071    | CALL_BUILTIN_PROC   181 'write' (2 args)
+0077    | CALL_BUILTIN_PROC   405 '__pas_iocheck' (0 args)
+0083    1 HALT
 == End Disassembly: Pascal/BuiltinCaseNormalization ==
 
-Constants (10):
+Constants (11):
   0000: STR   "myself"
   0001: NIL
   0002: STR   ""
@@ -35,4 +38,5 @@ Constants (10):
   0007: INT   1
   0008: STR   "length"
   0009: STR   "write"
+  0010: STR   "__pas_iocheck"
 

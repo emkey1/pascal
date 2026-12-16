@@ -1,3 +1,2 @@
-Unhandled exception: too big
-[Error Location] Offset: 42, Line: 5
-
+An unhandled exception occurred (line 5):
+Exception: too big

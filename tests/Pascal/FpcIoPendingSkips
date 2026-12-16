@@ -1,0 +1,19 @@
+program FpcIoPendingSkips;
+{ Under $I- an I/O error waits in IOResult, and until it is read every I/O
+  routine does nothing (Eof answers True), as in Free Pascal: IOResult gives
+  the first error. Eof on a file that is not open is error 103. }
+{$I-}
+var f, g: text; r: integer; s: string; e: boolean;
+begin
+  assign(f, 'fpc_io_pending_none/x.txt'); reset(f);
+  assign(g, 'fpc_io_pending.tmp'); rewrite(g); writeln(g, 'hi'); close(g);
+  r := IOResult; writeln('first error: ', r);
+  rewrite(g); writeln(g, 'hi'); close(g);
+  r := IOResult; writeln('after reading it: ', r);
+  reset(g); reset(f);
+  s := 'unchanged'; e := eof(g); readln(g, s); r := IOResult;
+  writeln('while pending: eof ', e, ', read ', s, ', IOResult ', r);
+  readln(g, s); writeln('read after: ', s);
+  close(g); erase(g); r := IOResult; writeln('erase: ', r);
+  e := eof(g); r := IOResult; writeln('eof of a closed file: ', e, ' ', r);
+end.

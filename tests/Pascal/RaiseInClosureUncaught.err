@@ -1,3 +1,2 @@
-Unhandled exception: counter is at its limit
-[Error Location] Offset: 68, Line: 11
-
+An unhandled exception occurred (line 11):
+Exception: counter is at its limit

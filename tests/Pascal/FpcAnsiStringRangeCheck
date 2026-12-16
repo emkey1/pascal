@@ -1,0 +1,13 @@
+program FpcAnsiStringRangeCheck;
+{ Under $H+ a string is an AnsiString, whose characters run from 1 to its
+  length: with $R+ s[0] or s[i] past the length is a range error. }
+{$mode objfpc}{$H+}{$R+}
+uses sysutils;
+var s: string; i: integer;
+begin
+  s := 'abc'; i := 4;
+  try writeln(s[i]); except on e: Exception do writeln(e.ClassName, ': ', e.Message); end;
+  i := 0;
+  try s[i] := 'x'; except on e: Exception do writeln(e.ClassName, ': ', e.Message); end;
+  s[3] := 'C'; writeln(s, ' ', s[1]);
+end.

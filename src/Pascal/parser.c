@@ -22,6 +22,13 @@
 #include <stdint.h>
 #include "common/path_virtualization.h"
 
+/* The program or a unit it loads names SysUtils in a uses clause: its
+ * runtime errors are exceptions, as in Free Pascal (__pas_sysutils_on at the
+ * start of the program). SysUtils loaded only because the program calls one
+ * of its routines does not count. */
+static PSCAL_THREAD_LOCAL bool gPascalUsesSysUtils = false;
+
+
 // Define the helper function *only* when DEBUG is enabled
 // No 'static inline' needed here as it's defined only once in this file.
 #ifdef DEBUG
@@ -2256,6 +2263,7 @@ static void parseUnitUsesClause(Parser *parser_for_this_unit, int recursion_dept
         
             for (int i = 0; i < listSize(unit_list_for_this_unit); i++) {
             char *nested_unit_name = listGet(unit_list_for_this_unit, i);
+            if (nested_unit_name && strcasecmp(nested_unit_name, "sysutils") == 0) gPascalUsesSysUtils = true;
 
             char lower_nested_name[MAX_SYMBOL_LENGTH];
             strncpy(lower_nested_name, nested_unit_name, MAX_SYMBOL_LENGTH - 1);
@@ -2829,6 +2837,7 @@ static char *parseUsesUnitName(Parser *parser) {
 }
 
 static void pascalLoadProgramUnit(Parser *main_parser, const char *unit_name, BytecodeChunk *chunk, bool implicit) {
+    if (!implicit && unit_name && strcasecmp(unit_name, "sysutils") == 0) gPascalUsesSysUtils = true;
     
     char lower_used_unit_name[MAX_SYMBOL_LENGTH];
     strncpy(lower_used_unit_name, unit_name, MAX_SYMBOL_LENGTH - 1);
@@ -3004,6 +3013,7 @@ static AST *buildProgramASTAfterHeader(Parser *main_parser, BytecodeChunk* chunk
                                       Token *copiedProgToken, AST *prog_name_node) {
     AST *uses_clause = NULL;
     List *unit_list = NULL;
+    gPascalUsesSysUtils = false;
 
     if (main_parser->current_token && main_parser->current_token->type == TOKEN_USES) {
         eat(main_parser, TOKEN_USES);
@@ -3078,6 +3088,20 @@ static AST *buildProgramASTAfterHeader(Parser *main_parser, BytecodeChunk* chunk
     }
 
     AST *block_node = block(main_parser);
+
+    /* SysUtils named in a uses clause: the program's first statement turns
+     * its runtime errors into exceptions (vmPascalUsesSysUtils). */
+    if (gPascalUsesSysUtils && block_node && block_node->child_count >= 2 && block_node->children[1] &&
+        block_node->children[1]->type == AST_COMPOUND) {
+        AST *comp = block_node->children[1];
+        Token *t = newToken(TOKEN_IDENTIFIER, "__pas_sysutils_on", comp->token ? comp->token->line : 0, 0);
+        AST *call = newASTNode(AST_PROCEDURE_CALL, t);
+        freeToken(t);
+        setTypeAST(call, TYPE_VOID);
+        addChild(comp, call);
+        memmove(&comp->children[1], &comp->children[0], (size_t)(comp->child_count - 1) * sizeof(AST *));
+        comp->children[0] = call;
+    }
 
     AST *programNode = newASTNode(AST_PROGRAM, copiedProgToken);
     if (!programNode) { /* Malloc error, cleanup... */ }

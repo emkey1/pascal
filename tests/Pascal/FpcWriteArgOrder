@@ -1,0 +1,17 @@
+program FpcWriteArgOrder;
+{ Write and Writeln write each argument before they evaluate the next, as in
+  Free Pascal: what a function in a later argument prints comes after the
+  arguments before it. }
+function f(n: integer): integer;
+begin
+  write('<f', n, '>');
+  f := n * 2;
+end;
+var t: text;
+begin
+  writeln('a=', f(1), ' b=', f(2));
+  write('x', f(3)); writeln;
+  writeln(f(4):5, '|', f(5));
+  assign(t, 'fpc_write_arg_order.tmp'); rewrite(t);
+  writeln(t, 'file ', f(6)); close(t); writeln;
+end.

@@ -1,0 +1,6 @@
+first error: 2
+after reading it: 0
+while pending: eof TRUE, read , IOResult 2
+read after: hi
+erase: 0
+eof of a closed file: TRUE 103

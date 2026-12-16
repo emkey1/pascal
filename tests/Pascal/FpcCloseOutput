@@ -1,0 +1,13 @@
+program FpcCloseOutput;
+{ Close(Output) closes the standard output file: a Writeln is then I/O error
+  103 until Rewrite(Output) opens it again, as in Free Pascal. }
+{$I-}
+var r: integer;
+begin
+  writeln('before');
+  close(output);
+  writeln('lost');
+  r := IOResult;
+  rewrite(output);
+  writeln('after, the lost write gave ', r);
+end.

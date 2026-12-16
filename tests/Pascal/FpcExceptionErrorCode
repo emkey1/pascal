@@ -1,0 +1,18 @@
+program FpcExceptionErrorCode;
+{$mode objfpc}
+{ An EInOutError carries the I/O error number in ErrorCode. }
+uses sysutils;
+var f: text;
+begin
+  try
+    assign(f, 'fpc_errorcode_none/x.txt'); reset(f);
+    writeln('not reached');
+  except
+    on e: EInOutError do writeln(e.ClassName, ' ', e.ErrorCode, ': ', e.Message);
+  end;
+  try
+    close(f);
+  except
+    on e: EInOutError do writeln(e.ClassName, ' ', e.ErrorCode, ': ', e.Message);
+  end;
+end.

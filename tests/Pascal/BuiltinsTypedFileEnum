@@ -5,6 +5,8 @@ program BuiltinsTypedFileEnum;
 type
   Color = (Red, Green, Blue);
 var
+  io: integer; { IOResult, read before the line that shows it: Free Pascal
+                writes each Writeln argument before it evaluates the next }
   fc: file of Color;
   fi: file of integer;
   c: Color;
@@ -18,7 +20,7 @@ begin
   reset(fc);
   c := Red; read(fc, c); write(ord(c), ' ');
   c := Red; read(fc, c); writeln(ord(c));
-  c := Red; read(fc, c); writeln('past end: ', ord(c), ' io=', IOResult);
+  c := Red; read(fc, c); io := IOResult; writeln('past end: ', ord(c), ' io=', io);
   close(fc);
   erase(fc);
   assign(fi, 'builtins_int.tmp');

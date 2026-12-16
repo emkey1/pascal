@@ -1,3 +1,2 @@
-Unhandled exception: failed while working
-[Error Location] Offset: 169, Line: 7
-
+An unhandled exception occurred (line 7):
+Exception: failed while working

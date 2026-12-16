@@ -1,0 +1,9 @@
+missing directory: 2
+missing file: 2
+mkdir: 0
+mkdir again: 5
+rewrite a directory: 5
+rewrite under a missing directory: 2
+rmdir: 0
+rmdir again: 2
+chdir: 3

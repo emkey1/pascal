@@ -1,9 +1,9 @@
-ok 5
+result ok 5
 Guarded finished 5
-result 1
-range: -3 is below 0 [ERangeError]
-int error: zero [EDivByZero]
-something else
+1
+result range: -3 is below 0 [ERangeError]
+result int error: zero [EDivByZero]
+result something else
 convert: "12x" is an invalid integer
 else part
 inner: EOverflow

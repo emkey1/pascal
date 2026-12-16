@@ -5,6 +5,8 @@ program PspecIoAndDivide;
 {$I-}
 uses SysUtils;
 var
+  io: integer; { IOResult, read before the line that shows it: Free Pascal
+                writes each Writeln argument before it evaluates the next }
   f: Text; b: file; x, y: Double; c: Currency; n: Integer;
   buf: array[1..10] of Byte;
   base: string;
@@ -15,15 +17,15 @@ begin
   try x := x / y; writeln('no error ', x); except on E: EZeroDivide do writeln('real: ', E.ClassName, ' ', E.Message); end;
   c := 0;
   try c := 5 / c; writeln('no error'); except on E: EMathError do writeln('currency: ', E.ClassName); end;
-  Assign(f, base + '_nodir/x.txt'); Append(f); writeln('append ', IOResult);
-  Assign(f, base + '_none.txt'); Erase(f); writeln('erase ', IOResult);
-  MkDir(base + '_nodir/a/b'); writeln('mkdir ', IOResult);
-  RmDir(base + '_nodir'); writeln('rmdir ', IOResult);
+  Assign(f, base + '_nodir/x.txt'); Append(f); io := IOResult; writeln('append ', io);
+  Assign(f, base + '_none.txt'); Erase(f); io := IOResult; writeln('erase ', io);
+  MkDir(base + '_nodir/a/b'); io := IOResult; writeln('mkdir ', io);
+  RmDir(base + '_nodir'); io := IOResult; writeln('rmdir ', io);
   Assign(b, base + '.bin'); Rewrite(b, 1);
   for n := 1 to 10 do buf[n] := n;
   BlockWrite(b, buf, 10);
   writeln('size open ', FileSize(b));
   Close(b);
   Reset(b, 1); writeln('size reopen ', FileSize(b)); Close(b);
-  Erase(b); writeln('erase ', IOResult);
+  Erase(b); io := IOResult; writeln('erase ', io);
 end.

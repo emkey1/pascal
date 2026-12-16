@@ -1,6 +1,6 @@
-inner finally at 3
+found inner finally at 3
 outer finally at 3
-found 3
+3
 plain body
 plain finally
 body 1

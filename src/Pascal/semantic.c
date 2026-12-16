@@ -313,6 +313,23 @@ static AST *rewriteExceptionMessageReferences(AST *node, const char *handlerName
                         strcasecmp(node->token->value, "Message") == 0;
     bool wantsClass = node->type == AST_FIELD_ACCESS && node->token && node->token->value &&
                       strcasecmp(node->token->value, "ClassName") == 0;
+    /* E.ErrorCode: an EInOutError's I/O error number, from its class and
+     * message; 0 for another class. */
+    bool wantsCode = node->type == AST_FIELD_ACCESS && node->token && node->token->value &&
+                     strcasecmp(node->token->value, "ErrorCode") == 0;
+    if (wantsCode && node->left && node->left->type == AST_VARIABLE &&
+        node->left->token && node->left->token->value &&
+        strcasecmp(node->left->token->value, handlerName) == 0) {
+        int line = nodeLine(node);
+        Token *t = newToken(TOKEN_IDENTIFIER, "__pas_exc_errorcode", line, 0);
+        AST *call = newASTNode(AST_PROCEDURE_CALL, t);
+        freeToken(t);
+        addChild(call, createVarRef(gHandlerClassVar ? gHandlerClassVar : "__pas_exc_class", TYPE_STRING, NULL, line));
+        addChild(call, createVarRef(gHandlerMessageVar ? gHandlerMessageVar : "__pas_exc_message", TYPE_STRING, NULL, line));
+        setTypeAST(call, TYPE_INT32);
+        freeAST(node);
+        return call;
+    }
     if ((wantsMessage || wantsClass) &&
         node->left &&
         node->left->type == AST_VARIABLE &&

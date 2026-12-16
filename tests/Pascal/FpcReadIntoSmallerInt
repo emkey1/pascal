@@ -1,0 +1,19 @@
+program FpcReadIntoSmallerInt;
+{ Read and Val take an Int64 (a QWord for an unsigned variable) and store
+  the variable's bits, as Free Pascal does: 300 read into a Byte is 44. A
+  minus sign is not part of an unsigned number. }
+{$I-}
+var f: text; l: longint; b: byte; w: word; c, r: integer;
+begin
+  assign(f, 'fpc_read_smaller.tmp'); rewrite(f);
+  writeln(f, '99999999999'); writeln(f, '300'); writeln(f, '-5'); writeln(f, '99999999999999999999');
+  close(f); reset(f);
+  readln(f, l); r := IOResult; writeln('longint: ', l, ' io=', r);
+  readln(f, b); r := IOResult; writeln('byte: ', b, ' io=', r);
+  w := 7; readln(f, w); r := IOResult; writeln('word -5: io=', r);
+  readln(f, l); r := IOResult; writeln('past Int64: io=', r);
+  close(f); erase(f);
+  val('99999999999', l, c); writeln('val longint: ', l, ' code=', c);
+  val('300', b, c); writeln('val byte: ', b, ' code=', c);
+  val('-5', w, c); writeln('val word -5: ', w, ' code=', c);
+end.

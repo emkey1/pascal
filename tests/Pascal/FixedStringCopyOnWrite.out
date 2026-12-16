@@ -6,7 +6,7 @@ g=abcde d=hello
 a=xyz b=abc
 a=longe t=xyz
 self=longe
-x=abc
-F=zzz
+F=x=abc
+zzz
 x2=def
 v=qqq

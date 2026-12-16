@@ -1,0 +1,16 @@
+program FpcIoErrorNumbers;
+{ I/O errors carry Free Pascal's numbers, not the OS's: a missing file is 2,
+  a directory or a file in the way is 5 ("Access denied"). }
+{$I-}
+var f: text; r: integer;
+begin
+  assign(f, 'fpc_io_numbers_none/x.txt'); reset(f); r := IOResult; writeln('missing directory: ', r);
+  assign(f, 'fpc_io_numbers_none.txt'); reset(f); r := IOResult; writeln('missing file: ', r);
+  mkdir('fpc_io_numbers_dir'); r := IOResult; writeln('mkdir: ', r);
+  mkdir('fpc_io_numbers_dir'); r := IOResult; writeln('mkdir again: ', r);
+  assign(f, 'fpc_io_numbers_dir'); rewrite(f); r := IOResult; writeln('rewrite a directory: ', r);
+  assign(f, 'fpc_io_numbers_dir/x/y.txt'); rewrite(f); r := IOResult; writeln('rewrite under a missing directory: ', r);
+  rmdir('fpc_io_numbers_dir'); r := IOResult; writeln('rmdir: ', r);
+  rmdir('fpc_io_numbers_dir'); r := IOResult; writeln('rmdir again: ', r);
+  chdir('fpc_io_numbers_dir'); r := IOResult; writeln('chdir: ', r);
+end.

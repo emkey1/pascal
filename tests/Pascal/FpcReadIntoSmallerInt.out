@@ -1,0 +1,7 @@
+longint: 1215752191 io=0
+byte: 44 io=0
+word -5: io=106
+past Int64: io=106
+val longint: 1215752191 code=0
+val byte: 44 code=0
+val word -5: 0 code=2

@@ -1,3 +1,2 @@
-Unhandled exception: nobody wants this
-[Error Location] Offset: 545, Line: 15
-
+An unhandled exception occurred (line 15):
+EInvalidCast: nobody wants this
