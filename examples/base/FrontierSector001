@@ -1552,7 +1552,9 @@ var
 begin
     fn := SaveFileName();
     Assign(f, fn);
+    {$I-}
     Rewrite(f);
+    {$I+}
     if IOResult <> 0 then
     begin
         AddLog('SAVE failed: cannot open "' + fn + '" for writing.');
@@ -1613,7 +1615,9 @@ var
 begin
     fn := SaveFileName();
     Assign(f, fn);
+    {$I-}
     Reset(f);
+    {$I+}
     if IOResult <> 0 then
     begin
         AddLog('LOAD failed: cannot open "' + fn + '".');

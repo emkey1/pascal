@@ -1,4 +1,5 @@
 program TestSuite;
+{$I-} { these tests read IOResult after each I/O error }
 {---------------------------------------------------------------------
   TestSuite.pas
 

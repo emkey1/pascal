@@ -4,8 +4,11 @@ var
   x: integer;
 begin
   assign(input, 'empty.txt');
+  rewrite(input);
+  close(input);
   reset(input);
   while not eof do
     readln(x);
   close(input);
+  erase(input);
 end.

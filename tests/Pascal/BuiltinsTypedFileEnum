@@ -1,4 +1,5 @@
 program BuiltinsTypedFileEnum;
+{$I-} { these tests read IOResult after each I/O error }
 { `file of Color` was written as zero bytes, and Read parsed typed binary
   files as text, so every element read back as 0. }
 type

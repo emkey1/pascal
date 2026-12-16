@@ -1,4 +1,5 @@
 program BuiltinsReadNumbers;
+{$I-} { these tests read IOResult after each I/O error }
 { Read parsed numbers with no range or junk check ("12x" read as 12,
   99999999999 into an Integer wrapped to 1215752191), could not read an
   Int64, Byte or Word at all, and Val into an Extended reported success

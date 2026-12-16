@@ -1,4 +1,5 @@
 program FileIOEdgeTests;
+{$I-} { these tests read IOResult after each I/O error }
 
 var
   f: Text;

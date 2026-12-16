@@ -1,0 +1,8 @@
+reset: EInOutError: File not found
+IOResult afterwards: 0
+under $I-: 2
+under IOCHECKS OFF: 2
+readln: Invalid input
+close twice: EInOutError: File not open
+read back: abc
+erase missing: File not found

@@ -1,0 +1,8 @@
+program iocheckhalts;
+var f: text;
+begin
+  writeln('before');
+  assign(f, '/nonexistent-dir/x.txt');
+  reset(f);
+  writeln('not reached');
+end.

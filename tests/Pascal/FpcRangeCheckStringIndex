@@ -1,0 +1,14 @@
+program rangecheckstringindex;
+{$mode objfpc}{$H+}{$R+}
+uses sysutils;
+var s: string; t: string[5]; i: integer; ch: char;
+begin
+  s := 'abc'; t := 'xy';
+  for i := 3 to 4 do
+    try ch := s[i]; writeln(i, ' -> ', ch); except on E: Exception do writeln(i, ' -> ', E.ClassName, ': ', E.Message); end;
+  i := 9;
+  try s[i] := 'z'; writeln('written'); except on E: ERangeError do writeln('write ', E.Message); end;
+  i := 6;
+  try ch := t[i]; writeln('t6 read'); except on E: ERangeError do writeln('t[6] ', E.Message); end;
+  writeln(s, ' ', t);
+end.

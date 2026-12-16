@@ -1,0 +1,5 @@
+3 -> c
+4 -> ERangeError: Range check error
+write Range check error
+t[6] Range check error
+abc xy

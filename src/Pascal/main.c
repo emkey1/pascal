@@ -282,6 +282,7 @@ int runProgram(const char *source, const char *programName, const char *displayN
 
     AST *GlobalAST = NULL;
     bool overall_success_status = false;
+    int runerror_status = 0; /* Free Pascal's runtime error number, if one ended the run */
     bool interrupted = false;
     bool used_cache = false;
     bool bundle_written = false;
@@ -476,6 +477,7 @@ int runProgram(const char *source, const char *programName, const char *displayN
                             fprintf(stderr, "--- VM execution Failed (%s) ---\n",
                                     result_vm == INTERPRET_RUNTIME_ERROR ? "Runtime Error" : "Compile Error (VM stage)");
                             overall_success_status = false;
+                            runerror_status = vmPascalExitStatus(vm);
                             vmDumpStackInfo(vm);
                         }
 #if defined(PSCAL_TARGET_IOS)
@@ -535,6 +537,9 @@ int runProgram(const char *source, const char *programName, const char *displayN
 #endif
     if (interrupted) {
         return 128 + SIGINT;
+    }
+    if (!overall_success_status && runerror_status > 0) {
+        return runerror_status & 0xFF;
     }
     return overall_success_status ? EXIT_SUCCESS : EXIT_FAILURE;
 }
@@ -951,6 +956,7 @@ static int pascalRunBundle(PscalBundle *bundle, int argc, char *argv[]) {
                 fprintf(stderr, "--- VM execution Failed (%s) ---\n",
                         result == INTERPRET_RUNTIME_ERROR ? "Runtime Error" : "Compile Error (VM stage)");
                 vmDumpStackInfo(vm);
+                if (vmPascalExitStatus(vm) > 0) status = vmPascalExitStatus(vm) & 0xFF;
             }
             freeVM(vm);
             free(vm);

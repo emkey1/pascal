@@ -123,8 +123,34 @@ Each switch holds from where it is written to where it is turned off
 (`{$R-}`, `{$Q-}`) or the end of the file, so a routine that relies on
 wrapping (a hash, a random generator) can turn them off around itself. A
 `try` catches these exceptions like any other; with none open the program ends
-with the value and the range. Whatever the switches, integer `div` and `mod`
-by zero raise `EDivByZero`, and an array index out of bounds `ERangeError`.
+with the value and the range, and its exit status is Free Pascal's runtime
+error number (201 for a range check, 215 for an overflow, 200 for a division
+by zero, 217 for any other unhandled exception). Whatever the switches,
+integer `div` and `mod` by zero raise `EDivByZero`, and an array index or a
+string index out of bounds `ERangeError` (a string's index runs 1 to its
+length; a `string[N]` or `ShortString` read may also take a character past
+its length, up to its size).
+
+**I/O checks.** `{$I+}` (`{$IOCHECKS ON}`) is on unless switched off, as in Free
+Pascal: when `Reset`, `Rewrite`, `Append`, `Close`, `Rename`, `Erase`, `Seek`,
+`FilePos`, `FileSize`, `BlockRead`, `BlockWrite`, `MkDir`, `ChDir`, `RmDir`, a
+`Read` or `ReadLn`, or a `Write` or `WriteLn` to a file fails, the program ends
+with `Runtime error N (line L): text` and exit status N (2 for a missing file,
+103 for a file that is not open, 106 for input that is not a number), or, in a
+`try`, raises `EInOutError` with Free Pascal's text (`File not found`). Under
+`{$I-}` the error waits in `IOResult` instead, which reading clears. A switch
+holds from where it is written, so the usual form works:
+
+```pascal
+{$I-}
+Reset(F);
+{$I+}
+if IOResult <> 0 then ...
+```
+
+Free Pascal also checks writes to the screen, and skips every I/O call while
+an error waits unread in `IOResult`; PSCAL does neither, so read `IOResult`
+straight after the call it is about. `EInOutError` has no `ErrorCode` field.
 
 **PChar.** A `PChar` is a `^Char` read as a C string, up to its `#0`. A PChar into
 a string pins the string, so writing through it changes the string; a PChar into
@@ -1091,7 +1117,7 @@ Names available with no declaration and no `uses` clause: `Pi`, `MaxInt` and
 Linux and macOS), `ErrOutput` (standard error, as `StdErr`), and
 `ExitCode`, the program's status when its main block ends or `Halt` is called
 with no status. Also System's `DirectorySeparator` (`/`), `PathSeparator`
-(`:`), `AllFilesMask` (`*`), `ChDir(Dir)` (a failure goes to `IOResult`, 3
+(`:`), `AllFilesMask` (`*`), `ChDir(Dir)` (a failure is an I/O error, 3
 for a directory that is not there; `ChDir('')` does nothing), `GetDir(Drive, S)` (the current
 directory; there are no drives), `Addr(X)` (as `@X`), `BitSizeOf(X)`, and
 the type names `Comp` (an Int64, as Free Pascal has it on these machines),
@@ -1323,7 +1349,7 @@ A field can be read straight off a function's record result, as in `CurrentToken
 
 The Pascal front end exposes the PSCAL VM's built-ins, including:
 
-- File I/O: `Assign`, `Reset`, `Rewrite`, `Read`, `ReadLn`, `Write`, `WriteLn`, `Close`, `EOF`, `IOResult`, etc. `Eoln([F])` is true at a line end or the end of the file; `SeekEof([F])` and `SeekEoln([F])` first skip blanks and tabs (`SeekEof` line ends too). `Input` is a real text file: `Assign(Input, Name); Reset(Input)` redirects `Read`, `ReadLn`, `Eof` and `Eoln`. `SetTextBuf(F, Buf)` is accepted and does nothing. SysUtils' `FileRead(Handle, Buf, Count)` reads up to `Count` bytes from a host file descriptor (0 is standard input) into an array of bytes or chars and returns how many it read, or -1. `Append(f)` opens a text file for adding at the end; `Rename(f, NewName)` and `Erase(f)` work on an assigned file, and after `Rename` the file variable names `NewName`, as in Free Pascal; `Truncate` does not exist. A failed `Reset` or `Rewrite` does not end the program, whether or not `{$I-}` is written (the switch is ignored): test `IOResult`, which is 0 after success and the error code after a failure (2 for a missing file, also for `Rewrite` in a missing directory and `Rename` of a missing file); reading it clears it. `Read(f, c)` of a `Char` at a line end gives the line feed (`#10`); `Read(f, s)` of a string reads to the end of the line and leaves the line break, blanks included (`Read(f, a, b); ReadLn(f, s)` on `10 20 alpha` gives `' alpha'`), and `ReadLn` of a string or a `Char` does not skip blanks either; so a second `Read(f, s)` gives `''` until `ReadLn` moves past it. Reading a text file past its end is not an error (`IOResult` stays 0), as in Free Pascal: the variable gets `''`, 0, `False` or, for a `Char`, Ctrl-Z (`#26`); a typed file read past its end sets `IOResult` to 100. `Write(g, 1+2)` on a typed file takes any expression.
+- File I/O: `Assign`, `Reset`, `Rewrite`, `Read`, `ReadLn`, `Write`, `WriteLn`, `Close`, `EOF`, `IOResult`, etc. `Eoln([F])` is true at a line end or the end of the file; `SeekEof([F])` and `SeekEoln([F])` first skip blanks and tabs (`SeekEof` line ends too). `Input` is a real text file: `Assign(Input, Name); Reset(Input)` redirects `Read`, `ReadLn`, `Eof` and `Eoln`. `SetTextBuf(F, Buf)` is accepted and does nothing. SysUtils' `FileRead(Handle, Buf, Count)` reads up to `Count` bytes from a host file descriptor (0 is standard input) into an array of bytes or chars and returns how many it read, or -1. `Append(f)` opens a text file for adding at the end; `Rename(f, NewName)` and `Erase(f)` work on an assigned file, and after `Rename` the file variable names `NewName`, as in Free Pascal; `Truncate` does not exist. A failed `Reset` or `Rewrite` ends the program unless `{$I-}` is written (see I/O checks); under `{$I-}` test `IOResult`, which is 0 after success and the error code after a failure (2 for a missing file, also for `Rewrite` in a missing directory and `Rename` of a missing file); reading it clears it. `Read(f, c)` of a `Char` at a line end gives the line feed (`#10`); `Read(f, s)` of a string reads to the end of the line and leaves the line break, blanks included (`Read(f, a, b); ReadLn(f, s)` on `10 20 alpha` gives `' alpha'`), and `ReadLn` of a string or a `Char` does not skip blanks either; so a second `Read(f, s)` gives `''` until `ReadLn` moves past it. Reading a text file past its end is not an error (`IOResult` stays 0), as in Free Pascal: the variable gets `''`, 0, `False` or, for a `Char`, Ctrl-Z (`#26`); a typed file read past its end sets `IOResult` to 100. `Write(g, 1+2)` on a typed file takes any expression.
 - Untyped files: a plain `File` is opened with a record size, `Reset(F, RecSize)` or `Rewrite(F, RecSize)` (128 bytes when left off, as in Free Pascal). `BlockWrite(F, Buf, Count [, Done])` and `BlockRead(F, Buf, Count [, Done])` move `Count` records of that size between the file and `Buf`, which may be an array of any element type, one element (`W[2]`), a scalar or a record, laid out as `SizeOf` lays it out; `Done` gets the number of whole records moved, fewer than `Count` at the end of the file (0 past it). A transfer stops at the end of `Buf`: it never reads or writes past a string or array. `FileSize`, `FilePos` and `Seek` count records of `RecSize`. `Rewrite(F, 1)` / `Reset(F, 1)` give a byte file.
 - String operations: `Length`, `Copy`, `Pos`, `StringOfChar`, `Concat`, `UpCase`, conversions (`IntToStr`, `RealToStr`).
   - `Delete(S, Index, Count)` removes `Count` characters from position `Index` (counting from 1), as in Free Pascal: `Delete(s, 6, 6)` on `'Hello world'` leaves `Hello`.

@@ -1,4 +1,5 @@
 program TestFileOperations;
+{$I-} { these tests read IOResult after each I/O error }
 {---------------------------------------------------------------------
   TestFileOperations
 

@@ -1,0 +1,47 @@
+program iocheckraises;
+{$mode objfpc}
+uses sysutils;
+var f: text; i, e: integer; s: string;
+begin
+  assign(f, '/nonexistent-dir/x.txt');
+  try
+    reset(f);
+    writeln('not reached');
+  except
+    on E: EInOutError do writeln('reset: ', E.ClassName, ': ', E.Message);
+  end;
+  e := IOResult;
+  writeln('IOResult afterwards: ', e);
+  {$I-}
+  reset(f);
+  e := IOResult;
+  {$I+}
+  writeln('under $I-: ', e);
+  {$IOCHECKS OFF}
+  rewrite(f);
+  e := IOResult;
+  {$IOCHECKS ON}
+  writeln('under IOCHECKS OFF: ', e);
+  assign(f, '/tmp/pscal_iocheck_fixture.txt');
+  rewrite(f); writeln(f, 'abc'); close(f);
+  reset(f);
+  try
+    readln(f, i);
+    writeln('not reached');
+  except
+    on E: EInOutError do writeln('readln: ', E.Message);
+  end;
+  close(f);
+  try
+    close(f);
+  except
+    on E: Exception do writeln('close twice: ', E.ClassName, ': ', E.Message);
+  end;
+  reset(f); readln(f, s); close(f); erase(f);
+  writeln('read back: ', s);
+  try
+    erase(f);
+  except
+    on E: EInOutError do writeln('erase missing: ', E.Message);
+  end;
+end.
