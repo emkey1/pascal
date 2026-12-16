@@ -1,0 +1,87 @@
+program PspecWorkout12;
+{ Round ten of the doc-fed workout: a dynamic array set to nil and grown
+  again, a parameter that hides a global constant inside an index, an
+  enumeration value passed for a subrange-of-enumeration parameter,
+  High/Low of Int64, QWord and Cardinal in constants, {$Q+} with a 64-bit
+  constant operand, a program's own Lock and Unlock, and IntToHex of an
+  Int64. }
+{$Q+}
+uses SysUtils;
+const
+  N = 30;
+  Big = High(Int64);
+  Huge = High(QWord);
+  Least = Low(Int64);
+  Card = High(Cardinal);
+type
+  TItem = (Wood, Iron, Gem, Sword, Ring);
+  TMade = Sword..Ring;
+  TBuckets = array of Integer;
+  THash = record
+    Buckets: TBuckets;
+  end;
+var
+  a: array[0..N] of Integer;
+  h: THash;
+  i, one, locks: Integer;
+  x, m: Int64;
+
+function At(n: Integer): Integer;
+begin
+  At := a[n] + a[n - 1];
+end;
+
+procedure Craft(what: TMade);
+begin
+  writeln('craft ', what, ' ', Ord(what));
+end;
+
+procedure Lock;
+begin
+  Inc(locks);
+end;
+
+procedure Unlock;
+begin
+  Dec(locks);
+end;
+
+procedure Regrow(var t: THash; size: Integer);
+begin
+  t.Buckets := nil;
+  SetLength(t.Buckets, size);
+  t.Buckets[size - 1] := size;
+end;
+
+begin
+  for i := 0 to N do a[i] := i * 10;
+  writeln(At(6), ' ', At(N));
+  Craft(Sword);
+  Craft(Ring);
+  h.Buckets := nil;
+  writeln(Length(h.Buckets));
+  Regrow(h, 4);
+  writeln(Length(h.Buckets), ' ', h.Buckets[3]);
+  Regrow(h, 7);
+  writeln(Length(h.Buckets), ' ', h.Buckets[6]);
+  writeln(Big, ' ', Huge, ' ', Least, ' ', Card);
+  one := 1;
+  try
+    x := Big + one;
+    writeln('no overflow ', x);
+  except
+    on E: EIntOverflow do writeln('overflow: ', E.Message);
+  end;
+  try
+    x := one + High(Int64);
+    writeln('no overflow ', x);
+  except
+    on E: EIntOverflow do writeln('overflow: ', E.Message);
+  end;
+  locks := 0;
+  Lock; Lock; Unlock;
+  writeln('locks ', locks);
+  m := -1;
+  i := -1;
+  writeln(IntToHex(m, 4), ' ', IntToHex(i, 4), ' ', IntToHex(Int64(-2), 1));
+end.

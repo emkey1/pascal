@@ -115,7 +115,9 @@ checks turn that into an exception, as it does on a 64-bit target:
 * `{$Q+}` (`{$OVERFLOWCHECKS ON}`): an `Int64` or `QWord` `+`, `-`, `*`, `Inc`
   or `Dec` that overflows raises `EIntOverflow`. Integer arithmetic is worked
   out in 64 bits, so `MaxInt + 1` is 2147483648 there, and stored into a
-  `LongInt` it is a range error, not an overflow.
+  `LongInt` it is a range error, not an overflow. An operand that is a 64-bit
+  constant (`High(Int64)`, `9223372036854775807`, a constant declared as one)
+  makes the operation an `Int64` one, so `High(Int64) + one` overflows.
 
 Each switch holds from where it is written to where it is turned off
 (`{$R-}`, `{$Q-}`) or the end of the file, so a routine that relies on
@@ -172,7 +174,8 @@ const
 
 A constant may use `High` and `Low` of an enumeration or a standard ordinal type
 (`High(Integer) div 4`); they have Free Pascal's ranges, so `High(LongInt)` is
-2147483647.
+2147483647, `High(Int64)` 9223372036854775807 and `High(QWord)`
+18446744073709551615.
 
 A constant may be built from earlier constants with the arithmetic operators,
 `+` on strings, `High` and `Low`, `Ord`, `Length` of a string constant and `SizeOf` of a type (`IntBytes = SizeOf(LongInt)`) (`Limit = N * 2 + 1`, `Both = Greeting + ',
@@ -938,7 +941,9 @@ end;
 ```
 
 `SetLength` accepts multiple dimensions (`SetLength(matrix, rows, cols)`) and
-retains overlapping contents when you resize nested arrays.
+retains overlapping contents when you resize nested arrays. `values := nil`
+empties a dynamic array as `SetLength(values, 0)` does, and a later
+`SetLength` grows it again.
 `alias := values` makes both names share the elements, so a write through one
 is seen by the other. `SetLength` on either one gives it its own array (even
 to the same length); the other keeps the old elements and length.
@@ -1249,7 +1254,7 @@ The Pascal front end exposes the PSCAL VM's built-ins, including:
   - The `Insert(sub, s, i)` statement counts from 1 (`Insert('XY', s, 2)` on `'abc'` gives `aXYbc`); the helper `s.Insert(i, sub)` counts from 0. `PadLeft(s, n)`, `PadRight` and `PadCenter` and the helper `.PadLeft(n)` pad with blanks; `.PadLeft(n, '*')` takes the fill character.
   - `S.Split([',', ';'])` takes one separator or an array of them, characters or strings (`S.Split(', ')`, `S.Split([', ', ';'])`), optionally followed by the options (`S.Split([',', ';'], TStringSplitOptions.ExcludeEmpty)`), and gives a `TStringArray` (see SysUtils); empty fields are kept unless `ExcludeEmpty` is given. `S.Trim(['x'])` strips those characters.
   - `Format` takes Free Pascal's `%d`, `%u`, `%s`, `%x`, `%e`, `%f`, `%g`, `%n`, `%m` and `%%`, with a width, a precision and the `-` flag: `Format('[%-6s][%5d][%.3d][%.4x]', ['ab', 42, 7, 255])` is `[ab    ][   42][007][00FF]`. A `Char` argument works for `%s`. Argument indexes count from 0 (`Format('%1:s-%0:s', ['a', 'b'])` is `b-a`). `IndexStr(s, [...])` gives the 0-based index, -1 when absent.
-  - `IntToHex(-1, 4)` is `FFFFFFFF` (Longint width; the digit count is a minimum) and `IntToHex(10, 6)` is `00000A`; `HexStr` and `BinStr` pad with zeros to the digit count; hex digits are capitals, and `5.ToHexString(4)` is `0005`.
+  - `IntToHex(-1, 4)` is `FFFFFFFF` (Longint width; the digit count is a minimum; an `Int64` variable or cast holding -1 gives `FFFFFFFFFFFFFFFF`, Free Pascal's Int64 overload) and `IntToHex(10, 6)` is `00000A`; `HexStr` and `BinStr` pad with zeros to the digit count; hex digits are capitals, and `5.ToHexString(4)` is `0005`.
 - Ordinals: `Ord`, `Chr`, `Succ`, `Pred`, `Low`, `High`, `Inc`, `Dec`. `Succ` and `Pred` give the next and the previous value of an integer, `Char`, `Boolean` or enumerated value, of the same type; stepping past the type's last or first value is a run-time error (`ERangeError` for an enumeration, which a `try` catches). `Low` and `High` of a variable, field or element give the bounds of its type: for `d: 0..9` they are 0 and 9, for a variable of an enumeration or an enumeration subrange its first and last values. They always take an argument, so a program may still name its own variables or fields `pred` and `succ`.
 - From SysUtils, with or without `uses SysUtils`: `StrToInt`, `StrToInt64`, `StrToFloat` (they raise `EConvertError` on text that is not a number, for a `try`..`except` to catch), `StrToIntDef`, `StrToInt64Def`, `StrToFloatDef` (a fallback value instead), `TryStrToInt`, `TryStrToInt64`, `TryStrToFloat` (a `Boolean` result and a `var` parameter, set to 0 when the text is not a number), `FloatToStr`, and `UpperCase`, `LowerCase`, `Trim` (it removes every character up to a blank, tabs and line ends included, as Free Pascal does; so do `TrimLeft` and `TrimRight`). Blanks before a number are allowed, blanks after it are not (`'12 '` is not a number, as in Free Pascal), and a leading `$`, `0x` or `x` (either case) marks hexadecimal, as in Free Pascal (`'$FF'` is 255, `StrToInt('x9')` is 9). The `EConvertError` messages are Free Pascal's: `"x" is an invalid integer` (also for a number out of the type's range, such as `StrToInt('99999999999')`) and `"zz" is an invalid float`.
 - Free Pascal's type helpers from SysUtils, called as methods on a value: on strings `Length`, `ToUpper`, `ToLower`, `Trim`/`TrimLeft`/`TrimRight` (with optional characters), `PadLeft`/`PadRight`, `Contains`, `StartsWith`, `EndsWith`, `IndexOf`, `LastIndexOf`, `IndexOfAny`, `LastIndexOfAny`, `Substring`, `Insert`, `Remove`, `Replace`, `Split` (with `TStringSplitOptions.None` or `.ExcludeEmpty` as a second argument), `IsEmpty`, `CountChar`, `QuotedString`, `DeQuotedString`, `Equals`, `CompareTo`, `ToInteger`, `ToInt64`, `ToDouble`, `ToBoolean`, `ToCharArray`, `LastDelimiter` and `Chars[i]`; on integers `ToString`, `ToHexString`, `ToBoolean`, `ToDouble`, `MaxValue`, `MinValue`, `Size`; on reals `ToString`, `IsNan`, `IsInfinity`, `IsPositiveInfinity`, `IsNegativeInfinity`; on Booleans `ToString` and `ToInteger`; and on type names `string.Join`, `string.IsNullOrEmpty`, `string.Compare`, `Integer.Parse`, `Integer.TryParse`, `Double.Parse`, `Double.TryParse`, `Byte.MaxValue` and the like. A variable named like a type (a parameter `Word`) is the variable. Indexes count from 0, as in Free Pascal, `LastDelimiter` included, and `IndexOf`, `LastIndexOf`, `IndexOfAny` and `LastDelimiter` give -1 when nothing matches. `True.ToInteger` is 1. A receiver can be a call or a literal: `IntToStr(n).PadLeft(6)`, `'abc'.ToUpper`, `12.ToString`. A one-character literal is a `Char`, and a `Char` (literal or variable) takes no helper, as in Free Pascal: `'x'.ToUpper` is refused; write `UpCase('x')` or use a longer string. Free Pascal 3.2.2's own results are kept, among them `Boolean.ToString` giving `'-1'` and `'0'`, and `Insert` changing its receiver when that is a variable.
@@ -1289,7 +1294,8 @@ Thread lifecycle
 Mutex APIs
 - `mutex(): integer`: create a standard (non-recursive) mutex; returns an id.
 - `rcmutex(): integer`: create a recursive mutex (same thread may re‑acquire).
-- `lock(<mid>)`: acquire the mutex with id `<mid>` (blocks until available).
+- `lock(<mid>)`: acquire the mutex with id `<mid>` (blocks until available). A
+  program's own routine named `Lock` or `Unlock` is called instead.
 - `unlock(<mid>)`: release a previously acquired mutex.
 - `destroy(<mid>)`: permanently free the mutex; its id may be reused by future `mutex/rcmutex` calls.
 
