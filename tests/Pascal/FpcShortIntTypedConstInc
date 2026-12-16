@@ -1,0 +1,8 @@
+program i8;
+const SI: ShortInt = 1; B: Byte = 1; W: Word = 1; SM: SmallInt = 5;
+var v: ShortInt;
+begin
+  Inc(SI, -3); writeln(SI);
+  Inc(B, 100); Inc(W, 3); Dec(SM, 7); writeln(B, ' ', W, ' ', SM);
+  v := 1; Inc(v, -3); writeln(v);
+end.

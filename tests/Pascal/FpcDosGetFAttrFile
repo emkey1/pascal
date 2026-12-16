@@ -1,0 +1,13 @@
+program ga;
+{$I-}
+uses dos;
+var f: file; a: word; t: text;
+begin
+  assign(t, 'ga_x.tmp'); rewrite(t); close(t);
+  assign(f, 'ga_x.tmp'); GetFAttr(f, a); writeln(a, ' ', (a and archive) <> 0);
+  assign(f, '/tmp'); GetFAttr(f, a); writeln(a and directory);
+  assign(f, ''); GetFAttr(f, a); writeln(a);
+  assign(f, '.hiddenx'); assign(t, '.hiddenx'); rewrite(t); close(t); GetFAttr(f, a); writeln(a);
+  erase(t); assign(t, 'ga_x.tmp'); erase(t);
+  ChDir(''); writeln(IOResult);
+end.

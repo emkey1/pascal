@@ -1,0 +1,17 @@
+program pchartc;
+uses strings;
+const P1: PChar = 'abc def';
+      P2: PChar = 'This is a PChar string.';
+var Q, R: PChar;
+begin
+  Q := StrNew(P1); writeln(P1 = Q, ' ', Q, ' ', StrLen(P1)); StrDispose(Q);
+  writeln(StrPos(P1, 'de') - P1);
+  Q := StrAlloc(StrLen(P2) + 1);
+  StrMove(Q, P2, StrLen(P2) + 1); writeln(Q);
+  writeln(Longint(StrECopy(Q, P1)) - Longint(Q) = StrLen(P1), ' ', Q);
+  StrMove(Q + 2, Q, 3); writeln(Q);
+  StrCopy(Q, 'abc'); StrLCat(Q, 'defghij', 6); writeln(Q);
+  R := StrRScan(P2, 's'); writeln(R);
+  writeln(StrRScan(P2, 'z') = nil, ' ', StrRScan(P2, #0) = StrEnd(P2));
+  StrDispose(Q);
+end.

@@ -1092,7 +1092,7 @@ Linux and macOS), `ErrOutput` (standard error, as `StdErr`), and
 `ExitCode`, the program's status when its main block ends or `Halt` is called
 with no status. Also System's `DirectorySeparator` (`/`), `PathSeparator`
 (`:`), `AllFilesMask` (`*`), `ChDir(Dir)` (a failure goes to `IOResult`, 3
-for a directory that is not there), `GetDir(Drive, S)` (the current
+for a directory that is not there; `ChDir('')` does nothing), `GetDir(Drive, S)` (the current
 directory; there are no drives), `Addr(X)` (as `@X`), `BitSizeOf(X)`, and
 the type names `Comp` (an Int64, as Free Pascal has it on these machines),
 `ValReal`, `CodePointer`, `UnicodeChar`, `THandle` and `TDateTime`. The SysUtils conversions listed below, `SameText`, `IsNaN`,
@@ -1137,7 +1137,7 @@ Library units that come with PSCAL (`lib/pascal`) and follow Free Pascal's:
   `TDateTime` (a `Double` of days): `Now`, `Date`, `Time`, `EncodeDate`,
   `DecodeDate`, `EncodeTime`, `DecodeTime`, `DayOfWeek`, `DateToStr`,
   `TimeToStr`, `DateTimeToStr`, `FormatDateTime` and `GetLocalTime` (a
-  `TSystemTime` record); `FloatToStrF(X, Format, Precision, Digits)` with
+  `TSystemTime` record), to the millisecond; `FloatToStrF(X, Format, Precision, Digits)` with
   `TFloatFormat` (`ffGeneral`, `ffExponent`, `ffFixed`, `ffNumber`,
   `ffCurrency`, the currency sign `$` after the amount, as Free Pascal's default
   settings have it).
@@ -1205,7 +1205,15 @@ Library units that come with PSCAL (`lib/pascal`) and follow Free Pascal's:
   `Size`, `PtInRect`, `IsRectEmpty`, `EqualRect`, `IntersectRect`,
   `UnionRect`, `OffsetRect`, `InflateRect`, `CenterPoint`. The records'
   methods are not there, as PSCAL has no classes.
-- **Dos**: `FSplit`, `FExpand` (`~`, `.` and `..` resolved), `FSearch`, the
+- **Strings**: the PChar routines are built in (`StrLen`, `StrCopy`,
+  `StrCat`, `StrComp`, `StrPos`, `StrNew` ...); the unit adds `StrMove`,
+  `StrECopy`, `StrLCat` and `StrRScan`. A typed constant `P: PChar = 'text'`
+  points at its text, as in Free Pascal. `PtrUInt(P)` (and `Longint(P)`) of a
+  PChar into an array of Char counts one per character, so the difference
+  of two such addresses is a count of characters.
+- **Dos**: `FSplit`, `FExpand` (`~`, `.` and `..` resolved), `FSearch`, `GetFAttr(F, Attr)` (a file
+  variable with a name assigned; Directory, ReadOnly and Hidden, as Free
+  Pascal gives them on Unix), the
   `PathStr`, `DirStr`, `NameStr`, `ExtStr` and `ComStr` types, the file
   attribute constants (`ReadOnly` ... `AnyFile`) and `SwapVectors` (which
   does nothing, as on Unix).

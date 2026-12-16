@@ -3649,6 +3649,9 @@ AST *constDeclaration(Parser *parser) {
 
     if (type_node && (pascalInitHoldsRecord(val_node) || val_node->type == AST_SET ||
                       type_node->var_type == TYPE_SET ||
+                      /* const P: PChar = 'text' points at its text: storage,
+                       * as a pointer constant is in Free Pascal. */
+                      type_node->var_type == TYPE_POINTER ||
                       (!parser->current_routine && parser->lexer &&
                        pascalNameWrittenInSource(parser->lexer->text, cn->value)))) {
         /* A typed constant of a record type (or an array of records) or of a

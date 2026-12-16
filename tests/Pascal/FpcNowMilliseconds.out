@@ -1,0 +1,3 @@
+distinct ms values seen > 20: TRUE
+monotone: TRUE within a second: TRUE
+GetLocalTime agrees: TRUE

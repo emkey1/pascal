@@ -1,0 +1,12 @@
+program nowms;
+{$mode objfpc}{$H+}
+uses sysutils, dateutils;
+var a, b: TDateTime; st: TSystemTime; distinct: integer; last: word;
+begin
+  a := Now; distinct := 0; last := 9999;
+  repeat b := Now; if MilliSecondOf(b) <> last then begin inc(distinct); last := MilliSecondOf(b); end; until (b - a) > 300 * OneMillisecond;
+  writeln('distinct ms values seen > 20: ', distinct > 20);
+  writeln('monotone: ', b >= a, ' within a second: ', (b - a) < OneSecond);
+  GetLocalTime(st);
+  writeln('GetLocalTime agrees: ', Abs(EncodeDate(st.Year, st.Month, st.Day) + EncodeTime(st.Hour, st.Minute, st.Second, st.MilliSecond) - Now) < OneSecond);
+end.
