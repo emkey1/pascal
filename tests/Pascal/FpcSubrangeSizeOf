@@ -1,0 +1,21 @@
+program FpcSubrangeSizeOf;
+{ SizeOf of a variable, field or element of a subrange type is the
+  subrange's size, as in Free Pascal (1..5 is 1 byte, 0..1000 is 2); an
+  array of a subrange type is that many of them. BitSizeOf of a field or
+  element of a bitpacked record or array is that member's own bits. }
+type
+  TS = 1..5; TW = 0..1000; TN = -200..200;
+  R = record a: TS; b: 0..300; end;
+  TE = (x, y, z); TES = y..z;
+  TEn = (e0, e1, e2, e3, e4, e5, e6); TSub = e2..e5;
+  Q1 = bitpacked record a: 1..5; b: 3..4; c: Boolean; s: TSub; n: -1..1; d: Double; end;
+  BA = bitpacked array[0..3] of 0..1023;
+var
+  v: TS; w: TW; n: TN; vr: R; arr: array[0..3] of TS; e: TES; lit: 1..5;
+  vq: Q1; vba: BA;
+begin
+  writeln(SizeOf(v), ' ', SizeOf(w), ' ', SizeOf(n), ' ', SizeOf(vr.a), ' ', SizeOf(vr.b), ' ',
+          SizeOf(arr[1]), ' ', SizeOf(arr), ' ', SizeOf(vr), ' ', SizeOf(e), ' ', SizeOf(lit), ' ', SizeOf(TS));
+  writeln(BitSizeOf(vq.a), ' ', BitSizeOf(vq.c), ' ', BitSizeOf(vq.s), ' ', BitSizeOf(vq.n), ' ',
+          BitSizeOf(vq.d), ' ', BitSizeOf(vba[0]), ' ', BitSizeOf(Q1), ' ', BitSizeOf(vr.a), ' ', SizeOf(vq.a) * 8);
+end.

@@ -99,7 +99,7 @@ The language supports a variety of built-in data types:
 | `Thread` | `TYPE_THREAD` | A handle identifying a VM thread. |
 | `MStream` | `TYPE_MEMORYSTREAM` | A dynamic in-memory stream of bytes. |
 
-Each of Free Pascal's other type names above is that name only while the program declares no type of its own by it. `packed` and `bitpacked` before `record`, `array`, `set` or `file` are accepted: they change only how Free Pascal lays a value out in memory, never what it holds.
+Each of Free Pascal's other type names above is that name only while the program declares no type of its own by it. `packed` and `bitpacked` before `record`, `array`, `set` or `file` are accepted: they change only how Free Pascal lays a value out in memory, never what it holds (see `SizeOf` of a record below for the layouts).
 
 PSCAL Pascal has no classes, `object` types or generics. A `class` or `object` type, a generic type (`TList<T> = ...`, `specialize`) and the units built on them (`Generics.Collections`, `Generics.Defaults`, `fgl`, `Contnrs`, `Rtti`) are refused at compile time, with that reason. A record can have methods. A unit name may be dotted, and Delphi's `System.` prefix is dropped (`System.SysUtils` is `SysUtils`).
 
@@ -789,6 +789,25 @@ points to the local one when it hides an outer type of that name.
     it was declared). As in Free Pascal, `{$Z 4}` with a blank is not read. `Move` and `FillChar` over a whole
     record take that size. `Integer` is 32 bits in PSCAL (16 in Free Pascal's
     default mode), so a record of `Integer` fields can be larger than there.
+    A variable, field or element of a subrange type takes the subrange's size,
+    the fewest of 1, 2, 4 and 8 bytes that hold it (`1..5` is 1, `-200..200`
+    is 2).
+
+    In a `bitpacked record` or `bitpacked array` a field or element of an
+    ordinal type takes only its bits, from any bit, low bit first: a subrange
+    the bits of its high bound (two's complement when it goes below zero, so
+    `-4..3` is 3 bits), an enumeration those of its last ordinal, `Boolean`
+    1, `Char` 8, an integer type its full width. Any other type (a real, a
+    string, a set, a record, an array that is not bitpacked) takes its bytes
+    from the next byte boundary, and so does a variant part. The whole value
+    is a whole number of bytes with no further padding, and each row of a
+    multi-dimensional bitpacked array starts on a byte. So `bitpacked record
+    a: 0..7; b: Boolean; c: 0..31; end` is 2 bytes, a `bitpacked array[0..9]
+    of 0..3` 3. `BitSizeOf` of such a field or element is its bits; of
+    anything else it is 8 times `SizeOf`. Typed files, `BlockRead` and
+    `BlockWrite`, and `FillChar` (which may fill part of the value) use the
+    same bits, as Free Pascal's do. A `packed array` is laid out as an
+    unpacked one, as in Free Pascal.
 
     A record cannot contain a field of its own type: that is the compile error
     `record 'TNode' cannot contain a field of its own type; use a pointer

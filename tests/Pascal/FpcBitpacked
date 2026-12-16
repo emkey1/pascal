@@ -1,0 +1,71 @@
+program FpcBitpacked;
+{ bitpacked records and arrays laid out as Free Pascal lays them: an
+  ordinal field or element takes only its bits, from any bit, low bit
+  first; any other type its bytes from a byte boundary, as does a variant
+  part; each row of a multi-dimensional array starts on a byte. SizeOf,
+  BitSizeOf, typed files and FillChar all see that layout. }
+{$mode objfpc}
+uses SysUtils;
+type
+  TEn = (e0, e1, e2, e3, e4, e5, e6);
+  TSub = e2..e5;
+  R1 = bitpacked record a: 0..7; b: Boolean; c: 0..31; d: TEn; end;
+  R2 = bitpacked record a: Boolean; l: LongInt; end;
+  R4 = bitpacked record a: Boolean; d: Double; b: Boolean; end;
+  R6 = bitpacked record a: Boolean; n: -4..3; ch: Char; end;
+  R8 = bitpacked record a: Boolean; w: Word; b: Byte; end;
+  RI = bitpacked record p, q: Boolean; end;
+  R10 = bitpacked record a: Boolean; arr: bitpacked array[0..2] of Boolean; end;
+  Q3 = bitpacked record a: Boolean; s: TSub; n: -1..1; end;
+  Q4 = bitpacked record a: Boolean; case k: Boolean of True: (x: 0..7); False: (y: Byte; z: Boolean); end;
+  Q5 = bitpacked record a: Boolean; inner: RI; b: Boolean; end;
+  Q6 = record a: Byte; r: RI; w: Word; end;
+  Q7 = bitpacked record a: Boolean; si: ShortInt; wc: WideChar; end;
+  A1 = bitpacked array[0..9] of 0..3;
+  A4 = bitpacked array[0..2] of -2..1;
+  A5 = bitpacked array[0..1, 0..2] of Boolean;
+  BA = bitpacked array[0..3] of 0..1023;
+  BS = bitpacked array[0..2] of TSub;
+  PA = packed array[0..7] of Boolean;
+var fb: file of Byte; fn: string;
+procedure showBytes;
+var b: Byte;
+begin
+  Reset(fb);
+  while not Eof(fb) do begin Read(fb, b); Write(HexStr(b, 2), ' '); end;
+  Close(fb); WriteLn;
+end;
+var vr1: R1; vf1: file of R1; vr2: R2; vf2: file of R2; vr4: R4; vf4: file of R4; vr6: R6; vf6: file of R6;
+  vr8: R8; vf8: file of R8; vr10: R10; vf10: file of R10; vq3: Q3; vfq3: file of Q3; vq4: Q4; vfq4: file of Q4;
+  vq5: Q5; vfq5: file of Q5; vq7: Q7; vfq7: file of Q7; va1: A1; vfa1: file of A1; va4: A4; vfa4: file of A4;
+  va5: A5; vfa5: file of A5; vba: BA; vfba: file of BA; vbs: BS; vfbs: file of BS;
+begin
+  fn := GetTempDir + 'fpc_bitpacked.dat'; Assign(fb, fn);
+  WriteLn(SizeOf(R1), ' ', SizeOf(R2), ' ', SizeOf(R4), ' ', SizeOf(R6), ' ', SizeOf(R8), ' ', SizeOf(R10), ' ', SizeOf(Q3), ' ', SizeOf(Q4), ' ', SizeOf(Q5), ' ', SizeOf(Q6), ' ', SizeOf(Q7));
+  WriteLn(SizeOf(A1), ' ', SizeOf(A4), ' ', SizeOf(A5), ' ', SizeOf(BA), ' ', SizeOf(BS), ' ', SizeOf(PA), ' ', BitSizeOf(R1), ' ', BitSizeOf(A1));
+  WriteLn(SizeOf(vr1), ' ', SizeOf(va1), ' ', SizeOf(va5), ' ', SizeOf(vq4));
+  FillChar(vr1, SizeOf(vr1), 0); vr1.a := 5; vr1.b := True; vr1.c := 17; vr1.d := e3;
+  Assign(vf1, fn); Rewrite(vf1); Write(vf1, vr1); Close(vf1); showBytes;
+  vr2.a := True; vr2.l := $12345678; Assign(vf2, fn); Rewrite(vf2); Write(vf2, vr2); Close(vf2); showBytes;
+  vr4.a := True; vr4.d := 1.0; vr4.b := True; Assign(vf4, fn); Rewrite(vf4); Write(vf4, vr4); Close(vf4); showBytes;
+  vr6.a := True; vr6.n := -3; vr6.ch := 'A'; Assign(vf6, fn); Rewrite(vf6); Write(vf6, vr6); Close(vf6); showBytes;
+  vr8.a := True; vr8.w := $ABCD; vr8.b := $EF; Assign(vf8, fn); Rewrite(vf8); Write(vf8, vr8); Close(vf8); showBytes;
+  FillChar(vr10, SizeOf(vr10), 0); vr10.a := True; vr10.arr[1] := True; Assign(vf10, fn); Rewrite(vf10); Write(vf10, vr10); Close(vf10); showBytes;
+  vq3.a := True; vq3.s := e4; vq3.n := -1; Assign(vfq3, fn); Rewrite(vfq3); Write(vfq3, vq3); Close(vfq3); showBytes;
+  FillChar(vq4, SizeOf(vq4), 0); vq4.a := True; vq4.k := False; vq4.y := $FF; vq4.z := True; Assign(vfq4, fn); Rewrite(vfq4); Write(vfq4, vq4); Close(vfq4); showBytes;
+  WriteLn(vq4.x);
+  FillChar(vq5, SizeOf(vq5), 0); vq5.a := True; vq5.inner.q := True; vq5.b := True; Assign(vfq5, fn); Rewrite(vfq5); Write(vfq5, vq5); Close(vfq5); showBytes;
+  vq7.a := True; vq7.si := -2; vq7.wc := 'Z'; Assign(vfq7, fn); Rewrite(vfq7); Write(vfq7, vq7); Close(vfq7); showBytes;
+  FillChar(va1, SizeOf(va1), 0); va1[0] := 1; va1[1] := 2; va1[3] := 3; va1[9] := 3; Assign(vfa1, fn); Rewrite(vfa1); Write(vfa1, va1); Close(vfa1); showBytes;
+  va4[0] := -1; va4[1] := 1; va4[2] := -2; Assign(vfa4, fn); Rewrite(vfa4); Write(vfa4, va4); Close(vfa4); showBytes;
+  FillChar(va5, SizeOf(va5), 0); va5[0, 1] := True; va5[1, 2] := True; Assign(vfa5, fn); Rewrite(vfa5); Write(vfa5, va5); Close(vfa5); showBytes;
+  FillChar(vba, SizeOf(vba), 0); vba[0] := 1023; vba[1] := 1; vba[3] := 512; Assign(vfba, fn); Rewrite(vfba); Write(vfba, vba); Close(vfba); showBytes;
+  vbs[0] := e2; vbs[1] := e5; vbs[2] := e3; Assign(vfbs, fn); Rewrite(vfbs); Write(vfbs, vbs); Close(vfbs); showBytes;
+  { read back }
+  Rewrite(vfba); Write(vfba, vba); Close(vfba); Reset(vfba); FillChar(vba, SizeOf(vba), 0); Read(vfba, vba); Close(vfba); WriteLn(vba[0], ' ', vba[1], ' ', vba[2], ' ', vba[3]);
+  Rewrite(fb); Write(fb, $39); Close(fb); Assign(vfq3, fn); Reset(vfq3); Read(vfq3, vq3); Close(vfq3); WriteLn(vq3.a, ' ', Ord(vq3.s), ' ', vq3.n);
+  FillChar(vr1, SizeOf(vr1), $FF); WriteLn(vr1.a, ' ', vr1.b, ' ', vr1.c, ' ', Ord(vr1.d));
+  FillChar(vq3, SizeOf(vq3), $FF); WriteLn(vq3.n, ' ', Ord(vq3.s));
+  FillChar(va4, SizeOf(va4), $FF); WriteLn(va4[0], ' ', va4[2]);
+  Erase(fb);
+end.

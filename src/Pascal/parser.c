@@ -3862,14 +3862,28 @@ AST *typeSpecifier(Parser *parser, int allowAnonymous) {
                                        strcasecmp(nextTok->value, "file") == 0));
         if (nextTok) freeToken(nextTok);
         if (layoutOnly) {
+            bool bitpacked = strcasecmp(initialToken->value, "bitpacked") == 0;
+            int packedLine = initialToken->line;   /* eat frees the token */
             eat(parser, initialTokenType);
             AST *packedType = typeSpecifier(parser, allowAnonymous);
-            /* A packed record has no padding between its fields (SizeOf;
-             * pascalRecordTypePack reads this spelling). */
-            if (packedType && packedType->type == AST_RECORD_TYPE && packedType->token) {
+            /* A packed record has no padding between its fields; in a
+             * bitpacked record or array each ordinal field or element takes
+             * only its bits (SizeOf, FillChar, typed files; utils.c's
+             * pascalRecordTypePack and pascalArrayTypeIsBitpacked read these
+             * spellings). A packed array is laid out as an unpacked one, as
+             * Free Pascal's is. */
+            const char *spelling = NULL;
+            if (packedType && packedType->type == AST_RECORD_TYPE) {
+                spelling = bitpacked ? "bitpacked record" : "packed record";
+            } else if (packedType && packedType->type == AST_ARRAY_TYPE && bitpacked) {
+                spelling = "bitpacked array";
+            }
+            if (spelling && packedType->token) {
                 free(packedType->token->value);
-                packedType->token->value = strdup("packed record");
-                packedType->token->length = strlen("packed record");
+                packedType->token->value = strdup(spelling);
+                packedType->token->length = strlen(spelling);
+            } else if (spelling) {
+                packedType->token = newToken(TOKEN_ARRAY, spelling, packedLine, 0);
             }
             return packedType;
         }
@@ -7475,7 +7489,8 @@ AST *factor(Parser *parser) {
     #endif
 
     /* Addr(x) is @x and BitSizeOf(x) is 8 * SizeOf(x) (Free Pascal's
-     * System), unless the program declares a routine of that name. */
+     * System; a bitpacked member's own bits), unless the program declares
+     * a routine of that name. */
     if (tokenTypeIsIdentifierLike(initialTokenType) && initialToken->value &&
         (strcasecmp(initialToken->value, "addr") == 0 || strcasecmp(initialToken->value, "bitsizeof") == 0) &&
         !lookupProcedure(initialToken->value)) {
@@ -7515,6 +7530,9 @@ AST *factor(Parser *parser) {
                 setTypeAST(eight, TYPE_INTEGER);
                 setLeft(node, eight);
                 setRight(node, sizeCall);
+                /* Marks BitSizeOf: of a bitpacked record's field or array's
+                 * element it is that member's bits (compiler.c). */
+                node->i_val = 1;
             }
             if (nameTok) freeToken(nameTok);
             return node;
