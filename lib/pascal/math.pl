@@ -9,7 +9,8 @@ unit Math;
   Integer and a Double form this unit has one: Sign takes a Double. InRange
   and EnsureRange take Int64; a call with a real argument goes to their
   Double forms, _InRangeF and _EnsureRangeF. CompareValue is the same:
-  Int64, or _CompareValueF for reals and for a call with a Delta. }
+  Int64, or _CompareValueF for reals and for a call with a Delta. DivMod
+  has Free Pascal's LongInt form. }
 
 interface
 
@@ -53,6 +54,9 @@ function _EnsureRangeF(Value, AMin, AMax: Double): Double;
 function CompareValue(A, B: Int64): TValueRelationship;
 function _CompareValueF(A, B: Double; Delta: Double = 0): TValueRelationship;
 function RandomRange(AFrom, ATo: Integer): Integer;
+{ Free Pascal's LongInt form: the quotient truncates toward zero and the
+  remainder takes the dividend's sign, as div and mod do. }
+procedure DivMod(Dividend, Divisor: LongInt; var Result, Remainder: LongInt);
 
 function Sum(const Data: array of Double): Double;
 function SumOfSquares(const Data: array of Double): Double;
@@ -220,6 +224,12 @@ end;
 function Ceil64(X: Double): Int64;
 begin
   Ceil64 := Ceil(X);
+end;
+
+procedure DivMod(Dividend, Divisor: LongInt; var Result, Remainder: LongInt);
+begin
+  Result := Dividend div Divisor;
+  Remainder := Dividend - Result * Divisor;
 end;
 
 function InRange(Value, AMin, AMax: Int64): Boolean;

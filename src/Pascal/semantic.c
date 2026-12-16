@@ -1255,6 +1255,9 @@ static AST *desugarThrowNode(AST *node, VarType currentFunctionType, ThrowDesuga
          * never reported. */
         messageExpr = expr;
         expr = NULL;
+        /* The message is lowered like any expression (L.Count in
+         * raise E.Create(Format('%d', [L.Count]))). */
+        messageExpr = desugarNode(messageExpr, currentFunctionType, throwMode);
     } else {
         if (expr->var_type == TYPE_UNKNOWN || expr->var_type == TYPE_VOID) {
             /* No type: an undeclared name (`raise nosuch`, `raise foo.bar('x')`,
@@ -1808,6 +1811,19 @@ static AST *pasRewriteBareMethodCalls(AST *node, AST *routine, AST *recordType, 
     if ((node->type == AST_PROCEDURE_CALL || node->type == AST_VARIABLE) && !node->left &&
         node->token && node->token->value) {
         const char *name = node->token->value;
+        /* Self in a method is the receiver, as myself^ is (Free Pascal's
+         * advanced records), unless the routine declares a Self. */
+        if (node->type == AST_VARIABLE && strcasecmp(name, "self") == 0) {
+            AST *decl = findStaticDeclarationInAST(name, node, gProgramRoot ? gProgramRoot : gLoweringRoot);
+            if (!decl) {
+                AST *deref = pasMyselfDeref(nodeLine(node));
+                deref->parent = node->parent;
+                deref->var_type = TYPE_RECORD;
+                deref->type_def = recordType;
+                freeAST(node);
+                return deref;
+            }
+        }
         if (node->type == AST_PROCEDURE_CALL && node->child_count == 0 &&
             findRecordFieldDecl(recordType, name) && !findRecordMethod(recordType, name)) {
             /* Inc(floor) where floor is a field: the parser took the bare
@@ -1834,6 +1850,12 @@ static AST *pasRewriteBareMethodCalls(AST *node, AST *routine, AST *recordType, 
                     AST *call = newASTNode(AST_PROCEDURE_CALL, node->token);
                     setLeft(call, pasMyselfDeref(nodeLine(node)));
                     call->parent = node->parent;
+                    /* Typed as the method's result, so Twice.Eval(5) and
+                     * Twice.k find the record's method and field. */
+                    if (method->type == AST_FUNCTION_DECL && method->right) {
+                        call->var_type = method->right->var_type;
+                        call->type_def = method->right->type_def ? method->right->type_def : method->right;
+                    }
                     freeAST(node);
                     return call;
                 }
@@ -1856,6 +1878,25 @@ static AST *pasRewriteBareMethodCalls(AST *node, AST *routine, AST *recordType, 
         if (!node->children[i]) continue;
         AST *n = pasRewriteBareMethodCalls(node->children[i], routine, recordType, selfName);
         if (n != node->children[i]) { node->children[i] = n; n->parent = node; }
+    }
+    /* myself^.Twice or Self.Twice where Twice is a method without
+     * parameters: a call of it, as the bare name is. */
+    if (node->type == AST_FIELD_ACCESS && node->token && node->token->value && node->left &&
+        node->left->type == AST_DEREFERENCE && node->left->left &&
+        node->left->left->type == AST_VARIABLE && node->left->left->token &&
+        node->left->left->token->value && strcasecmp(node->left->left->token->value, "myself") == 0 &&
+        !findRecordFieldDecl(recordType, node->token->value)) {
+        AST *method = findRecordMethod(recordType, node->token->value);
+        if (method && pasCallFitsMethod(node, method)) {
+            node->type = AST_PROCEDURE_CALL;
+            if (method->type == AST_FUNCTION_DECL && method->right) {
+                node->var_type = method->right->var_type;
+                node->type_def = method->right->type_def ? method->right->type_def : method->right;
+            } else {
+                node->var_type = TYPE_VOID;
+                node->type_def = NULL;
+            }
+        }
     }
     return node;
 }

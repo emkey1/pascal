@@ -1,0 +1,12 @@
+4 13 40 seed=40
+16 16
+n=31
+local 1 4 Yellow 2
+global 4 300 Green 1
+EInvalidOperation: 2 values left
+-3 -1 27 1565
+test 45
+k=3
+eval 60
+p.k=30
+byte 4

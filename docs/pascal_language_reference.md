@@ -49,7 +49,7 @@ The following are reserved keywords and cannot be used as identifiers:
 (`ILogger = interface ... end`). `out`, `inherit`, `myself`, `virtual`,
 `Result` and `Self` are not reserved: a program may use them as names, though
 `myself` inside a method and `Result` inside a function mean the receiver and
-the result.
+the result, and `Self` inside a method is the receiver itself (`myself^`).
 
 #### **Identifiers**
 
@@ -104,7 +104,7 @@ Each of Free Pascal's other type names above is that name only while the program
 PSCAL Pascal has no classes, `object` types or generics. A `class` or `object` type, a generic type (`TList<T> = ...`, `specialize`) and the units built on them (`Generics.Collections`, `Generics.Defaults`, `fgl`, `Contnrs`, `Rtti`) are refused at compile time, with that reason. A record can have methods. A unit name may be dotted, and Delphi's `System.` prefix is dropped (`System.SysUtils` is `SysUtils`).
 
 Integer arithmetic wraps on overflow, and a value too large for the variable
-it is stored in is cut to fit, as in Free Pascal by default. Free Pascal's
+it is stored in is cut to fit, silently, as in Free Pascal by default. Free Pascal's
 checks turn that into an exception, as it does on a 64-bit target:
 
 * `{$R+}` (`{$RANGECHECKS ON}`): a value stored into an ordinal variable,
@@ -700,7 +700,10 @@ branch that never runs (`if false then ...`).
 
 ### **User-Defined Types**
 
-Types are defined in a `type` block.
+Types are defined in a `type` block. A routine's own `type` block declares
+types for that routine and the routines nested in it: a local `TVal = Byte`
+hides a global `TVal = Integer` there, and the global one is unchanged
+everywhere else (before and after the routine).
 
 * **`record`:**
     ```pascal
@@ -890,7 +893,11 @@ the same declarations (`const N = 7;` with `var n`).
 method itself, is called by its bare name too (`Push(x)` is
 `myself^.Push(x)`), as in Free Pascal; a call whose arguments do not fit the
 method (`Assign(f, Name)` in a method of a record that has an `Assign(x)`)
-calls the routine of that name. `myself` keeps the method's receiver
+calls the routine of that name. A method without parameters can be the
+receiver of another call (`Twice.Eval(5)`, `Twice.k`). `Self` is the receiver,
+as in Free Pascal's advanced records: `Self.k`, `Self.Twice.Eval(1)`,
+`Dump(Self)`, and `Grow(Self)` for a `var` parameter changes the receiver.
+`myself` keeps the method's receiver
 across a call to another record's method or an interface call, and can be
 used in the arguments of such a call (`other^.Attach(myself)`). Outside a
 method, a function method is called through the record (`r.Dbl`, `p^.Dbl`,
@@ -1166,7 +1173,10 @@ else is refused, as Free Pascal refuses it.
   argument uses their Double forms, as Free Pascal's overloads do), `CompareValue`
   (-1, 0 or 1, the `TValueRelationship` constants `LessThanValue`,
   `EqualsValue` and `GreaterThanValue`; integers, or reals with an optional
-  `Delta` within which two values are equal), `RandomRange`, `MinValue`, `MaxValue`, `MinIntValue`,
+  `Delta` within which two values are equal), `RandomRange`, `DivMod`
+  (`DivMod(Dividend, Divisor, Q, R)` with LongInt variables; the quotient
+  truncates toward zero and the remainder has the dividend's sign, as `div`
+  and `mod`), `MinValue`, `MaxValue`, `MinIntValue`,
   `MaxIntValue`, `Sum`, `SumInt`, `SumOfSquares`, `Mean`, `Variance`, `StdDev`,
   `PopnVariance`, `PopnStdDev`, `SquaredDeviations`, and `GetPrecisionMode` /
   `SetPrecisionMode` (accepted; arithmetic stays Double). `Variance` and

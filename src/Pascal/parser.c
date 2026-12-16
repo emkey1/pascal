@@ -937,6 +937,68 @@ AST *declarations(Parser *parser, bool in_interface) {
     return node;
 }
 
+/* A type declared inside a routine with the name of a type already known
+ * (type TVal = Byte hiding a global TVal = Integer) is registered under a
+ * name of its own, and inside that routine the parser reads the name as that
+ * one; the type table is a single list, so registering it under the plain
+ * name replaced the outer type for the rest of the program. A local type with
+ * a new name keeps it (so a local PNode = ^TNode still finds TNode). */
+typedef struct {
+    Parser *parser;
+    int depth;
+    char *from;
+    char *to;
+    const char *display;
+} LocalTypeRename;
+static PSCAL_THREAD_LOCAL LocalTypeRename gLocalTypeRenames[64];
+static PSCAL_THREAD_LOCAL int gLocalTypeRenameCount = 0;
+static PSCAL_THREAD_LOCAL unsigned gLocalTypeRenameSerial = 0;
+
+static void popLocalTypeRenames(Parser *parser) {
+    while (gLocalTypeRenameCount > 0) {
+        LocalTypeRename *r = &gLocalTypeRenames[gLocalTypeRenameCount - 1];
+        if (r->parser != parser || r->depth <= parser->routine_depth) break;
+        free(r->from);
+        free(r->to);
+        gLocalTypeRenameCount--;
+    }
+}
+
+static void applyLocalTypeRename(Parser *parser, Token *tok, TokenType prev) {
+    if (gLocalTypeRenameCount == 0 || !tok || tok->type != TOKEN_IDENTIFIER || !tok->value) return;
+    if (prev == TOKEN_PERIOD) return; /* r.TVal is a field */
+    popLocalTypeRenames(parser);
+    for (int i = gLocalTypeRenameCount - 1; i >= 0; i--) {
+        LocalTypeRename *r = &gLocalTypeRenames[i];
+        if (r->parser != parser || strcasecmp(r->from, tok->value) != 0) continue;
+        if (!tok->display) tok->display = r->display;
+        free(tok->value);
+        tok->value = strdup(r->to);
+        tok->length = strlen(tok->value);
+        return;
+    }
+}
+
+/* typeDeclaration: give a local type that hides a known type its own name. */
+static void renameLocalTypeIfHiding(Parser *parser, Token *nameTok) {
+    if (!parser || parser->routine_depth <= 0 || !nameTok || !nameTok->value) return;
+    if (!lookupType(nameTok->value)) return;
+    popLocalTypeRenames(parser);
+    if (gLocalTypeRenameCount >= (int)(sizeof(gLocalTypeRenames) / sizeof(gLocalTypeRenames[0]))) return;
+    char buf[MAX_SYMBOL_LENGTH + 16];
+    snprintf(buf, sizeof(buf), "%s$%u", nameTok->value, ++gLocalTypeRenameSerial);
+    LocalTypeRename *r = &gLocalTypeRenames[gLocalTypeRenameCount++];
+    r->parser = parser;
+    r->depth = parser->routine_depth;
+    r->from = strdup(nameTok->value);
+    r->to = strdup(buf);
+    r->display = nameTok->display ? nameTok->display : strdup(nameTok->value); /* kept for messages */
+    if (!nameTok->display) nameTok->display = r->display;
+    free(nameTok->value);
+    nameTok->value = strdup(buf);
+    nameTok->length = strlen(nameTok->value);
+}
+
 void eatInternal(Parser *parser, TokenType type) {
     if (parser->current_token == NULL) { // Should not happen if called correctly
         fprintf(stderr, "Parser error in eatInternal: current_token is NULL. Expected %s.\n", tokenTypeToString(type));
@@ -966,6 +1028,7 @@ void eatInternal(Parser *parser, TokenType type) {
             tokenToFree->type != TOKEN_SEMICOLON) {
             parser->current_token->type = TOKEN_IDENTIFIER;
         }
+        applyLocalTypeRename(parser, parser->current_token, tokenToFree->type);
         if (tokenToFree) {
             freeToken(tokenToFree);
         }
@@ -4333,6 +4396,7 @@ AST *typeDeclaration(Parser *parser) {
     }
     // ---
 
+    renameLocalTypeIfHiding(parser, copiedTypeNameToken);
     // Now eat the ORIGINAL token; eatInternal will free it
     eat(parser, TOKEN_IDENTIFIER);
     if (parser->current_token && parser->current_token->type == TOKEN_LESS) {

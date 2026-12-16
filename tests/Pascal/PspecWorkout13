@@ -1,0 +1,147 @@
+program PspecWorkout13;
+{$mode objfpc}{$H+}{$modeswitch advancedrecords}
+{ Fixes from the eleventh doc-fed workout: a var parameter through a
+  procedure variable, a local type hiding a global one, a raise message
+  that reads a TStringList property, Math.DivMod, a method without
+  parameters used as a receiver, Self in a method, and a Byte store that
+  wraps silently. }
+uses SysUtils, Classes, Math;
+
+type
+  TGen = function(var s: QWord): QWord;
+  TStep = procedure(var x: Integer);
+  TVal = Integer;
+  TColor = (Red, Green);
+  TPoly = record
+    k: Integer;
+    function Eval(x: Integer): Integer;
+    function Twice: TPoly;
+    function Test: Integer;
+    procedure Show;
+  end;
+
+var
+  later: TVal;
+  pc: TColor;
+
+function Next(var s: QWord): QWord;
+begin
+  s := s * 3 + 1;
+  Result := s;
+end;
+
+procedure Bump(var x: Integer);
+begin
+  x := x + 10;
+end;
+
+procedure RunGen(g: TGen; seed: QWord);
+var
+  i: Integer;
+begin
+  for i := 1 to 3 do
+    write(g(seed), ' ');
+  writeln('seed=', seed);
+end;
+
+procedure RunStep(p: TStep; var v: Integer);
+begin
+  p(v);
+  p(v);
+end;
+
+procedure LocalTypes;
+type
+  TVal = Byte;
+  TColor = (Cyan, Magenta, Yellow);
+var
+  x: TVal;
+  c: TColor;
+begin
+  x := 250;
+  x := x + 10;
+  c := Yellow;
+  writeln('local ', SizeOf(TVal), ' ', x, ' ', c, ' ', Ord(High(TColor)));
+end;
+
+procedure Dump(const r: TPoly);
+begin
+  writeln('k=', r.k);
+end;
+
+procedure Grow(var r: TPoly);
+begin
+  r.k := r.k * 10;
+end;
+
+function TPoly.Eval(x: Integer): Integer;
+begin
+  Result := k * x;
+end;
+
+function TPoly.Twice: TPoly;
+begin
+  Result.k := k * 2;
+end;
+
+function TPoly.Test: Integer;
+begin
+  Result := Twice.Eval(5) + Twice.k + Self.Twice.Eval(1) + Self.k;
+end;
+
+procedure TPoly.Show;
+begin
+  Dump(Self);
+  Grow(Self);
+  writeln('eval ', Self.Eval(2));
+end;
+
+var
+  f: TGen;
+  st: TStep;
+  s: QWord;
+  n, q, r: Integer;
+  list: TStringList;
+  p: TPoly;
+  b: Byte;
+begin
+  RunGen(@Next, 1);
+  s := 5;
+  f := @Next;
+  writeln(f(s), ' ', s);
+  n := 1;
+  RunStep(@Bump, n);
+  st := @Bump;
+  st(n);
+  writeln('n=', n);
+
+  LocalTypes;
+  later := 300;
+  pc := Green;
+  writeln('global ', SizeOf(TVal), ' ', later, ' ', pc, ' ', Ord(High(TColor)));
+
+  list := TStringList.Create;
+  list.Add('a');
+  list.Add('b');
+  try
+    raise EInvalidOperation.Create(Format('%d values left', [list.Count]));
+  except
+    on E: Exception do
+      writeln(E.ClassName, ': ', E.Message);
+  end;
+  list.Free;
+
+  DivMod(-7, 2, q, r);
+  write(q, ' ', r, ' ');
+  DivMod(98765, 3600, q, r);
+  writeln(q, ' ', r);
+
+  p.k := 3;
+  writeln('test ', p.Test);
+  p.Show;
+  writeln('p.k=', p.k);
+
+  b := 250;
+  b := b + 10;
+  writeln('byte ', b);
+end.
