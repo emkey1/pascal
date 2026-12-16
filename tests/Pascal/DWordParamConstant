@@ -1,0 +1,26 @@
+program DWordParamConstant;
+{ A constant argument takes the parameter's type: the parameter is a variable
+  of that type inside the routine. }
+procedure P(D: DWord);
+begin
+  D := D + 4000000000;
+  WriteLn(D);
+end;
+procedure Q(D: DWord; L: LongInt);
+begin
+  D := L;
+  WriteLn(D);
+end;
+function F(C: Cardinal): Cardinal;
+begin
+  C := C * 3;
+  F := C;
+end;
+const K = 7;
+var L: LongInt;
+begin
+  L := 5;
+  P(5); P(L); P(L + 0); P(K);
+  Q(5, -5); Q(L, -5);
+  WriteLn(F(2000000000));
+end.
