@@ -1,0 +1,11 @@
+program tf1;
+type str1 = string[160]; str2 = string[10];
+var fa: file of str1; fb: file of string[20]; fc: file of shortstring; a, b: str1; s: string[20]; t: shortstring;
+begin
+  assign(fa, 'tf1a.tmp'); rewrite(fa); a := 'abc'; write(fa, a); write(fa, a); close(fa);
+  reset(fa); read(fa, b); writeln('[', b, '] size=', filesize(fa)); close(fa); erase(fa);
+  assign(fb, 'tf1b.tmp'); rewrite(fb); s := 'xyz'; write(fb, s); write(fb, s); close(fb);
+  reset(fb); read(fb, s); writeln('[', s, '] size=', filesize(fb)); close(fb); erase(fb);
+  assign(fc, 'tf1c.tmp'); rewrite(fc); t := 'pq'; write(fc, t); write(fc, t); close(fc);
+  reset(fc); read(fc, t); writeln('[', t, '] size=', filesize(fc)); close(fc); erase(fc);
+end.

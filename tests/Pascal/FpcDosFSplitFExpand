@@ -1,0 +1,15 @@
+program dz;
+uses dos;
+var d: dirstr; n: namestr; e: extstr; p: pathstr;
+procedure S(const x: string);
+begin
+  fsplit(x, d, n, e); writeln('[', x, '] d=[', d, '] n=[', n, '] e=[', e, ']');
+end;
+begin
+  S('/a/b/c.txt'); S('c.txt'); S('.bashrc'); S('a/.b'); S('a.b.c'); S('a.b/c'); S('/'); S('a\b.c');
+  p := fexpand('x/../y/./z'); writeln(copy(p, length(p) - 3, 4), ' ', p[1]);
+  writeln(fexpand('/a/b/../c'), ' ', fexpand('/a//b/'), ' ', fexpand('/..'));
+  writeln(fsearch('ls', '/bin:/usr/bin'), '|', fsearch('nonexist', '/bin'), '|', fsearch('l*', '/bin'), '|', fsearch('/bin/ls', ''), '|', fsearch('fsearch_absent.pas', '/bin'));
+  writeln(ReadOnly, Hidden, SysFile, VolumeID, Directory, Archive, AnyFile);
+  writeln(sizeof(d), sizeof(n), sizeof(e), sizeof(p), sizeof(comstr));
+end.

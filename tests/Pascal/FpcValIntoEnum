@@ -1,0 +1,10 @@
+program ve;
+type tc = (one, two, three);
+var a: tc; e: integer;
+begin
+  val('one', a, e); writeln(ord(a), ' ', e);
+  val('  TWO', a, e); writeln(ord(a), ' ', e);
+  val('thr', a, e); writeln(ord(a), ' ', e);
+  val('threex', a, e); writeln(ord(a), ' ', e);
+  val('three ', a, e); writeln(ord(a), ' ', e);
+end.

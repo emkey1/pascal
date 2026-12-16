@@ -1,0 +1,7 @@
+program fc;
+var s: string; u: shortstring;
+begin
+  FillChar(s, SizeOf(s), ' '); writeln(length(s), '[', s, ']');
+  FillChar(u, 4, #3); writeln(length(u), ' ', ord(u[1]));
+  writeln(random(0), ' ', random(-1));
+end.

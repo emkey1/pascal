@@ -1,0 +1,19 @@
+program shadow;
+{$mode delphi}
+{ a parameter with its function's name: the name means the parameter, and
+  Result is the function's value }
+function Twice(Twice: integer): integer;
+begin
+  Result := Twice * 2;
+end;
+function Label3(const Label3: string): string;
+begin
+  Result := '[' + Label3 + ']';
+end;
+const Empty: set of char = (['a'..'z'] - ['a'..'z']);
+      Vowels = (['a', 'e'] + ['i']);
+var c: char;
+begin
+  writeln(Twice(21), ' ', Label3('x'));
+  for c := 'a' to 'z' do if c in Vowels then write(c); writeln(' ', 'q' in Empty);
+end.

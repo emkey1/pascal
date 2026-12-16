@@ -2058,11 +2058,76 @@ static AST *desugarNodeInner(AST *node, VarType currentFunctionType, ThrowDesuga
             freeAST(node);
             return literal;
         }
+        /* System's path constants on Unix. */
+        if (strcasecmp(name, "DirectorySeparator") == 0 || strcasecmp(name, "PathSeparator") == 0 ||
+            strcasecmp(name, "AllFilesMask") == 0) {
+            const char *text = strcasecmp(name, "DirectorySeparator") == 0 ? "/"
+                             : strcasecmp(name, "PathSeparator") == 0 ? ":" : "*";
+            AST *literal = createStringLiteral(text, strcasecmp(name, "AllFilesMask") == 0 ? TYPE_STRING : TYPE_CHAR, nodeLine(node));
+            freeAST(node);
+            return literal;
+        }
         if (strcasecmp(name, "ErrOutput") == 0) {
             AST *err = createVarRef("stderr", TYPE_FILE, NULL, nodeLine(node));
             freeAST(node);
             return err;
         }
+        /* SysUtils' FormatSettings: in Free Pascal it is DefaultFormatSettings
+         * under a second name (`absolute`), so it is read as that variable. */
+        if (strcasecmp(name, "FormatSettings") == 0 && lookupGlobalSymbol("defaultformatsettings")) {
+            AST *fsType = lookupType("tformatsettings");
+            if (fsType) {
+                AST *ref = createVarRef("defaultformatsettings", TYPE_RECORD, fsType, nodeLine(node));
+                ref->parent = node->parent;
+                freeAST(node);
+                return ref;
+            }
+        }
+        /* SysUtils' DecimalSeparator, ShortDateFormat, ...: in Free Pascal
+         * each is `absolute` the field of FormatSettings, so a write to
+         * one is a write to the settings the routines follow. */
+        {
+            static const char *const kFormatSettingsFields[] = {
+                "CurrencyFormat", "NegCurrFormat", "ThousandSeparator", "DecimalSeparator",
+                "CurrencyDecimals", "DateSeparator", "TimeSeparator", "ListSeparator",
+                "CurrencyString", "ShortDateFormat", "LongDateFormat", "TimeAMString",
+                "TimePMString", "ShortTimeFormat", "LongTimeFormat", "ShortMonthNames",
+                "LongMonthNames", "ShortDayNames", "LongDayNames", "TwoDigitYearCenturyWindow",
+                NULL
+            };
+            bool isField = false;
+            for (int k = 0; kFormatSettingsFields[k]; k++) {
+                if (strcasecmp(name, kFormatSettingsFields[k]) == 0) { isField = true; break; }
+            }
+            AST *fsType = isField && lookupGlobalSymbol("defaultformatsettings") ? lookupType("tformatsettings") : NULL;
+            AST *fieldDecl = fsType ? findRecordFieldDecl(fsType, name) : NULL;
+            if (fieldDecl) {
+                AST *fieldAccess = newASTNode(AST_FIELD_ACCESS, node->token);
+                setLeft(fieldAccess, createVarRef("defaultformatsettings", TYPE_RECORD, fsType, nodeLine(node)));
+                setTypeAST(fieldAccess, fieldDecl->var_type);
+                fieldAccess->type_def = fieldDecl->right;
+                fieldAccess->parent = node->parent;
+                freeAST(node);
+                return fieldAccess;
+            }
+        }
+    }
+    /* GetDir(Drive, S) (System): S becomes the current directory; Unix has
+     * no drives, so Drive is not looked at, as in Free Pascal there. */
+    if (node->type == AST_PROCEDURE_CALL && !node->left && node->token && node->token->value &&
+        strcasecmp(node->token->value, "getdir") == 0 && node->child_count == 2 &&
+        node->children[1] && !lookupProcedure("getdir")) {
+        int line = nodeLine(node);
+        AST *target = node->children[1];
+        node->children[1] = NULL;
+        Token *tok = newToken(TOKEN_IDENTIFIER, "getcurrentdir", line, 0);
+        AST *call = newASTNode(AST_PROCEDURE_CALL, tok);
+        freeToken(tok);
+        setTypeAST(call, TYPE_STRING);
+        AST *assign = createAssignment(target, call, line);
+        assign->parent = node->parent;
+        freeAST(node);
+        return assign;
     }
     /* UniqueString(s): Free Pascal gives s a copy of its own when it shares
      * its text. A PSCAL string is copied before any write that would be
@@ -2522,6 +2587,41 @@ static AST *desugarForInNode(AST *node) {
         }
         if (arrType && arrType->type == AST_ARRAY_TYPE && arrType->child_count > 1) {
             return forInError(node, "FOR ... IN goes through one dimension; index the array down to one first.");
+        }
+        /* An array of arrays walked with a variable of the inner element
+         * type visits every element, row by row, as in Free Pascal:
+         * for __i := Low(c) to High(c) do for x in c[__i] do body. */
+        AST *elemType = (arrType && arrType->type == AST_ARRAY_TYPE) ? resolveTypeAliasLocal(arrType->right) : NULL;
+        if (elemType && elemType->type == AST_TYPE_DECL && elemType->left) {
+            elemType = resolveTypeAliasLocal(elemType->left);
+        }
+        if (elemType && elemType->type == AST_ARRAY_TYPE && loopVar->var_type != TYPE_ARRAY &&
+            loopVar->var_type != TYPE_UNKNOWN && loopVar->var_type != TYPE_VOID) {
+            AST *decls = forInScopeDecls(node);
+            char indexName[48];
+            snprintf(indexName, sizeof(indexName), "__forin_index_%d", ++gForInCounter);
+            if (!forInDeclareHidden(decls, indexName, TYPE_INTEGER, line)) {
+                return forInError(node, "FOR ... IN is not supported here.");
+            }
+            node->left = NULL;
+            AST *row = newASTNode(AST_ARRAY_ACCESS, NULL);
+            setLeft(row, collection);
+            addChild(row, createVarRef(indexName, TYPE_INTEGER, NULL, line));
+            setTypeAST(row, TYPE_ARRAY);
+            row->type_def = arrType->right;
+            AST *inner = newASTNode(AST_FOR_IN, NULL);
+            addChild(inner, loopVar);
+            setLeft(inner, row);
+            setExtra(inner, body);
+            node->extra = NULL; node->children[0] = NULL; node->child_count = 0;
+            AST *innerLoop = desugarForInNode(inner);
+            AST *loop = newASTNode(AST_FOR_TO, NULL);
+            setLeft(loop, createCall("low", copyAST(collection), TYPE_INTEGER, line));
+            setRight(loop, createCall("high", copyAST(collection), TYPE_INTEGER, line));
+            setExtra(loop, innerLoop);
+            addChild(loop, createVarRef(indexName, TYPE_INTEGER, NULL, line));
+            freeAST(node);
+            return loop;
         }
     }
 

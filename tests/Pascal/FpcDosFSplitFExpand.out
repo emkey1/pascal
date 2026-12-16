@@ -1,0 +1,13 @@
+[/a/b/c.txt] d=[/a/b/] n=[c] e=[.txt]
+[c.txt] d=[] n=[c] e=[.txt]
+[.bashrc] d=[] n=[] e=[.bashrc]
+[a/.b] d=[a/] n=[] e=[.b]
+[a.b.c] d=[] n=[a.b] e=[.c]
+[a.b/c] d=[a.b/] n=[c] e=[]
+[/] d=[/] n=[] e=[]
+[a\b.c] d=[a/] n=[b] e=[.c]
+/y/z /
+/a/c /a/b/ /
+/bin/ls|||/bin/ls|
+1248163263
+256256256256256

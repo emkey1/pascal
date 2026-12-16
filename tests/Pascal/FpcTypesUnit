@@ -1,0 +1,14 @@
+program ty;
+uses types;
+var r, a, u: TRect; p: TPoint; s: TSize; ok: boolean;
+begin
+  r := Rect(1, 2, 11, 22); p := Point(5, 21);
+  writeln(PtInRect(r, p), PtInRect(r, Point(11, 5)), IsRectEmpty(Rect(3, 3, 3, 9)));
+  writeln(r.TopLeft.X, ' ', r.TopLeft.Y, ' ', r.BottomRight.X, ' ', r.BottomRight.Y);
+  r.BottomRight := Point(30, 40); writeln(r.Right, ' ', r.Bottom);
+  ok := IntersectRect(a, Rect(0, 0, 10, 10), Rect(5, 5, 20, 20)); writeln(ok, ' ', a.Left, a.Top, a.Right, a.Bottom);
+  ok := IntersectRect(a, Rect(0, 0, 1, 1), Rect(5, 5, 20, 20)); writeln(ok, ' ', a.Left, a.Top, a.Right, a.Bottom);
+  ok := UnionRect(u, Rect(0, 0, 10, 10), Rect(5, 5, 20, 20)); writeln(ok, ' ', u.Left, u.Top, u.Right, u.Bottom);
+  OffsetRect(u, 2, 3); InflateRect(u, 1, 1); writeln(u.Left, ' ', u.Top, ' ', u.Right, ' ', u.Bottom);
+  p := CenterPoint(Bounds(10, 10, 5, 7)); s := Size(3, 4); writeln(p.X, ' ', p.Y, ' ', s.cx, ' ', s.cy, ' ', EqualRect(r, r), ' ', SizeOf(TRect));
+end.

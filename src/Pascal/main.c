@@ -750,6 +750,7 @@ int PSCAL_PASCAL_ENTRY_SYMBOL(int argc, char *argv[]) {
         sourceFile = canonical_source_path;
         programName = canonical_source_path;
     }
+    gProgramPath = sourceFile;   /* ParamStr(0) */
 
     // Initialize core systems
     initSymbolSystem();

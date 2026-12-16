@@ -1,4 +1,5 @@
 program P91;
+{$H+} { long strings: each slot's text grows to 2000 characters }
 { each spawned closure fills only its own slot of captured arrays (strings, reals, integers); printed after join }
 
 procedure Run;

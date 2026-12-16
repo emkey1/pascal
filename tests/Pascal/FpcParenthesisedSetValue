@@ -1,0 +1,7 @@
+program ts4;
+type tcs = set of byte;
+var s: tcs; b: byte;
+begin
+  s := ([1,4]);
+  for b in s do write(b, ' '); writeln;
+end.

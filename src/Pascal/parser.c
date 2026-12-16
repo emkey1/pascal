@@ -3468,9 +3468,14 @@ static bool typeIsScalarForInitializer(AST *type_node) {
         t = next;
     }
     if (!t) return false;
+    if (t->type == AST_TYPE_DECL && t->left) t = t->left;
+    /* A set's value is a set expression in brackets, so parentheses around
+     * one are grouping: `cs: TCommandSet = ([0..255] - [cmZoom]);`. (A set
+     * type's node is an array type marked TYPE_SET.) */
+    if (t->var_type == TYPE_SET) return true;
     if (t->type == AST_ARRAY_TYPE || t->type == AST_RECORD_TYPE) return false;
     switch (t->var_type) {
-        case TYPE_ARRAY: case TYPE_RECORD: case TYPE_SET: case TYPE_UNKNOWN: case TYPE_VOID:
+        case TYPE_ARRAY: case TYPE_RECORD: case TYPE_UNKNOWN: case TYPE_VOID:
             return false;
         default:
             return true;
@@ -3912,6 +3917,11 @@ AST *typeSpecifier(Parser *parser, int allowAnonymous) {
             {"nativeint", "int64"},     {"ptruint", "uint64"},
             {"sizeuint", "uint64"},     {"nativeuint", "uint64"},
             {"tthreadid", "uint64"},    {"trtlcriticalsection", "longint"},
+            /* System's: Comp is Int64 and ValReal Double on Free Pascal's
+             * 64-bit ARM targets; THandle is a cint on Unix. */
+            {"comp", "int64"},          {"codepointer", "pointer"},
+            {"valreal", "double"},      {"unicodechar", "widechar"},
+            {"thandle", "longint"},     {"tdatetime", "double"},
         };
         for (size_t i = 0; i < sizeof(kFpcTypeAliases) / sizeof(kFpcTypeAliases[0]); i++) {
             if (strcasecmp(initialToken->value, kFpcTypeAliases[i][0]) != 0) continue;
@@ -3921,6 +3931,10 @@ AST *typeSpecifier(Parser *parser, int allowAnonymous) {
             free(initialToken->value);
             initialToken->value = plain;
             initialToken->length = strlen(plain);
+            if (strcmp(plain, "pointer") == 0) {
+                initialToken->type = TOKEN_POINTER;
+                initialTokenType = TOKEN_POINTER;
+            }
             break;
         }
     }
@@ -7420,6 +7434,53 @@ AST *factor(Parser *parser) {
     // Optional: Add logging if needed
     // if (dumpExec) fprintf(stderr, "[DEBUG_FACTOR] Entry: Token %s ('%s')\n", tokenTypeToString(initialTokenType), initialToken->value ? initialToken->value : "NULL");
     #endif
+
+    /* Addr(x) is @x and BitSizeOf(x) is 8 * SizeOf(x) (Free Pascal's
+     * System), unless the program declares a routine of that name. */
+    if (tokenTypeIsIdentifierLike(initialTokenType) && initialToken->value &&
+        (strcasecmp(initialToken->value, "addr") == 0 || strcasecmp(initialToken->value, "bitsizeof") == 0) &&
+        !lookupProcedure(initialToken->value)) {
+        Token *next = peekToken(parser);
+        bool call = next && next->type == TOKEN_LPAREN;
+        if (next) freeToken(next);
+        if (call) {
+            bool isAddr = strcasecmp(initialToken->value, "addr") == 0;
+            Token *nameTok = copyToken(initialToken);
+            eat(parser, initialTokenType);
+            eat(parser, TOKEN_LPAREN);
+            AST *arg = isAddr ? lvalue(parser) : expression(parser);
+            if (!arg || arg->type == AST_NOOP || !parser->current_token ||
+                parser->current_token->type != TOKEN_RPAREN) {
+                errorParser(parser, "Expected ) after the argument");
+                if (nameTok) freeToken(nameTok);
+                if (arg) freeAST(arg);
+                return newASTNode(AST_NOOP, NULL);
+            }
+            eat(parser, TOKEN_RPAREN);
+            if (isAddr) {
+                Token *atTok = newToken(TOKEN_AT, "@", nameTok ? nameTok->line : 0, 0);
+                node = newASTNode(AST_ADDR_OF, atTok);
+                freeToken(atTok);
+                setLeft(node, arg);
+            } else {
+                Token *sizeTok = newToken(TOKEN_IDENTIFIER, "sizeof", nameTok ? nameTok->line : 0, 0);
+                AST *sizeCall = newASTNode(AST_PROCEDURE_CALL, sizeTok);
+                freeToken(sizeTok);
+                addChild(sizeCall, arg);
+                Token *mulTok = newToken(TOKEN_MUL, "*", nameTok ? nameTok->line : 0, 0);
+                node = newASTNode(AST_BINARY_OP, mulTok);
+                freeToken(mulTok);
+                Token *eightTok = newToken(TOKEN_INTEGER_CONST, "8", nameTok ? nameTok->line : 0, 0);
+                AST *eight = newASTNode(AST_NUMBER, eightTok);
+                freeToken(eightTok);
+                setTypeAST(eight, TYPE_INTEGER);
+                setLeft(node, eight);
+                setRight(node, sizeCall);
+            }
+            if (nameTok) freeToken(nameTok);
+            return node;
+        }
+    }
 
     if (initialTokenType == TOKEN_SPAWN) {
         node = spawnStatement(parser);

@@ -1,0 +1,29 @@
+program du;
+{$mode objfpc}{$H+}
+uses sysutils, dateutils;
+var a, b: TDateTime; y, m, d, h, n, s, ms, w, dw: word;
+function F(x: TDateTime): string; begin F := '[' + FormatDateTime('yyyy-mm-dd hh:nn:ss.zzz', x) + ']'; end;
+begin
+  a := EncodeDateTime(2020, 2, 29, 13, 45, 30, 250);
+  b := EncodeDateTime(2021, 3, 1, 1, 2, 3, 4);
+  writeln(F(a), ' ', F(b));
+  writeln(YearOf(a), ' ', MonthOf(a), ' ', DayOf(a), ' ', HourOf(a), ' ', MinuteOf(a), ' ', SecondOf(a), ' ', MilliSecondOf(a));
+  writeln(WeekOf(a), ' ', DayOfTheYear(a), ' ', DayOfTheWeek(a), ' ', DayOfWeek(a), ' ', MinuteOfTheDay(a), ' ', SecondOfTheDay(a), ' ', MilliSecondOfTheDay(a));
+  writeln(WeeksInAYear(2020), ' ', WeeksInAYear(2015), ' ', DaysInAYear(2020), ' ', DaysInAMonth(2021, 2), ' ', IsInLeapYear(a), ' ', IsPM(a));
+  writeln(YearsBetween(b, a), ' ', MonthsBetween(b, a), ' ', WeeksBetween(b, a), ' ', DaysBetween(b, a), ' ', HoursBetween(b, a), ' ', MinutesBetween(b, a), ' ', SecondsBetween(b, a), ' ', MilliSecondsBetween(b, a));
+  writeln(DaySpan(b, a):0:6, ' ', YearSpan(b, a):0:6, ' ', HourSpan(a, b):0:4);
+  writeln(F(IncYear(a)), ' ', F(IncMonth(a, -1)), ' ', F(IncWeek(a, 2)), ' ', F(IncDay(a, -30)));
+  writeln(F(IncHour(a, 11)), ' ', F(IncMinute(a, -50)), ' ', F(IncSecond(a, 3600)), ' ', F(IncMilliSecond(a, 1750)));
+  writeln(F(StartOfTheYear(a)), ' ', F(EndOfTheYear(a)), ' ', F(StartOfTheMonth(a)), ' ', F(EndOfTheMonth(a)));
+  writeln(F(StartOfTheWeek(a)), ' ', F(EndOfTheWeek(a)), ' ', F(StartOfTheDay(a)), ' ', F(EndOfTheDay(a)));
+  DecodeDateTime(b, y, m, d, h, n, s, ms); writeln(y, m, d, h, n, s, ms);
+  DecodeDateWeek(EncodeDate(2021, 1, 3), y, w, dw); writeln(y, ' ', w, ' ', dw);
+  writeln(F(EncodeDateWeek(2020, 53, 5)), ' ', F(EncodeDateDay(2020, 60)));
+  try writeln(F(RecodeYear(a, 2021))) except on e: Exception do writeln(e.ClassName, ': ', e.Message) end;
+  writeln(F(RecodeYear(b, 2024)), ' ', F(RecodeHour(a, 1)), ' ', F(RecodeDateTime(a, RecodeLeaveFieldAsIs, 1, 1, RecodeLeaveFieldAsIs, 0, RecodeLeaveFieldAsIs, 0)));
+  writeln(CompareDateTime(a, b), CompareDate(b, a), CompareTime(a, b), SameDate(a, a + 0.1), SameDateTime(a, a + OneMillisecond / 4));
+  writeln(DateTimeToUnix(a), ' ', F(UnixToDateTime(1600000000)), ' ', NthDayOfWeek(a));
+  writeln(IsValidDate(2021, 2, 29), IsValidTime(24, 0, 0, 0), IsValidDateTime(2020, 2, 29, 23, 59, 59, 999));
+  try EncodeDateTime(2021, 2, 29, 0, 0, 0, 0) except on e: Exception do writeln(e.ClassName, ': ', e.Message) end;
+  writeln(OneHour:0:12, ' ', ApproxDaysPerYear:0:2, ' ', DayFriday, ' ', MonthDecember);
+end.

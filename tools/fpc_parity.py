@@ -49,6 +49,7 @@ SUFFIXES = (".pp", ".pas", ".lpr")
 ALLOWED_UNITS = {
     "system", "sysutils", "math", "strutils", "crt", "dos", "types", "objpas",
     "ctypes", "unix", "baseunix", "strings", "md5", "typinfo", "classes",
+    "dateutils",
 }
 # baseunix/unix/ctypes are allowed only so the screen does not hide what a
 # program does with them; PSCAL lacks most of them and the run says so.

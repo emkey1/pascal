@@ -1,0 +1,30 @@
+program sd;
+{$mode objfpc}{$H+}
+uses sysutils;
+procedure T(const s: string);
+var r: string;
+begin
+  try r := FormatDateTime('yyyy-mm-dd hh:nn:ss.zzz', StrToDate(s)); writeln('[', s, '] -> ', r);
+  except on e: Exception do writeln('[', s, '] !! ', e.ClassName, ': ', e.Message); end;
+end;
+procedure TT(const s: string);
+var r: string;
+begin
+  try r := FormatDateTime('hh:nn:ss.zzz', StrToTime(s)); writeln('[', s, '] -> ', r);
+  except on e: Exception do writeln('[', s, '] !! ', e.ClassName, ': ', e.Message); end;
+end;
+begin
+  T('2-1-2020'); T('2020-01-02'); T('2-1-20'); T('2-1'); T('31-2-2020'); T('x'); T(' 2-1-2020 ');
+  TT('10:20'); TT('10:20:30'); TT('10:20:30.5'); TT('1:2:3 PM'); TT('25:00'); TT('ab');
+  writeln(ExtractFileExt('.bashrc'), '|', ExtractFileExt('a/.b'), '|', ExtractFileExt('a.b.c'), '|', ExtractFileExt('a.b/c'));
+  writeln(ChangeFileExt('.bashrc', '.x'), '|', ChangeFileExt('a/b', '.x'), '|', ChangeFileExt('a.b.c', ''));
+  writeln(ExtractFileDir('/a/b/c'), '|', ExtractFileDir('/a'), '|', ExtractFileDir('a'), '|', ExtractFileDir('a\b'), '|', ExtractFileDir('//x/y'));
+  writeln(ExtractFileName('a\b'), '|', ExtractFileDrive('//srv/share/x'), '|', ExtractFileDrive('/a'));
+  writeln(LastDelimiter('/.', 'a/b.c'), IsDelimiter('/', 'a/b', 2), IsLeapYear(1900), IsLeapYear(2000));
+  writeln('IncMonth ', FormatDateTime('yyyy-mm-dd hh:nn', IncMonth(EncodeDate(2020,1,31), 1) + 0.5));
+  writeln(DateTimeToTimeStamp(EncodeDate(2020,1,2) + 0.25).Date, ' ', DateTimeToTimeStamp(EncodeDate(2020,1,2) + 0.25).Time);
+  writeln(MonthDays[true][2], ' ', SecsPerDay, ' ', UnixDateDelta);
+  DecimalSeparator := ','; writeln(FloatToStr(1.5)); ShortDateFormat := 'yyyy/mm/dd'; DateSeparator := '.'; writeln(DateToStr(EncodeDate(2020,1,2)));
+  T('2020.01.02');
+  FormatSettings.DecimalSeparator := '!'; writeln(FloatToStr(2.5));
+end.

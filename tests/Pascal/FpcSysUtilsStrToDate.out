@@ -1,0 +1,25 @@
+[2-1-2020] -> 2020-01-02 00:00:00.000
+[2020-01-02] !! EConvertError: Invalid date
+[2-1-20] -> 2020-01-02 00:00:00.000
+[2-1] -> 2026-01-02 00:00:00.000
+[31-2-2020] !! EConvertError: Invalid date
+[x] !! EConvertError: "x" is not a valid date format
+[ 2-1-2020 ] -> 2020-01-02 00:00:00.000
+[10:20] -> 10:20:00.000
+[10:20:30] -> 10:20:30.000
+[10:20:30.5] -> 10:20:30.005
+[1:2:3 PM] -> 13:02:03.000
+[25:00] !! EConvertError: "25:00" is not a valid time
+[ab] !! EConvertError: "ab" is not a valid time
+||.c|
+.bashrc.x|a/b.x|a.b
+/a/b|/||a|//x
+b|//srv/share|
+4TRUEFALSETRUE
+IncMonth 2020-02-29 12:00
+737426 21600000
+29 86400 25569
+1,5
+2020.01.02
+[2020.01.02] -> 2020-01-02 00:00:00.000
+2!5

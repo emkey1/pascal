@@ -1090,7 +1090,12 @@ Names available with no declaration and no `uses` clause: `Pi`, `MaxInt` and
 `Writeln` writes, a single LF on every host PSCAL runs on, as in Free Pascal on
 Linux and macOS), `ErrOutput` (standard error, as `StdErr`), and
 `ExitCode`, the program's status when its main block ends or `Halt` is called
-with no status. The SysUtils conversions listed below, `SameText`, `IsNaN`,
+with no status. Also System's `DirectorySeparator` (`/`), `PathSeparator`
+(`:`), `AllFilesMask` (`*`), `ChDir(Dir)` (a failure goes to `IOResult`, 3
+for a directory that is not there), `GetDir(Drive, S)` (the current
+directory; there are no drives), `Addr(X)` (as `@X`), `BitSizeOf(X)`, and
+the type names `Comp` (an Int64, as Free Pascal has it on these machines),
+`ValReal`, `CodePointer`, `UnicodeChar`, `THandle` and `TDateTime`. The SysUtils conversions listed below, `SameText`, `IsNaN`,
 `IsInfinite`, `IsZero`, `SameValue`, `BoolToStr`, `StrToBool`, `IntToHex`, `GetTempDir` and `DeleteFile` also need no `uses` line: the unit is loaded when a program names
 one of them. `IsZero(A, Epsilon)` and `SameValue(A, B, Epsilon)` come from Free Pascal's Math unit;
 an `Epsilon` of 0 (the default) means Free Pascal's tolerance for Double, 1E-12.
@@ -1161,6 +1166,49 @@ Library units that come with PSCAL (`lib/pascal`) and follow Free Pascal's:
   `QuotedStr(S)` puts `S` in single quotes and doubles each quote inside it
   (`QuotedStr('it''s')` is `'it''''s'`, which prints as `'it''s'`), and
   `AnsiQuotedStr(S, QuoteChar)` does the same with another quote character.
+  File names: `ExtractFileName`, `ExtractFileExt`, `ExtractFileDir`,
+  `ExtractFileDrive`, `ChangeFileExt`, `LastDelimiter`, `IsDelimiter`, the
+  constants `PathDelim`, `DriveDelim`, `PathSep`, `ExtensionSeparator`,
+  `MaxPathLen` and the `fa*` and `fm*` constants; directories:
+  `CreateDir`, `RemoveDir`, `RenameFile`, `ForceDirectories`. More dates:
+  `IsLeapYear`, `IncMonth`, `TTimeStamp` with `DateTimeToTimeStamp`,
+  `TimeStampToDateTime` and `TimeStampToMSecs`, `TryEncodeDate`,
+  `TryEncodeTime`, `ComposeDateTime`, `MonthDays`, the `HoursPerDay` ...
+  `MSecsPerDay` constants, `DateDelta` and `UnixDateDelta`, and the parsers
+  `StrToDate`, `StrToTime`, `StrToDateTime` with their `TryStrTo...` and
+  `StrTo...Def` forms, which read as Free Pascal's do (the order the short
+  date format gives, a two-digit year in the century window) and raise
+  `EConvertError` with its messages. `FormatSettings` is `DefaultFormatSettings`
+  under a second name, as in Free Pascal; its fields can also be named alone
+  (`DecimalSeparator := ','`, `ShortDateFormat`), as Free Pascal's
+  deprecated globals, and mean the same field. `TBytes` and `TSysCharSet`
+  are SysUtils' types.
+- **DateUtils** (`lib/pascal/dateutils.pl`): the parts of a `TDateTime`
+  (`YearOf` ... `MilliSecondOf`, `DayOfTheYear`, `DayOfTheWeek` with Monday
+  as 1, `WeekOf` and `WeekOfTheYear` as ISO weeks, `MinuteOfTheDay`,
+  `SecondOfTheDay`, `MilliSecondOfTheDay`), checks (`IsValidDate`,
+  `IsValidTime`, `IsValidDateTime`, `IsInLeapYear`, `IsPM`), counts
+  (`DaysInAMonth`, `DaysInMonth`, `DaysInAYear`, `WeeksInAYear`), `Today`,
+  `Yesterday`, `Tomorrow`, the starts and ends of years, months, weeks and
+  days, the `...Between` and `...Span` counts, `WithinPast...`, `IncYear`
+  ... `IncMilliSecond`, `EncodeDateTime`, `DecodeDateTime`, `EncodeDateWeek`,
+  `EncodeDateDay`, the `Recode...` routines with `RecodeLeaveFieldAsIs`,
+  `CompareDateTime`, `SameDate` and their kin, `DateTimeToUnix` and
+  `UnixToDateTime`, and the constants (`OneHour`, `OneSecond`, `DayMonday`
+  ..., `MonthJanuary` ..., `ApproxDaysPerYear`). They give what Free Pascal
+  3.2.2's give, exceptions and their messages included. PSCAL has no
+  routine overloading, so only one form of each is there (no `AExact`
+  argument on the `...Between` counts).
+- **Types** (`lib/pascal/types.pl`): `TPoint`, `TRect` (with both of its
+  views, `Left`/`Top`/`Right`/`Bottom` and `TopLeft`/`BottomRight`), `TSize`,
+  `TSmallPoint`, `TPointF`, `TDuplicates`, and `Point`, `Rect`, `Bounds`,
+  `Size`, `PtInRect`, `IsRectEmpty`, `EqualRect`, `IntersectRect`,
+  `UnionRect`, `OffsetRect`, `InflateRect`, `CenterPoint`. The records'
+  methods are not there, as PSCAL has no classes.
+- **Dos**: `FSplit`, `FExpand` (`~`, `.` and `..` resolved), `FSearch`, the
+  `PathStr`, `DirStr`, `NameStr`, `ExtStr` and `ComStr` types, the file
+  attribute constants (`ReadOnly` ... `AnyFile`) and `SwapVectors` (which
+  does nothing, as on Unix).
 
 `WriteStr(S, Args...)` puts into the string variable `S` what
 `Write(Args...)` would print, `:W` and `:W:D` included.
@@ -1193,7 +1241,11 @@ else is refused, as Free Pascal refuses it.
   Double or an array literal, `SumInt` an array of Int64. `Floor` and `Ceil`
   give integers; `Max` and `Min` keep the argument type (`Max(3, 7)` is 7,
   `Min(2.5, 1.5)` is 1.5). `Power(x, y)` always gives a Real (`Power(2, 10)` is
-  1024.0), as Free Pascal's does.
+  1024.0), as Free Pascal's does. Also `Float` (a Double), `SinCos`,
+  `ArcSinh`, `ArcCosh`, `ArcTanh`, `MaxFloat`, `MinFloat`, and `NaN`,
+  `Infinity` and `NegInfinity`. A real literal divided by a literal zero is
+  the IEEE value (`1.0/0.0` is +Inf), as Free Pascal folds it; a division
+  by zero at run time raises `EZeroDivide`.
 - **`array of const`** parameters, as in Free Pascal: each element is a
   `TVarRec` (from SysUtils, loaded on its own) whose `VType` is one of the
   `vt*` constants (`vtInteger`, `vtBoolean`, `vtChar`, `vtExtended`,
@@ -1267,7 +1319,7 @@ The Pascal front end exposes the PSCAL VM's built-ins, including:
 - Untyped files: a plain `File` is opened with a record size, `Reset(F, RecSize)` or `Rewrite(F, RecSize)` (128 bytes when left off, as in Free Pascal). `BlockWrite(F, Buf, Count [, Done])` and `BlockRead(F, Buf, Count [, Done])` move `Count` records of that size between the file and `Buf`, which may be an array of any element type, one element (`W[2]`), a scalar or a record, laid out as `SizeOf` lays it out; `Done` gets the number of whole records moved, fewer than `Count` at the end of the file (0 past it). A transfer stops at the end of `Buf`: it never reads or writes past a string or array. `FileSize`, `FilePos` and `Seek` count records of `RecSize`. `Rewrite(F, 1)` / `Reset(F, 1)` give a byte file.
 - String operations: `Length`, `Copy`, `Pos`, `StringOfChar`, `Concat`, `UpCase`, conversions (`IntToStr`, `RealToStr`).
   - `Delete(S, Index, Count)` removes `Count` characters from position `Index` (counting from 1), as in Free Pascal: `Delete(s, 6, 6)` on `'Hello world'` leaves `Hello`.
-  - `Val(S, V, Code)` sets `Code` to 0, or to the 1-based position of the first bad character (`Val('12x', i, c)` gives `i = 0`, `c = 3`); `V` may be an integer or a real. `Str(X, S)` and `Str(X:W, S)` work for integers and reals (`Str(7:4, s)` is `'   7'`).
+  - `Val(S, V, Code)` sets `Code` to 0, or to the 1-based position of the first bad character (`Val('12x', i, c)` gives `i = 0`, `c = 3`); `V` may be an integer, a real or an enumeration (the member's name, any case, after leading blanks; as in Free Pascal, a name that matches no member leaves the first member and a `Code` past the longest match). `Str(X, S)` and `Str(X:W, S)` work for integers and reals (`Str(7:4, s)` is `'   7'`).
   - `Copy(S, i, n)` is clamped like the array form: `Copy('abc', 2, 50)` is `bc` and `Copy('abc', 9, 2)` is `''`. Assigning a longer string to a `string[N]` cuts it to N characters. So does passing it for a `string[N]` or `ShortString` value or `const` parameter (a plain `string` parameter declared under `{$H-}` included): the routine gets the text cut to the parameter's length, as in Free Pascal.
   - The `Insert(sub, s, i)` statement counts from 1 (`Insert('XY', s, 2)` on `'abc'` gives `aXYbc`); the helper `s.Insert(i, sub)` counts from 0. `PadLeft(s, n)`, `PadRight` and `PadCenter` and the helper `.PadLeft(n)` pad with blanks; `.PadLeft(n, '*')` takes the fill character.
   - `S.Split([',', ';'])` takes one separator or an array of them, characters or strings (`S.Split(', ')`, `S.Split([', ', ';'])`), optionally followed by the options (`S.Split([',', ';'], TStringSplitOptions.ExcludeEmpty)`), and gives a `TStringArray` (see SysUtils); empty fields are kept unless `ExcludeEmpty` is given. `S.Trim(['x'])` strips those characters.
@@ -1280,8 +1332,8 @@ The Pascal front end exposes the PSCAL VM's built-ins, including:
 - Math: `Sin`, `Cos`, `Tan`, `Sqrt`, `Ln`, `Exp`, `Abs`, `Odd`, `Round`, `Trunc`, `Frac`, `Random`.
 - `RandSeed` (a Cardinal): a program that names it gets Free Pascal 3.2.2's random numbers. Its `Random`, `Random(N)` and `Randomize` then run fpc's Mersenne Twister, so a seed gives the numbers fpc gives: assigning `RandSeed` restarts the sequence at the next `Random`, `RandSeed` reads back as `not` the seed once a draw has used it (as in fpc, so setting the same seed again restarts it), `Random(N)` with an Int64 or QWord `N` is fpc's 64-bit form, and `Randomize` sets `RandSeed` from the clock. `Inc` and `Dec` work on it; it cannot be passed to a `var` parameter. A program that never names `RandSeed` keeps PSCAL's own generator, and units keep it too. A program that declares its own `RandSeed`, `Random` or `Randomize` keeps its own.
 - Free Pascal's System routines: `Include(S, X)` and `Exclude(S, X)` (the same as `S += [X]` and `S -= [X]`), `Concat(S1, S2, ...)` of strings and characters, `Lo(X)` and `Hi(X)` (the low and high half of `X` by its own size: nibbles of a `Byte`, bytes of a `Word`, words of a 32-bit integer, 32-bit halves of a 64-bit one), `HexStr(Value, Digits)` and `BinStr(Value, Digits)`, `RunError(Code)` (ends the program with status `Code`), and `Assert(Condition [, Message])`, which ends the program with status 227 and the message on standard error when the condition is false and assertions are on (see Comments). `IntToHex(Value, Digits)` comes with SysUtils, loaded on its first use.
-- Typed files: `file of T`, where `T` is a scalar or a record, is binary and open for reading and writing after `Reset` or `Rewrite`, as Free Pascal's default `FileMode` opens it. `Seek(F, N)` moves to element `N` (counting from 0), `FilePos(F)` is the current element and `FileSize(F)` the number of elements. A record is stored field by field: a string field as Free Pascal stores a `ShortString` (a length byte, then the `N` bytes of `string[N]`, or 255 for `string`), an enumeration in 4 bytes and a nested record by its own fields. SysUtils adds `GetTempDir` (`$TMPDIR`, or `/tmp/`, with a trailing delimiter) and `DeleteFile(Name)`, which is False when the file does not exist or cannot be removed. Like `Pred` and `Succ`, `Lo`, `Hi`, `Frac`, `Concat`, `HexStr` and `BinStr` always take arguments, so a variable of one of those names is still the program's own.
-- Memory: `New`, `Dispose` (`Dispose(p)` sets `p` to nil, and every other variable that held the same pointer too, so `q := p; Dispose(p)` leaves `q = nil`; Free Pascal leaves `q` holding the freed address. A copy kept in a record field or array element is not set to nil, and using it is a run-time error, not a read of freed memory. `Dispose` of a pointer already disposed is a run-time error); `GetMem(P, Size)` and `AllocMem` allocate what `P` points to, as `New` does (the size is not used), `GetMem(Size)` gives an untyped pointer to one cell, and `FreeMem(P)` frees it. `FillChar(X, Count, Value)` fills `Count` bytes, which must be a whole number of elements (`SizeOf(a)` fills it all), of an array or record (from `a[i]` on) with the byte pattern `Value`, read back as each element's type. `FillChar(S[I], N, C)` sets N of a string's characters, but a `#0` fill there is refused, since a string cannot hold `#0` (use an array of `Char`). These are cells of the VM, not raw bytes.
+- Typed files: `file of T`, where `T` is a scalar, a record, a string (`string[N]` or `ShortString`, each element a length byte and `N` bytes, as Free Pascal stores it) or a static array, is binary and open for reading and writing after `Reset` or `Rewrite`, as Free Pascal's default `FileMode` opens it. `Seek(F, N)` moves to element `N` (counting from 0), `FilePos(F)` is the current element and `FileSize(F)` the number of elements. A record is stored field by field: a string field as Free Pascal stores a `ShortString` (a length byte, then the `N` bytes of `string[N]`, or 255 for `string`), an enumeration in 4 bytes and a nested record by its own fields. SysUtils adds `GetTempDir` (`$TMPDIR`, or `/tmp/`, with a trailing delimiter) and `DeleteFile(Name)`, which is False when the file does not exist or cannot be removed. Like `Pred` and `Succ`, `Lo`, `Hi`, `Frac`, `Concat`, `HexStr` and `BinStr` always take arguments, so a variable of one of those names is still the program's own.
+- Memory: `New`, `Dispose` (`Dispose(p)` sets `p` to nil, and every other variable that held the same pointer too, so `q := p; Dispose(p)` leaves `q = nil`; Free Pascal leaves `q` holding the freed address. A copy kept in a record field or array element is not set to nil, and using it is a run-time error, not a read of freed memory. `Dispose` of a pointer already disposed is a run-time error); `GetMem(P, Size)` and `AllocMem` allocate what `P` points to, as `New` does (the size is not used), `GetMem(Size)` gives an untyped pointer to one cell, and `FreeMem(P)` frees it. `FillChar(X, Count, Value)` fills `Count` bytes, which must be a whole number of elements (`SizeOf(a)` fills it all), of an array or record (from `a[i]` on) with the byte pattern `Value`, read back as each element's type. `FillChar(S[I], N, C)` sets N of a string's characters, but a `#0` fill there is refused, since a string cannot hold `#0` (use an array of `Char`). `FillChar(S, Count, C)` on a whole `string[N]` or `ShortString` fills its length byte and characters as Free Pascal does (`FillChar(S, SizeOf(S), ' ')` gives 32 blanks, `FillChar(S, 4, #3)` a string of three #3); a count past the string's bytes is a run-time error. These are cells of the VM, not raw bytes. `Write` and `WriteLn` refuse a pointer other than a `PChar` at compile time, as Free Pascal does; write what it points to, or `PtrUInt(P)` for the address.
 - Bit routines from Free Pascal's System unit, with the width in the name: `BsfByte`/`BsfWord`/`BsfDWord`/`BsfQWord` and the `Bsr` forms (index of the lowest or highest set bit, 255 when none is set), `RolByte` .. `RolQWord` and `RorByte` .. `RorQWord` (rotate by an optional count, 1 by default), `SarShortInt`, `SarSmallInt`, `SarLongInt`, `SarInt64` (arithmetic shift right), `PopCnt` (set bits, at the argument's own width) and `SwapEndian` (byte order reversed, at the argument's own width). `Swap(X)` with one argument is Free Pascal's function: X's two halves exchanged (the bytes of a Word or SmallInt, the words of a LongInt, the dwords of an Int64 or QWord); `Swap(A, B)` with two exchanges two variables.
 - Time: `GetTickCount` and `GetTickCount64` give milliseconds on a monotonic clock, for measuring intervals.
 - Console/text: `GotoXY`, `TextColor`, `TextBackground`, `ClrScr`, `WhereX`, `WhereY`, `ReadKey`.
