@@ -48,7 +48,7 @@ SUFFIXES = (".pp", ".pas", ".lpr")
 # Units a non-OOP program may use and PSCAL provides (or treats as built in).
 ALLOWED_UNITS = {
     "system", "sysutils", "math", "strutils", "crt", "dos", "types", "objpas",
-    "ctypes", "unix", "baseunix",
+    "ctypes", "unix", "baseunix", "strings", "md5", "typinfo", "classes",
 }
 # baseunix/unix/ctypes are allowed only so the screen does not hide what a
 # program does with them; PSCAL lacks most of them and the run says so.
@@ -252,6 +252,16 @@ def check(path, args):
         exe = os.path.join(fpc_dir, "prog")
         rc, out, err, to = run([args.fpc, "-v0", "-o" + exe, "-FE" + fpc_dir] + opts + [local],
                                tmp, args.fpc_timeout)
+        if (to or rc != 0 or not os.path.exists(exe)) and "-M" not in " ".join(opts):
+            # Much code in the wild (Rosetta's Delphi-flavoured entries) needs
+            # objfpc mode: Result, long strings. Retry there and give PSCAL the
+            # same mode through directives at the top of its copy.
+            rc, out2, err2, to = run([args.fpc, "-v0", "-Mobjfpc", "-Sh", "-o" + exe, "-FE" + fpc_dir]
+                                     + opts + [local], tmp, args.fpc_timeout)
+            if not to and rc == 0 and os.path.exists(exe):
+                rec["mode"] = "objfpc"
+                with open(local, "w", encoding="latin-1") as f:
+                    f.write("{$mode objfpc}{$H+}" + src)
         if to or rc != 0 or not os.path.exists(exe):
             rec.update(status="fpc_compile_fail", detail=signature((out + err).decode("latin-1")))
             return rec
