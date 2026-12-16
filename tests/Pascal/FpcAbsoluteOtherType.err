@@ -1,0 +1,2 @@
+L6: Type error: 'raw' is absolute over 'x', a variable of another type: PSCAL keeps values as values, so a variable can share storage only with one of the same type, an ordinal of the same size, or an untyped parameter.
+Compilation failed with errors.

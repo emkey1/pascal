@@ -1,0 +1,7 @@
+program FpcAbsoluteAddress;
+{ absolute at a real-mode memory address has no meaning in PSCAL. }
+var
+  ticks: LongInt absolute $40:$6C;
+begin
+  writeln(ticks);
+end.

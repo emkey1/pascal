@@ -3582,6 +3582,385 @@ static void pasLowerUntypedAt(AST **slot, PasUntypedScope *sc) {
     pasLowerUntypedKids(n, sc, false);
 }
 
+/* ---- absolute ----
+ * `v: T absolute other`: v is other's storage seen as T, as in Free Pascal.
+ * PSCAL keeps values as values, so
+ *   other of the same type     v is another name for other;
+ *   other an untyped parameter v is T(other), the caller's variable as T
+ *                              (lowered with the untyped parameters);
+ *   other of another type      a compile error;
+ *   other's type not known     v is other viewed through a T pointer
+ *                              (checked as a pointer cast is, when run).
+ * v's own declaration is dropped: it has no storage. */
+typedef struct {
+    const char *names[64];
+    AST *repl[64];        /* what a use of v becomes (copied per use) */
+    AST *wtarget[64];     /* an ordinal over another: what a write stores to */
+    const char *wcast[64];/* ... through this value cast */
+    int count;
+} PasAbsScope;
+
+static int pasAbsIndex(const PasAbsScope *sc, AST *n) {
+    if (!n || n->type != AST_VARIABLE || !n->token || !n->token->value || n->child_count) return -1;
+    for (int i = sc->count - 1; i >= 0; i--) {
+        if (strcasecmp(sc->names[i], n->token->value) == 0) return i;
+    }
+    return -1;
+}
+
+/* The VAR_DECL that declares `name` as seen from `at`, with whether it is a
+ * routine's parameter. */
+static AST *pasFindVarDecl(const char *name, AST *at, bool *isParam) {
+    *isParam = false;
+    for (AST *p = at; p; p = p->parent) {
+        AST *decls = NULL;
+        if (p->type == AST_FUNCTION_DECL || p->type == AST_PROCEDURE_DECL) {
+            for (int i = 0; i < p->child_count; i++) {
+                AST *g = p->children[i];
+                if (!g || g->type != AST_VAR_DECL) continue;
+                for (int j = 0; j < g->child_count; j++) {
+                    AST *v = g->children[j];
+                    if (v && v->token && v->token->value && strcasecmp(v->token->value, name) == 0) {
+                        *isParam = true;
+                        return g;
+                    }
+                }
+            }
+            AST *block = (p->type == AST_FUNCTION_DECL) ? p->extra : p->right;
+            decls = (block && block->type == AST_BLOCK && block->child_count > 0) ? block->children[0] : NULL;
+        } else if (p->type == AST_BLOCK && p->parent &&
+                   p->parent->type != AST_FUNCTION_DECL && p->parent->type != AST_PROCEDURE_DECL) {
+            decls = p->child_count > 0 ? p->children[0] : NULL;
+        } else if (p->type == AST_UNIT) {
+            /* a unit's interface (left) and implementation (extra) */
+            for (int side = 0; side < 2; side++) {
+                AST *d = side == 0 ? p->left : p->extra;
+                for (int i = 0; d && i < d->child_count; i++) {
+                    AST *g = d->children[i];
+                    if (!g || g->type != AST_VAR_DECL) continue;
+                    for (int j = 0; j < g->child_count; j++) {
+                        AST *v = g->children[j];
+                        if (v && v->token && v->token->value && strcasecmp(v->token->value, name) == 0) return g;
+                    }
+                }
+            }
+            continue;
+        } else {
+            continue;
+        }
+        for (int i = 0; decls && i < decls->child_count; i++) {
+            AST *g = decls->children[i];
+            if (!g || g->type != AST_VAR_DECL) continue;
+            for (int j = 0; j < g->child_count; j++) {
+                AST *v = g->children[j];
+                if (v && v->token && v->token->value && strcasecmp(v->token->value, name) == 0) return g;
+            }
+        }
+    }
+    return NULL;
+}
+
+/* A type node's name for comparing: its own, or the builtin it spells. */
+static const char *pasTypeNodeName(AST *t) {
+    if (!t) return NULL;
+    if ((t->type == AST_VARIABLE || t->type == AST_TYPE_REFERENCE) && t->token && t->token->value) {
+        if (t->type == AST_VARIABLE && t->right) return NULL;   /* string[n] */
+        return t->token->value;
+    }
+    return NULL;
+}
+
+/* 1 the same type, 0 different, -1 cannot tell. */
+static int pasSameDeclaredType(AST *a, AST *b) {
+    const char *na = pasTypeNodeName(a), *nb = pasTypeNodeName(b);
+    if (!na || !nb) {
+        bool sa = a && a->type == AST_VARIABLE && a->var_type == TYPE_STRING;
+        bool sb = b && b->type == AST_VARIABLE && b->var_type == TYPE_STRING;
+        if (sa && sb) return 1;    /* string and string[n]: both strings */
+        if ((na && !nb) || (!na && nb)) return 0;   /* a name against an anonymous type */
+        /* two anonymous types: a set, array, record or pointer against
+         * another kind is another type */
+        if (a && b && a->var_type != b->var_type && a->var_type != TYPE_UNKNOWN && b->var_type != TYPE_UNKNOWN) {
+            return 0;
+        }
+        return -1;
+    }
+    if (strcasecmp(na, nb) == 0) return 1;
+    AST *ta = lookupType(na), *tb = lookupType(nb);
+    if (ta && tb) return ta == tb ? 1 : 0;
+    if (ta || tb) return 0;
+    VarType va = lookupBuiltinPascalTypeName(na), vb = lookupBuiltinPascalTypeName(nb);
+    if (va == TYPE_UNKNOWN || va == TYPE_VOID || vb == TYPE_UNKNOWN || vb == TYPE_VOID) return -1;
+    return va == vb ? 1 : 0;
+}
+
+static AST *pasMakeVarRef(const char *name, int line) {
+    Token *t = newToken(TOKEN_IDENTIFIER, name, line, 0);
+    AST *v = newASTNode(AST_VARIABLE, t);
+    freeToken(t);
+    return v;
+}
+
+/* An ordinal type's size in bytes, by name; 0 for anything else. */
+static int pasOrdinalNameSize(const char *n) {
+    static const struct { const char *name; int size; } k[] = {
+        {"byte", 1}, {"shortint", 1}, {"char", 1}, {"ansichar", 1}, {"boolean", 1}, {"bytebool", 1},
+        {"uint8", 1}, {"int8", 1}, {"word", 2}, {"smallint", 2}, {"uint16", 2}, {"int16", 2},
+        {"wordbool", 2}, {"longint", 4}, {"longword", 4}, {"cardinal", 4}, {"dword", 4},
+        {"uint32", 4}, {"int32", 4}, {"longbool", 4}, {"int64", 8}, {"qword", 8}, {"uint64", 8},
+    };
+    if (!n) return 0;
+    for (size_t i = 0; i < sizeof(k) / sizeof(k[0]); i++) {
+        if (strcasecmp(n, k[i].name) == 0) return k[i].size;
+    }
+    return 0;
+}
+
+static AST *pasMakeCast(const char *typeName, AST *arg, int line) {
+    Token *ct = newToken(TOKEN_IDENTIFIER, typeName, line, 0);
+    AST *call = newASTNode(AST_PROCEDURE_CALL, ct);
+    freeToken(ct);
+    addChild(call, arg);
+    return call;
+}
+
+/* The replacement for uses of absolute variable `decl`, or NULL after
+ * reporting why it is refused. An ordinal over another ordinal of the same
+ * size (Byte over Char, Word over SmallInt, Byte over a string's length
+ * s[0]) is the same bits read as the other type: *wtarget and *wcast are
+ * then where a write goes and the cast it goes through. */
+static AST *pasAbsoluteReplacement(AST *decl, AST **wtarget, const char **wcast) {
+    *wtarget = NULL;
+    *wcast = NULL;
+    AST *target = decl->extra;
+    AST *nameNode = decl->child_count > 0 ? decl->children[0] : NULL;
+    const char *vname = (nameNode && nameNode->token) ? nameNode->token->value : "?";
+    const char *tname = (target && target->token) ? target->token->value : NULL;
+    int line = nodeLine(decl);
+    if (!tname) return NULL;
+    bool isParam = false;
+    AST *tdecl = pasFindVarDecl(tname, decl, &isParam);
+    if (tdecl && tdecl->is_absolute) {
+        fprintf(stderr, "L%d: Type error: '%s' is absolute over '%s', which is itself absolute; name the variable it "
+                        "is absolute over.\n", line, vname, tname);
+        pascal_semantic_error_count++;
+        return NULL;
+    }
+    /* the type to view the target as: its own name, or one registered for
+     * an anonymous type */
+    const char *castName = pasTypeNodeName(decl->right);
+    char anon[300];
+    if (!castName) {
+        snprintf(anon, sizeof(anon), "__pas_absolute_%s_%d", vname, line);
+        for (char *c = anon; *c; c++) *c = (char)tolower((unsigned char)*c);
+        if (!lookupType(anon)) insertType(anon, decl->right);
+        castName = anon;
+    }
+    if (tdecl && tdecl->untyped_param) {
+        /* T(x): lowered with the untyped parameters */
+        Token *ct = newToken(TOKEN_IDENTIFIER, castName, line, 0);
+        AST *call = newASTNode(AST_PROCEDURE_CALL, ct);
+        freeToken(ct);
+        addChild(call, pasMakeVarRef(tname, line));
+        return call;
+    }
+    if (tdecl) {
+        int same = pasSameDeclaredType(decl->right, tdecl->right);
+        if (same == 1) return pasMakeVarRef(tname, line);
+        const char *vt = pasTypeNodeName(decl->right);
+        const char *tt = pasTypeNodeName(tdecl->right);
+        bool targetString = tdecl->right && tdecl->right->type == AST_VARIABLE &&
+                            tdecl->right->var_type == TYPE_STRING;
+        int vsize = (vt && !lookupType(vt)) ? pasOrdinalNameSize(vt) : 0;
+        int tsize = targetString ? 1 : ((tt && !lookupType(tt)) ? pasOrdinalNameSize(tt) : 0);
+        if (same == 0 && vsize > 0 && vsize == tsize) {
+            AST *where = pasMakeVarRef(tname, line);
+            if (targetString) {
+                /* the length byte: s[0] */
+                AST *idx = newASTNode(AST_ARRAY_ACCESS, NULL);
+                setLeft(idx, where);
+                addChild(idx, createNumberLiteral(0, TYPE_INTEGER, line));
+                where = idx;
+                tt = "char";
+            }
+            *wtarget = where;
+            *wcast = tt;
+            return pasMakeCast(vt, copyAST(where), line);
+        }
+        if (same == 0) {
+            fprintf(stderr, "L%d: Type error: '%s' is absolute over '%s', a variable of another type: PSCAL keeps "
+                            "values as values, so a variable can share storage only with one of the same type, "
+                            "an ordinal of the same size, or an untyped parameter.\n", line, vname, tname);
+            pascal_semantic_error_count++;
+            return NULL;
+        }
+    }
+    /* T(@target)^: a typed view of the target, checked when run */
+    Token *ct = newToken(TOKEN_IDENTIFIER, castName, line, 0);
+    AST *call = newASTNode(AST_PROCEDURE_CALL, ct);
+    freeToken(ct);
+    Token *at = newToken(TOKEN_AT, "@", line, 0);
+    AST *addr = newASTNode(AST_ADDR_OF, at);
+    freeToken(at);
+    setLeft(addr, pasMakeVarRef(tname, line));
+    addChild(call, addr);
+    return pasUntypedCast(call, NULL);
+}
+
+/* Takes the absolute declarations out of a declaration list into sc. */
+static void pasAbsoluteCollect(AST *decls, PasAbsScope *sc) {
+    if (!decls) return;
+    int kept = 0;
+    for (int i = 0; i < decls->child_count; i++) {
+        AST *g = decls->children[i];
+        if (g && g->type == AST_VAR_DECL && g->is_absolute) {
+            AST *nameNode = g->child_count > 0 ? g->children[0] : NULL;
+            AST *wtarget = NULL;
+            const char *wcast = NULL;
+            AST *repl = pasAbsoluteReplacement(g, &wtarget, &wcast);
+            if (repl && nameNode && nameNode->token && nameNode->token->value && sc->count < 64) {
+                sc->names[sc->count] = strdup(nameNode->token->value);
+                sc->repl[sc->count] = repl;
+                sc->wtarget[sc->count] = wtarget;
+                sc->wcast[sc->count] = wcast ? strdup(wcast) : NULL;
+                sc->count++;
+                /* Not freed: the parser pointed the expressions it typed at
+                 * this declaration's type node (type_def), and the compiler
+                 * still reads them. Taken out of the list, it is orphaned,
+                 * as the type table orphans a superseded type. */
+                g->parent = NULL;
+                continue;
+            }
+            if (repl) freeAST(repl);
+            if (wtarget) freeAST(wtarget);
+        }
+        decls->children[kept++] = g;
+    }
+    decls->child_count = kept;
+}
+
+static void pasLowerAbsoluteAt(AST **slot, PasAbsScope *sc);
+
+static void pasLowerAbsoluteKids(AST *n, PasAbsScope *sc) {
+    if (n->left) pasLowerAbsoluteAt(&n->left, sc);
+    if (n->right && n->type != AST_FIELD_ACCESS) pasLowerAbsoluteAt(&n->right, sc);
+    if (n->extra) pasLowerAbsoluteAt(&n->extra, sc);
+    for (int i = 0; i < n->child_count; i++) {
+        if (n->children[i]) pasLowerAbsoluteAt(&n->children[i], sc);
+    }
+}
+
+static void pasLowerAbsoluteAt(AST **slot, PasAbsScope *sc) {
+    AST *n = *slot;
+    if (!n) return;
+    if (n->type == AST_VAR_DECL || n->type == AST_TYPE_DECL || n->type == AST_CONST_DECL) return;
+    if (n->type == AST_PROCEDURE_DECL || n->type == AST_FUNCTION_DECL) {
+        PasAbsScope inner = *sc;
+        int kept = 0;
+        for (int i = 0; i < inner.count; i++) {
+            if (!pasRoutineOwnsName(n, inner.names[i])) {
+                inner.names[kept] = inner.names[i];
+                inner.repl[kept] = inner.repl[i];
+                inner.wtarget[kept] = inner.wtarget[i];
+                inner.wcast[kept] = inner.wcast[i];
+                kept++;
+            }
+        }
+        inner.count = kept;
+        AST *block = (n->type == AST_FUNCTION_DECL) ? n->extra : n->right;
+        if (block) pasLowerAbsoluteAt(n->type == AST_FUNCTION_DECL ? &n->extra : &n->right, &inner);
+        return;
+    }
+    if (n->type == AST_BLOCK || n->type == AST_UNIT) {
+        PasAbsScope inner = *sc;
+        int before = inner.count;
+        if (n->type == AST_UNIT) {
+            pasAbsoluteCollect(n->left, &inner);
+            pasAbsoluteCollect(n->extra, &inner);
+            if (n->left) pasLowerAbsoluteAt(&n->left, &inner);
+            if (n->extra) pasLowerAbsoluteAt(&n->extra, &inner);
+            if (n->right) pasLowerAbsoluteAt(&n->right, &inner);
+        } else if (n->child_count > 0) {
+            pasAbsoluteCollect(n->children[0], &inner);
+        }
+        for (int i = 0; n->type == AST_BLOCK && i < n->child_count; i++) {
+            if (n->children[i]) pasLowerAbsoluteAt(&n->children[i], &inner);
+        }
+        for (int i = before; i < inner.count; i++) {
+            free((char *)inner.names[i]);
+            freeAST(inner.repl[i]);
+            if (inner.wtarget[i]) freeAST(inner.wtarget[i]);
+            free((char *)inner.wcast[i]);
+        }
+        return;
+    }
+    /* a write to an ordinal over another: v := e is target := U(e), and
+     * Inc(v[, k]) / Dec(v[, k]) is target := U(T(target) +/- k) */
+    if (n->type == AST_ASSIGN) {
+        int wi = pasAbsIndex(sc, n->left);
+        if (wi >= 0 && sc->wtarget[wi]) {
+            if (n->right) pasLowerAbsoluteAt(&n->right, sc);
+            freeAST(n->left);
+            n->left = NULL;
+            setLeft(n, copyAST(sc->wtarget[wi]));
+            AST *rhs = n->right;
+            n->right = NULL;
+            setRight(n, pasMakeCast(sc->wcast[wi], rhs, nodeLine(n)));
+            return;
+        }
+    }
+    if (n->type == AST_PROCEDURE_CALL && !n->left && n->token && n->token->value && n->child_count >= 1 &&
+        n->child_count <= 2 &&
+        (strcasecmp(n->token->value, "inc") == 0 || strcasecmp(n->token->value, "dec") == 0)) {
+        int wi = pasAbsIndex(sc, n->children[0]);
+        if (wi >= 0 && sc->wtarget[wi]) {
+            int line = nodeLine(n);
+            bool inc = strcasecmp(n->token->value, "inc") == 0;
+            AST *step = NULL;
+            if (n->child_count == 2) {
+                pasLowerAbsoluteAt(&n->children[1], sc);
+                step = n->children[1];
+                n->children[1] = NULL;
+            } else {
+                step = createNumberLiteral(1, TYPE_INTEGER, line);
+            }
+            AST *sum = createBinary(inc ? TOKEN_PLUS : TOKEN_MINUS, inc ? "+" : "-",
+                                    createCall("ord", copyAST(sc->repl[wi]), TYPE_INTEGER, line), step, line);
+            AST *assign = createAssignment(copyAST(sc->wtarget[wi]), pasMakeCast(sc->wcast[wi], sum, line), line);
+            assign->parent = n->parent;
+            freeAST(n);
+            *slot = assign;
+            return;
+        }
+    }
+    int ai = pasAbsIndex(sc, n);
+    if (ai >= 0) {
+        AST *r = copyAST(sc->repl[ai]);
+        r->parent = n->parent;
+        freeAST(n);
+        *slot = r;
+        return;
+    }
+    pasLowerAbsoluteKids(n, sc);
+}
+
+static bool pasTreeHasAbsolute(AST *n) {
+    if (!n) return false;
+    if (n->type == AST_VAR_DECL && n->is_absolute) return true;
+    if (pasTreeHasAbsolute(n->left) || pasTreeHasAbsolute(n->right) || pasTreeHasAbsolute(n->extra)) return true;
+    for (int i = 0; i < n->child_count; i++) {
+        if (pasTreeHasAbsolute(n->children[i])) return true;
+    }
+    return false;
+}
+
+static void pasLowerAbsolute(AST *root) {
+    if (!root || !pasTreeHasAbsolute(root)) return;
+    PasAbsScope sc;
+    memset(&sc, 0, sizeof(sc));
+    pasLowerAbsoluteAt(&root, &sc);
+}
+
 static bool pasTreeHasUntypedParams(AST *n) {
     if (!n) return false;
     if (n->type == AST_VAR_DECL && n->untyped_param) return true;
@@ -3624,6 +4003,7 @@ void pascalLowerUnit(AST *unitRoot) {
         }
     }
     gPasUntypedUnit = (unitRoot->token && unitRoot->token->value) ? unitRoot->token->value : NULL;
+    pasLowerAbsolute(unitRoot);
     pasLowerUntypedParams(unitRoot);
     gPasUntypedUnit = NULL;
     AST *savedRoot = gDesugarRoot;
@@ -3674,6 +4054,7 @@ void pascalPerformSemanticAnalysis(AST *root) {
             rewriteRandSeedUses(mainBlock, ownRandom);
         }
     }
+    pasLowerAbsolute(root);
     pasLowerUntypedParams(root);
     gPasUntypedSeen = false;
     gLoweringRoot = root;

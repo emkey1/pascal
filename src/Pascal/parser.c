@@ -4659,6 +4659,35 @@ AST *varDeclaration(Parser *parser, bool isGlobal /* Not used here, but kept */)
     AST *originalTypeNode = typeSpecifier(parser, 0);
     if (!originalTypeNode) { /* error handling */ freeAST(groupNode); return NULL; }
 
+    /* `v: T absolute other`: v shares other's storage (semantic.c,
+     * pasLowerAbsolute). A real-mode memory address ($40:$6C) has no
+     * meaning here. */
+    AST *absoluteTarget = NULL;
+    if (parser->current_token && tokenIsIdentifierLike(parser->current_token) &&
+        tokenMatchesKeyword(parser->current_token, "absolute")) {
+        eat(parser, parser->current_token->type);
+        if (currentTokenIsIdentifierLike(parser)) {
+            absoluteTarget = newASTNode(AST_VARIABLE, parser->current_token);
+            eat(parser, parser->current_token->type);
+            if (parser->current_token &&
+                (parser->current_token->type == TOKEN_PERIOD || parser->current_token->type == TOKEN_LBRACKET ||
+                 parser->current_token->type == TOKEN_CARET)) {
+                errorParser(parser, "'absolute' names a whole variable, not a field, element or dereference");
+                freeAST(absoluteTarget);
+                freeAST(groupNode);
+                freeAST(originalTypeNode);
+                return NULL;
+            }
+        } else {
+            errorParser(parser, "'absolute' at a memory address is not supported: PSCAL programs have no "
+                                "real-mode memory; 'absolute' may name a variable of the same type, an "
+                                "ordinal of the same size or an untyped parameter");
+            freeAST(groupNode);
+            freeAST(originalTypeNode);
+            return NULL;
+        }
+    }
+
     // Optional initializer after type
     AST *initNode = NULL;
     if (parser->current_token && parser->current_token->type == TOKEN_EQUAL) {
@@ -4696,6 +4725,11 @@ AST *varDeclaration(Parser *parser, bool isGlobal /* Not used here, but kept */)
         if (!typeNodeCopy) { /* error handling */ freeAST(groupNode); freeAST(originalTypeNode); freeAST(var_decl_node); freeAST(finalCompoundNode); EXIT_FAILURE_HANDLER(); }
         setRight(var_decl_node, typeNodeCopy); // Link VAR_DECL to the UNIQUE copy
 
+        if (absoluteTarget) {
+            setExtra(var_decl_node, copyAST(absoluteTarget));
+            var_decl_node->is_absolute = true;
+        }
+
         // Copy initializer, if any
         if (initNode) {
             AST *initCopy = copyAST(initNode);
@@ -4726,6 +4760,7 @@ AST *varDeclaration(Parser *parser, bool isGlobal /* Not used here, but kept */)
     // --- Free the ORIGINAL typeNode returned by typeSpecifier ---
     freeAST(originalTypeNode);
     if (initNode) freeAST(initNode);
+    if (absoluteTarget) freeAST(absoluteTarget);
 
     // Free the temporary groupNode (its children pointers were nulled out)
     freeAST(groupNode);

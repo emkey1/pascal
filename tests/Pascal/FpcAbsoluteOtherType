@@ -1,0 +1,10 @@
+program FpcAbsoluteOtherType;
+{ absolute over a variable of another type would read its bytes as other
+  values; PSCAL keeps values as values and refuses it. }
+var
+  x: Double;
+  raw: array[0..7] of Byte absolute x;
+begin
+  x := 1.5;
+  writeln(raw[7]);
+end.

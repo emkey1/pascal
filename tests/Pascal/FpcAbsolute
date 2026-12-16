@@ -1,0 +1,55 @@
+program FpcAbsolute;
+{ absolute variables as in Free Pascal: another name for a variable of the
+  same type, a typed view of an untyped parameter, and an ordinal over an
+  ordinal of the same size (the same bits, read as the other type; a Byte
+  over a string is its length, s[0]). }
+type
+  TRec = record a: LongInt; b: Byte; end;
+  TBytes = array[0..255] of Byte;
+var
+  i: LongInt; j: LongInt absolute i;
+  r: TRec; r2: TRec absolute r;
+  s: string; s2: string absolute s;
+  ss: string[20]; len: Byte absolute ss;
+  ch: Char; chval: Byte absolute ch;
+  b: Byte; sb: ShortInt absolute b;
+  w: Word; si: SmallInt absolute w;
+  q: LongWord; li: LongInt absolute q;
+  buf: array[0..3] of Byte;
+  t: string;
+
+procedure Bump(var data; n: Integer);
+var bytes: array[0..255] of Byte absolute data; k: Integer;
+begin for k := 0 to n - 1 do bytes[k] := bytes[k] + 1; end;
+
+procedure Bump2(var data; n: Integer);
+var bytes: TBytes absolute data; k: Integer;
+begin for k := 0 to n - 1 do Inc(bytes[k], 2); end;
+
+procedure Times10;
+var c: LongInt absolute i;
+begin c := c * 10; end;
+
+function Next(const x): LongInt;
+var v: LongInt absolute x;
+begin Next := v + 1; end;
+
+procedure TrimRight(var st: string);
+var n: Byte absolute st;
+begin while (n > 0) and (st[n] = ' ') do Dec(n); end;
+
+begin
+  i := 5; j := j + 1; writeln(i);
+  r.a := 3; r2.b := 4; writeln(r.b, r2.a);
+  s := 'ab'; s2 := s2 + 'c'; writeln(s);
+  buf[0] := 1; buf[1] := 9; Bump(buf, 2); writeln(buf[0], ' ', buf[1]);
+  Bump2(buf, 1); writeln(buf[0]);
+  Times10; writeln(i);
+  writeln(Next(i));
+  ss := 'hello'; writeln(len); len := 3; writeln(ss); Inc(len); writeln(ss, '|', len); Dec(len, 2); writeln(ss);
+  ch := 'A'; writeln(chval); chval := chval + 1; writeln(ch); Inc(chval, 2); writeln(ch);
+  b := 255; writeln(sb); sb := -2; writeln(b);
+  w := 65535; writeln(si); si := -3; writeln(w);
+  q := 4294967295; writeln(li); li := -5; writeln(q);
+  t := 'abc   '; TrimRight(t); writeln('[', t, ']');
+end.

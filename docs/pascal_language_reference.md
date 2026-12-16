@@ -780,6 +780,25 @@ record type, is a runtime error rather than a reinterpretation of its bits.
 `Move` between variables of different kinds (a `LongInt` into a byte array, a
 record into a buffer and back) copies their bytes as `SizeOf` lays them out.
 
+A variable declared `absolute` shares another variable's storage, as in Free
+Pascal, where that has a meaning for values:
+
+* over a variable of the same type, it is another name for that variable
+  (`j: LongInt absolute i`);
+* over an untyped parameter, it is the caller's variable viewed as its type,
+  like a typecast (`bytes: array[0..255] of Byte absolute buf` in
+  `procedure P(var buf; n: Integer)`);
+* over an ordinal of the same size, it is the same bits read as its own type
+  (`chval: Byte absolute ch`, `si: SmallInt absolute w`). A `Byte` over a
+  string is the string's length, `s[0]`, so `len := 3` shortens it and
+  `Dec(len)` drops its last character.
+
+`absolute` over a variable of another type (bytes over a `Double`, a set or a
+record) is a compile error, since PSCAL keeps values as values and does not
+read one as another's bytes; so is `absolute` at a memory address
+(`absolute $40:$6C`). The target is a whole variable, not a field or
+element.
+
 A routine is declared once in its scope; there is no overloading. A second
 procedure or function of the same name in the same scope is a compile error
 naming both lines. A `forward` declaration followed by its body, and a unit's
