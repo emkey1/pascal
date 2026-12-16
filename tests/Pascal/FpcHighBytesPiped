@@ -1,0 +1,11 @@
+program FpcHighBytesPiped;
+{ Standard output sent to a pipe or a file gets the bytes a program writes,
+  as in Free Pascal: Chr(219) is the byte 219. On a terminal PSCAL draws bytes
+  128..255 through code page 437 instead (a block for Chr(219)). }
+var s: string;
+begin
+  writeln('block=', chr(219));
+  s := #200#205#188;
+  writeln('box=', s);
+  writeln('snow=', '雪');
+end.

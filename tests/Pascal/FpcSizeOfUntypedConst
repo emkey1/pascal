@@ -1,0 +1,17 @@
+program FpcSizeOfUntypedConst;
+{ An untyped integer constant has the smallest of ShortInt, Byte, SmallInt,
+  Word, LongInt, Cardinal and Int64 that holds it, as in Free Pascal: that is
+  what SizeOf gives. A typed constant has its type's size. }
+const a = 100; b = 200; c = -5; d = 8008; e = 40000; f = 70000; g = 3000000000; h = 5000000000;
+  t: Byte = 7;
+procedure local;
+const k = 300;
+begin
+  writeln('local: ', sizeof(k));
+end;
+begin
+  writeln(sizeof(a), ' ', sizeof(b), ' ', sizeof(c), ' ', sizeof(d), ' ', sizeof(e), ' ',
+          sizeof(f), ' ', sizeof(g), ' ', sizeof(h));
+  writeln('typed: ', sizeof(t));
+  local;
+end.

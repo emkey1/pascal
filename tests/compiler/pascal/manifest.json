@@ -124,7 +124,7 @@
       "id": "unicode_write_output",
       "path": "Tests/compiler/pascal/cases/unicode_write_output.pas",
       "expect": "compile_success",
-      "stdout_substring": "snow=\u96ea\nblock=\u2588\nblocks=\u2588\u2588"
+      "stdout_substring": "snow=\u96ea\nblock="
     },
     {
       "id": "unicode_text_types_foundation",
@@ -148,7 +148,7 @@
       "id": "unicode_char_code_literals",
       "path": "Tests/compiler/pascal/cases/unicode_char_code_literals.pas",
       "expect": "compile_success",
-      "stdout_substring": "hex=→\nhexord=8594\ndec=→\ndecord=8594\nbyte=█\nbytelen=1"
+      "stdout_substring": "hex=→\nhexord=8594\ndec=→\ndecord=8594\nbyte="
     },
     {
       "id": "unicode_literal_semantics",

@@ -1,0 +1,9 @@
+program FpcPCharOfNumber;
+{ A PChar is text only over a string or an array of Char: a PChar over a
+  number has no characters in PSCAL, so writing one is an error. }
+var q: QWord = $006F472065646F43;
+begin
+  writeln('before');
+  write(PChar(@q));
+  writeln('not reached');
+end.

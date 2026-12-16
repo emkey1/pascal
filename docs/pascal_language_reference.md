@@ -91,7 +91,7 @@ The language supports a variety of built-in data types:
 | `Extended` | `TYPE_LONG_DOUBLE` | Extended precision floating-point number. |
 | `Currency` | `TYPE_CURRENCY` | Free Pascal's fixed-point money type: a 64-bit count of ten-thousandths. `+`, `-`, `*` and comparisons are exact, `/` gives a `Double`, `Round` and `Trunc` are exact, and `Write`/`Str` print it as fpc does. A product out of range is a run-time error rather than fpc's wrapped value. |
 | `PChar`, `PAnsiChar` | `TYPE_POINTER` | `^Char` used as a C string; see "PChar" below. |
-| `Char`, `AnsiChar` | `TYPE_CHAR` | Unicode code point. `Chr` takes 0..255: `Chr(300)` is `#44` (wrapped), and under `{$R+}` it raises `ERangeError`, as does `Succ` of `#255`. |
+| `Char`, `AnsiChar` | `TYPE_CHAR` | Unicode code point. `Chr` takes 0..255: `Chr(300)` is `#44` (wrapped), and under `{$R+}` it raises `ERangeError`, as does `Succ` of `#255`. Writing a character 128..255 (alone or in a string that is not UTF-8) to a terminal draws it through code page 437, so a DOS-era program's boxes show (`Chr(219)` is a block); to a file, or to standard output sent to a pipe or a file, it is the byte itself, as in Free Pascal. |
 | `String`, `AnsiString` | `TYPE_STRING` | Dynamic-length or fixed-length string. A plain `string` is a `ShortString` (at most 255 characters), as in Free Pascal's default mode, unless `{$H+}`, `{$LONGSTRINGS ON}` or `{$mode delphi}` is given; with one of them it is an `AnsiString`. `AnsiString` is always the long string, and `RawByteString` and `UTF8String` are other names for it; `ShortString` is `String[255]`. `s[0]` is the length byte, a `Char`: `s[0] := Chr(n)` sets the length, and characters a shorter length cuts off come back with a longer one, as in a `ShortString`. A length past the characters the string has held is refused. A `Char` passed for a `string` parameter is a one-character string. `SizeOf` of a `string[N]` is N+1. A string cannot hold `#0` (see "`#0` and strings" above). |
 | `UnicodeString`, `WideString` | `TYPE_UNICODE_STRING` | A string of Unicode characters. |
 | `Boolean` | `TYPE_BOOLEAN` | `True` or `False`. `Write` and `WriteLn` print `TRUE` and `FALSE` (upper case, right-justified in a field width). |
@@ -184,7 +184,9 @@ an array of `Char` steps over its elements. `p[i]`, `Inc`/`Dec`, `p + n`,
 `q - p`, `PChar(x)`, `p := 'text'`, `s := p`, `s + p`, `p = s`, `Write(p)` and
 `Length(p)` work as in fpc, and PChar and string parameters convert into each
 other. A PChar may step before or past its string; reading or writing through it
-there is the error. The Strings unit's routines are built in, with or without
+there is the error. A PChar over anything else has no characters: `PChar(@Q)` of a
+`QWord`, which Free Pascal reads as the number's bytes, is an error to index or to
+write. The Strings unit's routines are built in, with or without
 `uses Strings`: `StrLen`, `StrPas`, `StrCopy`, `StrPCopy`, `StrLCopy`,
 `StrPLCopy`, `StrCat`, `StrComp`, `StrIComp`, `StrLComp`, `StrLIComp`, `StrEnd`,
 `StrScan`, `StrPos`, `StrUpper`, `StrLower`, `StrNew`, `StrAlloc` and
@@ -1321,6 +1323,10 @@ else is refused, as Free Pascal refuses it.
   half away from zero, as there).
 - **SizeOf a subrange** type or field is the fewest of 1, 2, 4 and 8 bytes
   that hold its range, as in Free Pascal (`0..7` is 1, `0..70000` is 4).
+  So is `SizeOf` of an untyped integer constant: it has the first of
+  `ShortInt`, `Byte`, `SmallInt`, `Word`, `LongInt`, `Cardinal` and `Int64`
+  that holds it (`const A = 8008`: `SizeOf(A)` is 2). A typed constant has its
+  type's size (`T: Byte = 7` is 1).
 - **BoolToStr(B, TrueS, FalseS)**, Free Pascal's three-argument form, gives
   `TrueS` or `FalseS`; `BoolToStr(B)` and `BoolToStr(B, True)` stay as before.
 - **Low and High of a string**: a `string[N]` or `ShortString` runs from 0

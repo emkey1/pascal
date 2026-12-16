@@ -1,0 +1,3 @@
+Write of a pointer to a number: a PChar is text only over a string or an array of Char (PChar(@x) of a number has no characters here).
+[Error Location] Offset: 43, Line: 7
+
