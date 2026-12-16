@@ -1,0 +1,10 @@
+program FpcInfFixedWidth;
+{ An infinity or a NaN with a width and decimals: +Inf, -Inf, Nan, right-justified. }
+uses math;
+var x, y, z: double; s: single;
+begin
+  x := Infinity; y := -Infinity; z := NaN; s := Infinity;
+  writeln('[', x:10:3, '][', y:12:2, '][', z:8:1, ']');
+  writeln('[', x:0:3, '][', z:2:0, '][', s:7:1, ']');
+  writeln('[', x:10, '][', y, ']');
+end.

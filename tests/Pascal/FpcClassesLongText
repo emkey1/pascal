@@ -1,0 +1,18 @@
+program FpcClassesLongText;
+{ The Classes unit's strings are long ones in a program of any mode: Text
+  past 255 characters stays whole (rosetta CSV-to-HTML). }
+uses Classes;
+const
+  Line = '0123456789012345678901234567890123456789012345678901234567890123456789';
+var
+  L: TStringList; s: string;
+begin
+  L := TStringList.Create;
+  L.Text := Line + #10 + Line + #10 + Line + #10 + Line + #10 + Line;
+  writeln(L.Count, ' ', Length(L[4]));
+  L.Text := L.Text + 'tail';
+  writeln(L.Count, ' ', L[L.Count - 1]);
+  s := L[0];
+  writeln(Length(s));
+  L.Free;
+end.

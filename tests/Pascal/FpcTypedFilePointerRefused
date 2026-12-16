@@ -1,0 +1,13 @@
+program FpcTypedFilePointerRefused;
+{ A pointer other than nil has no meaning in a file: writing one is refused. }
+type
+  R = record N: LongInt; P: ^LongInt; end;
+var
+  F: file of R; x: R; k: LongInt;
+begin
+  Assign(F, '/tmp/fpc_tf_ptr.dat'); Rewrite(F);
+  x.N := 1; k := 5; x.P := @k;
+  writeln('before');
+  Write(F, x);
+  writeln('not reached');
+end.

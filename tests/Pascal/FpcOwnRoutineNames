@@ -1,0 +1,46 @@
+program FpcOwnRoutineNames;
+{ A program's own Printf, Destroy, Mutex, RcMutex, WaitForThread and
+  CreateThread are the ones called, not the VM's routines of those names
+  (swag MISC/0106 has its own Printf). }
+procedure Printf(s: string);
+var i: integer;
+begin
+  i := 1;
+  while i <= Length(s) do begin
+    if (s[i] = '\') and (i < Length(s)) and (s[i + 1] = 'n') then begin
+      writeln; i := i + 2;
+    end else begin
+      write(s[i]); i := i + 1;
+    end;
+  end;
+end;
+procedure Destroy(x: integer);
+begin
+  writeln('my Destroy ', x);
+end;
+function Mutex: integer;
+begin
+  Mutex := 7;
+end;
+function RcMutex(k: integer): integer;
+begin
+  RcMutex := 8 * k;
+end;
+procedure WaitForThread(x: integer);
+begin
+  writeln('my WaitForThread ', x);
+end;
+function CreateThread(a, b: integer): integer;
+begin
+  CreateThread := a + b;
+end;
+var n: integer;
+begin
+  Printf('one\ntwo\n');
+  printf('three\n');
+  Destroy(3);
+  n := Mutex;
+  writeln(n, ' ', RcMutex(2));
+  WaitForThread(5);
+  writeln(CreateThread(1, 2));
+end.

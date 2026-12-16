@@ -7452,6 +7452,18 @@ AST *factor(Parser *parser) {
     TokenType initialTokenType = initialToken ? initialToken->type : TOKEN_UNKNOWN;
     AST *node = NULL;
 
+    /* CodePointer(x) is Pointer(x): System's CodePointer is a Pointer. */
+    if (initialTokenType == TOKEN_IDENTIFIER && initialToken->value &&
+        strcasecmp(initialToken->value, "codepointer") == 0 && !lookupType(initialToken->value)) {
+        Token *lookahead = peekToken(parser);
+        bool call = lookahead && lookahead->type == TOKEN_LPAREN;
+        if (lookahead) freeToken(lookahead);
+        if (call) {
+            initialToken->type = TOKEN_POINTER;
+            initialTokenType = TOKEN_POINTER;
+        }
+    }
+
     if (initialTokenType == TOKEN_UNKNOWN) {
         errorParser(parser, "Unexpected end of input in factor");
         return newASTNode(AST_NOOP, NULL);

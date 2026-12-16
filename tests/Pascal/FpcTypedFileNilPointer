@@ -1,0 +1,24 @@
+program FpcTypedFileNilPointer;
+{ A record with a pointer field in a typed file: a nil pointer is written
+  as Free Pascal writes it (8 zero bytes) and read back as nil (swag
+  SORTING/0059). }
+uses SysUtils;
+type
+  R = record S: string[20]; W: Word; P: Pointer; L: LongInt; end;
+var
+  F: file of R; x, y: R; i: integer;
+begin
+  Assign(F, GetTempDir + 'fpc_tf_nilptr.dat'); Rewrite(F);
+  FillChar(x, SizeOf(x), #0);
+  for i := 1 to 3 do begin
+    x.S := 'rec' + Chr(Ord('0') + i); x.W := i * 7; x.L := i * 1000; x.P := nil;
+    Write(F, x);
+  end;
+  writeln(FileSize(F), ' ', SizeOf(R));
+  Close(F);
+  Reset(F);
+  Seek(F, 1); Read(F, y);
+  writeln(y.S, ' ', y.W, ' ', y.L, ' ', y.P = nil);
+  Close(F);
+  Erase(F);
+end.

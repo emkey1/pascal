@@ -1,0 +1,29 @@
+program FpcPreprocNestedSizeOf;
+{ SizeOf of a standard type in $if, a comment that nests inside a skipped
+  $ifdef (a directive in it is part of the comment), and CodePointer(x). }
+function dummy: longint;
+begin
+  dummy := 25;
+end;
+var f: function: longint;
+begin
+{$if sizeof(Codepointer)=sizeof(pointer)}
+  writeln('same size');
+{$else}
+  writeln('different size');
+{$endif}
+{$if sizeof(pointer)=8} writeln('pointer 8'); {$endif}
+{$if (sizeof(longint)=4) and (sizeof(word)=2) and (sizeof(int64)=8)} writeln('ints'); {$endif}
+{$ifdef NOT_DEFINED_HERE}
+  writeln('skipped 1');
+{ {}
+  {$endif, inside a nested comment}
+  (* *)
+}
+  writeln('skipped 2');
+{$endif NOT_DEFINED_HERE}
+  writeln('after');
+  { outer { inner } still a comment }
+  f := @dummy;
+  if CodePointer(@f) <> nil then writeln(f());
+end.

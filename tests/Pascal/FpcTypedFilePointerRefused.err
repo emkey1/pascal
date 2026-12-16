@@ -1,0 +1,3 @@
+Write to a typed file: the element holds a pointer other than nil, and an address means nothing in a file. Set the pointer to nil before writing it (a nil pointer is written, and read back, as nil).
+[Error Location] Offset: 102, Line: 11
+

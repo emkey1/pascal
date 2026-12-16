@@ -1,0 +1,30 @@
+program FpcDerefBitOps;
+{ and/or of a pointer's target are bitwise for every integer type, inside
+  a with block on a var parameter too (rosetta Sudoku). }
+type
+  PN = ^NativeInt; PL = ^LongInt; PQ = ^Int64; PU = ^NativeUInt; PW = ^Cardinal;
+  TCell = record a, b: PN; end;
+  PCell = ^TCell;
+var
+  n1, n2: NativeInt; l1, l2: LongInt; q1, q2: Int64; u1, u2: NativeUInt; w1, w2: Cardinal;
+  c: TCell; pc: PCell;
+
+procedure Mark(var p: PCell; msk: NativeInt);
+var poss: NativeInt;
+begin
+  with p^ do poss := (a^ or b^) xor 1023;
+  writeln('poss ', poss);
+  with p^ do begin a^ := a^ or msk; b^ := b^ and not msk; end;
+end;
+
+begin
+  n1 := 40; n2 := 160; l1 := 40; l2 := 160; q1 := 40; q2 := 160;
+  u1 := 40; u2 := 160; w1 := 40; w2 := 160;
+  writeln(PN(@n1)^ or PN(@n2)^, ' ', PL(@l1)^ or PL(@l2)^, ' ', PQ(@q1)^ or PQ(@q2)^, ' ',
+          PU(@u1)^ or PU(@u2)^, ' ', PW(@w1)^ or PW(@w2)^);
+  writeln(PN(@n1)^ and PN(@n2)^, ' ', PL(@l1)^ and 47, ' ', PQ(@q2)^ and 128);
+  c.a := @n1; c.b := @n2; pc := @c;
+  Mark(pc, 1);
+  writeln(n1, ' ', n2);
+  if (PL(@l1)^ > 0) and (PL(@l2)^ > 100) then writeln('both');
+end.
