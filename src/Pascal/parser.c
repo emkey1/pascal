@@ -954,6 +954,63 @@ static PSCAL_THREAD_LOCAL LocalTypeRename gLocalTypeRenames[64];
 static PSCAL_THREAD_LOCAL int gLocalTypeRenameCount = 0;
 static PSCAL_THREAD_LOCAL unsigned gLocalTypeRenameSerial = 0;
 
+/* ^TName written in a routine's type section before TName is declared there
+ * (PPair = ^TPair; TPair = record ...): if the local TPair then hides an outer
+ * one, the pointer is pointed at the local one too. */
+typedef struct {
+    Parser *parser;
+    int depth;
+    AST *base;        /* the TName node under the pointer type */
+    char *owner;      /* the type the pointer is part of, as registered */
+    AST *ownerDef;
+} LocalPointerTarget;
+static PSCAL_THREAD_LOCAL LocalPointerTarget gLocalPointerTargets[64];
+static PSCAL_THREAD_LOCAL int gLocalPointerTargetCount = 0;
+
+static void popLocalPointerTargets(Parser *parser) {
+    while (gLocalPointerTargetCount > 0) {
+        LocalPointerTarget *t = &gLocalPointerTargets[gLocalPointerTargetCount - 1];
+        if (t->parser != parser || t->depth <= parser->routine_depth) break;
+        free(t->owner);
+        gLocalPointerTargetCount--;
+    }
+}
+
+static void noteLocalPointerTarget(Parser *parser, AST *base) {
+    if (!parser || parser->routine_depth <= 0 || !base) return;
+    popLocalPointerTargets(parser);
+    if (gLocalPointerTargetCount >= (int)(sizeof(gLocalPointerTargets) / sizeof(gLocalPointerTargets[0]))) return;
+    LocalPointerTarget *t = &gLocalPointerTargets[gLocalPointerTargetCount++];
+    t->parser = parser;
+    t->depth = parser->routine_depth;
+    t->base = base;
+    t->owner = NULL;
+    t->ownerDef = NULL;
+}
+
+/* typeDeclaration, after registering `owner`: the pointers just parsed are
+ * part of it. */
+static void ownLocalPointerTargets(Parser *parser, const char *owner, AST *ownerDef) {
+    for (int i = gLocalPointerTargetCount - 1; i >= 0; i--) {
+        LocalPointerTarget *t = &gLocalPointerTargets[i];
+        if (t->parser != parser || t->owner) continue;
+        t->owner = owner ? strdup(owner) : NULL;
+        t->ownerDef = ownerDef;
+    }
+}
+
+static void retargetLocalPointers(Parser *parser, const char *from, const char *to) {
+    for (int i = 0; i < gLocalPointerTargetCount; i++) {
+        LocalPointerTarget *t = &gLocalPointerTargets[i];
+        if (t->parser != parser || t->depth != parser->routine_depth || !t->owner || !t->ownerDef) continue;
+        if (!t->base || !t->base->token || !t->base->token->value || strcasecmp(t->base->token->value, from) != 0) continue;
+        free(t->base->token->value);
+        t->base->token->value = strdup(to);
+        t->base->token->length = strlen(to);
+        insertType(t->owner, t->ownerDef);   /* the table keeps a copy */
+    }
+}
+
 static void popLocalTypeRenames(Parser *parser) {
     while (gLocalTypeRenameCount > 0) {
         LocalTypeRename *r = &gLocalTypeRenames[gLocalTypeRenameCount - 1];
@@ -984,6 +1041,7 @@ static void renameLocalTypeIfHiding(Parser *parser, Token *nameTok) {
     if (!parser || parser->routine_depth <= 0 || !nameTok || !nameTok->value) return;
     if (!lookupType(nameTok->value)) return;
     popLocalTypeRenames(parser);
+    popLocalPointerTargets(parser);
     if (gLocalTypeRenameCount >= (int)(sizeof(gLocalTypeRenames) / sizeof(gLocalTypeRenames[0]))) return;
     char buf[MAX_SYMBOL_LENGTH + 16];
     snprintf(buf, sizeof(buf), "%s$%u", nameTok->value, ++gLocalTypeRenameSerial);
@@ -994,6 +1052,7 @@ static void renameLocalTypeIfHiding(Parser *parser, Token *nameTok) {
     r->to = strdup(buf);
     r->display = nameTok->display ? nameTok->display : strdup(nameTok->value); /* kept for messages */
     if (!nameTok->display) nameTok->display = r->display;
+    retargetLocalPointers(parser, r->from, buf);
     free(nameTok->value);
     nameTok->value = strdup(buf);
     nameTok->length = strlen(nameTok->value);
@@ -3643,6 +3702,22 @@ AST *constDeclaration(Parser *parser) {
         const_eval_result = typed;
     }
 
+    /* A typed integer constant has its declared type: const BigP: QWord =
+     * 9223372036854775783 is unsigned in BigP - 1, not an Int64. */
+    if (type_node && IS_INTLIKE(const_eval_result) && VALUE_TYPE(const_eval_result) != TYPE_BOOLEAN &&
+        VALUE_TYPE(const_eval_result) != TYPE_CHAR && VALUE_TYPE(const_eval_result) != TYPE_ENUM) {
+        if (type_node->var_type == TYPE_UINT64 && VALUE_TYPE(const_eval_result) != TYPE_UINT64) {
+            unsigned long long u = (unsigned long long)AS_INTEGER(const_eval_result);
+            freeValue(&const_eval_result);
+            const_eval_result = makeUInt64(u);
+        } else if (type_node->var_type == TYPE_INT64 && VALUE_TYPE(const_eval_result) != TYPE_INT64 &&
+                   VALUE_TYPE(const_eval_result) != TYPE_UINT64) {
+            long long v = AS_INTEGER(const_eval_result);
+            freeValue(&const_eval_result);
+            const_eval_result = makeInt64(v);
+        }
+    }
+
     // BUG WAS HERE: Do NOT freeToken(cn) here. It is used below.
 
     AST *node = newASTNode(AST_CONST_DECL, cn); // newASTNode makes its own deep copy of 'cn' for node->token
@@ -4455,6 +4530,7 @@ AST *typeDeclaration(Parser *parser) {
     setLeft(node, typeDefNode); // Link the actual type definition (enum, record, etc.)
     // Register the type using the value from the copied token
     insertType(copiedTypeNameToken->value, typeDefNode);
+    ownLocalPointerTargets(parser, copiedTypeNameToken->value, typeDefNode);
     if (typeDefNode && typeDefNode->type == AST_RECORD_TYPE) {
         registerRecordMethods(parser, copiedTypeNameToken->value, typeDefNode);
     }
@@ -7946,6 +8022,7 @@ AST *parsePointerType(Parser *parser) {
         if (lookedUpType) baseVt = lookedUpType->var_type;
     }
     setTypeAST(baseTypeNameNode, baseVt); // Set tentative base type
+    noteLocalPointerTarget(parser, baseTypeNameNode);
 
     eat(parser, parser->current_token->type); // Consume the base type identifier
 

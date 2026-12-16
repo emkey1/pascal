@@ -1,0 +1,114 @@
+program PspecWorkout14;
+{$mode objfpc}{$H+}{$modeswitch advancedrecords}
+{ Fixes from the twelfth doc-fed workout: constant set expressions, a method
+  call with arguments used as a receiver, a typed QWord constant in
+  arithmetic, and a local pointer type declared before the local record it
+  points to, both hiding global types. }
+
+const
+  Digits = ['0'..'9'];
+  HexDigits = Digits + ['a'..'f', 'A'..'F'];
+  Low5 = Digits - ['5'..'9'];
+  Mid = Digits * ['3'..'7'];
+  Small = [1, 2] + [5];
+  BigP: QWord = 9223372036854775783;
+
+type
+  PPair = ^TPair;
+  TPair = record
+    Left, Right: Integer;
+  end;
+  TRect = record
+    l, t, r, b: Integer;
+    function IsEmpty: Boolean;
+    function Intersect(const o: TRect): TRect;
+    function Overlaps(const o: TRect): Boolean;
+  end;
+
+function TRect.IsEmpty: Boolean;
+begin
+  Result := (r <= l) or (b <= t);
+end;
+
+function TRect.Intersect(const o: TRect): TRect;
+begin
+  Result.l := l; if o.l > l then Result.l := o.l;
+  Result.t := t; if o.t > t then Result.t := o.t;
+  Result.r := r; if o.r < r then Result.r := o.r;
+  Result.b := b; if o.b < b then Result.b := o.b;
+end;
+
+function TRect.Overlaps(const o: TRect): Boolean;
+begin
+  Result := not Intersect(o).IsEmpty;
+end;
+
+function Rc(l, t, r, b: Integer): TRect;
+begin
+  Result.l := l; Result.t := t; Result.r := r; Result.b := b;
+end;
+
+function MulMod(a, b, m: QWord): QWord;
+var
+  r: QWord;
+begin
+  r := 0;
+  a := a mod m;
+  while b > 0 do
+  begin
+    if (b and 1) = 1 then
+    begin
+      r := r + a;
+      if r >= m then r := r - m;
+    end;
+    a := a + a;
+    if a >= m then a := a - m;
+    b := b shr 1;
+  end;
+  Result := r;
+end;
+
+procedure UseLocal;
+type
+  PPair = ^TPair;
+  TPair = record
+    Left, Right, Sum: Integer;
+  end;
+var
+  p: PPair;
+begin
+  New(p);
+  p^.Left := 3;
+  p^.Right := 4;
+  p^.Sum := p^.Left + p^.Right;
+  writeln('local sum=', p^.Sum, ' size=', SizeOf(TPair));
+  Dispose(p);
+end;
+
+var
+  c: Char;
+  i: Integer;
+  g: PPair;
+begin
+  for c in 'F0g' do
+    write(c, ':', c in HexDigits, ' ');
+  writeln;
+  for c in Low5 do write(c);
+  write(' ');
+  for c in Mid do write(c);
+  write(' ');
+  for i in Small do write(i);
+  writeln;
+
+  writeln(Rc(0, 0, 4, 3).Overlaps(Rc(2, 1, 6, 5)), ' ', Rc(0, 0, 4, 3).Overlaps(Rc(5, 0, 8, 2)));
+
+  writeln(BigP - 1 + (BigP - 1));
+  writeln(MulMod(BigP - 1, BigP - 1, BigP));
+
+  UseLocal;
+  New(g);
+  g^.Left := 1;
+  g^.Right := 2;
+  writeln('global ', g^.Left + g^.Right, ' size=', SizeOf(TPair));
+  Dispose(g);
+end.

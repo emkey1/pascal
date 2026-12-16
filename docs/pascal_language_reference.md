@@ -172,6 +172,11 @@ const
   GREETING = 'Hello';
 ```
 
+A set constant may be built from others with `+`, `-` and `*`
+(`HexDigits = Digits + ['a'..'f', 'A'..'F']`). A typed constant has its declared
+type in expressions: with `const BigP: QWord = 9223372036854775783`,
+`BigP - 1 + (BigP - 1)` is QWord arithmetic, as in Free Pascal.
+
 A constant may use `High` and `Low` of an enumeration or a standard ordinal type
 (`High(Integer) div 4`); they have Free Pascal's ranges, so `High(LongInt)` is
 2147483647, `High(Int64)` 9223372036854775807 and `High(QWord)`
@@ -703,7 +708,9 @@ branch that never runs (`if false then ...`).
 Types are defined in a `type` block. A routine's own `type` block declares
 types for that routine and the routines nested in it: a local `TVal = Byte`
 hides a global `TVal = Integer` there, and the global one is unchanged
-everywhere else (before and after the routine).
+everywhere else (before and after the routine). A local pointer type may name a
+local type declared after it (`PPair = ^TPair; TPair = record ... end`), and
+points to the local one when it hides an outer type of that name.
 
 * **`record`:**
     ```pascal
@@ -894,7 +901,8 @@ method itself, is called by its bare name too (`Push(x)` is
 `myself^.Push(x)`), as in Free Pascal; a call whose arguments do not fit the
 method (`Assign(f, Name)` in a method of a record that has an `Assign(x)`)
 calls the routine of that name. A method without parameters can be the
-receiver of another call (`Twice.Eval(5)`, `Twice.k`). `Self` is the receiver,
+receiver of another call (`Twice.Eval(5)`, `Twice.k`), and so can one with
+arguments (`not Intersect(o).IsEmpty`). `Self` is the receiver,
 as in Free Pascal's advanced records: `Self.k`, `Self.Twice.Eval(1)`,
 `Dump(Self)`, and `Grow(Self)` for a `var` parameter changes the receiver.
 `myself` keeps the method's receiver
@@ -1273,7 +1281,7 @@ The Pascal front end exposes the PSCAL VM's built-ins, including:
 - `RandSeed` (a Cardinal): a program that names it gets Free Pascal 3.2.2's random numbers. Its `Random`, `Random(N)` and `Randomize` then run fpc's Mersenne Twister, so a seed gives the numbers fpc gives: assigning `RandSeed` restarts the sequence at the next `Random`, `RandSeed` reads back as `not` the seed once a draw has used it (as in fpc, so setting the same seed again restarts it), `Random(N)` with an Int64 or QWord `N` is fpc's 64-bit form, and `Randomize` sets `RandSeed` from the clock. `Inc` and `Dec` work on it; it cannot be passed to a `var` parameter. A program that never names `RandSeed` keeps PSCAL's own generator, and units keep it too. A program that declares its own `RandSeed`, `Random` or `Randomize` keeps its own.
 - Free Pascal's System routines: `Include(S, X)` and `Exclude(S, X)` (the same as `S += [X]` and `S -= [X]`), `Concat(S1, S2, ...)` of strings and characters, `Lo(X)` and `Hi(X)` (the low and high half of `X` by its own size: nibbles of a `Byte`, bytes of a `Word`, words of a 32-bit integer, 32-bit halves of a 64-bit one), `HexStr(Value, Digits)` and `BinStr(Value, Digits)`, `RunError(Code)` (ends the program with status `Code`), and `Assert(Condition [, Message])`, which ends the program with status 227 and the message on standard error when the condition is false and assertions are on (see Comments). `IntToHex(Value, Digits)` comes with SysUtils, loaded on its first use.
 - Typed files: `file of T`, where `T` is a scalar or a record, is binary and open for reading and writing after `Reset` or `Rewrite`, as Free Pascal's default `FileMode` opens it. `Seek(F, N)` moves to element `N` (counting from 0), `FilePos(F)` is the current element and `FileSize(F)` the number of elements. A record is stored field by field: a string field as Free Pascal stores a `ShortString` (a length byte, then the `N` bytes of `string[N]`, or 255 for `string`), an enumeration in 4 bytes and a nested record by its own fields. SysUtils adds `GetTempDir` (`$TMPDIR`, or `/tmp/`, with a trailing delimiter) and `DeleteFile(Name)`, which is False when the file does not exist or cannot be removed. Like `Pred` and `Succ`, `Lo`, `Hi`, `Frac`, `Concat`, `HexStr` and `BinStr` always take arguments, so a variable of one of those names is still the program's own.
-- Memory: `New`, `Dispose`; `GetMem(P, Size)` and `AllocMem` allocate what `P` points to, as `New` does (the size is not used), `GetMem(Size)` gives an untyped pointer to one cell, and `FreeMem(P)` frees it. `FillChar(X, Count, Value)` fills `Count` bytes, which must be a whole number of elements (`SizeOf(a)` fills it all), of an array or record (from `a[i]` on) with the byte pattern `Value`, read back as each element's type. `FillChar(S[I], N, C)` sets N of a string's characters, but a `#0` fill there is refused, since a string cannot hold `#0` (use an array of `Char`). These are cells of the VM, not raw bytes.
+- Memory: `New`, `Dispose` (`Dispose(p)` sets `p` to nil, and every other variable that held the same pointer too, so `q := p; Dispose(p)` leaves `q = nil`; Free Pascal leaves `q` holding the freed address. A copy kept in a record field or array element is not set to nil, and using it is a run-time error, not a read of freed memory. `Dispose` of a pointer already disposed is a run-time error); `GetMem(P, Size)` and `AllocMem` allocate what `P` points to, as `New` does (the size is not used), `GetMem(Size)` gives an untyped pointer to one cell, and `FreeMem(P)` frees it. `FillChar(X, Count, Value)` fills `Count` bytes, which must be a whole number of elements (`SizeOf(a)` fills it all), of an array or record (from `a[i]` on) with the byte pattern `Value`, read back as each element's type. `FillChar(S[I], N, C)` sets N of a string's characters, but a `#0` fill there is refused, since a string cannot hold `#0` (use an array of `Char`). These are cells of the VM, not raw bytes.
 - Bit routines from Free Pascal's System unit, with the width in the name: `BsfByte`/`BsfWord`/`BsfDWord`/`BsfQWord` and the `Bsr` forms (index of the lowest or highest set bit, 255 when none is set), `RolByte` .. `RolQWord` and `RorByte` .. `RorQWord` (rotate by an optional count, 1 by default), `SarShortInt`, `SarSmallInt`, `SarLongInt`, `SarInt64` (arithmetic shift right), `PopCnt` (set bits, at the argument's own width) and `SwapEndian` (byte order reversed, at the argument's own width). `Swap(X)` with one argument is Free Pascal's function: X's two halves exchanged (the bytes of a Word or SmallInt, the words of a LongInt, the dwords of an Int64 or QWord); `Swap(A, B)` with two exchanges two variables.
 - Time: `GetTickCount` and `GetTickCount64` give milliseconds on a monotonic clock, for measuring intervals.
 - Console/text: `GotoXY`, `TextColor`, `TextBackground`, `ClrScr`, `WhereX`, `WhereY`, `ReadKey`.

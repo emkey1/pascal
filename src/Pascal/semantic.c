@@ -1846,6 +1846,12 @@ static AST *pasRewriteBareMethodCalls(AST *node, AST *routine, AST *recordType, 
             if (!(decl && pasDeclInside(decl, routine))) {
                 if (node->type == AST_PROCEDURE_CALL) {
                     setLeft(node, pasMyselfDeref(nodeLine(node)));
+                    /* Intersect(o).IsEmpty: typed as the method's result. */
+                    if (method->type == AST_FUNCTION_DECL && method->right &&
+                        (node->var_type == TYPE_UNKNOWN || node->var_type == TYPE_VOID || !node->type_def)) {
+                        node->var_type = method->right->var_type;
+                        node->type_def = method->right->type_def ? method->right->type_def : method->right;
+                    }
                 } else {
                     AST *call = newASTNode(AST_PROCEDURE_CALL, node->token);
                     setLeft(call, pasMyselfDeref(nodeLine(node)));
