@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ctype.h>
 #include <strings.h>
 
 static PSCAL_THREAD_LOCAL AST *gProgramRoot = NULL;
@@ -3224,6 +3225,386 @@ static void checkClosureEscapes(AST *node) {
  * They used to reach the compiler as they were: a raise in a unit was
  * reported as an unhandled node and did nothing. The caller annotates the
  * unit again afterwards. */
+/* ---- Untyped parameters ----
+ * `procedure P(var x)` (also const, out): x refers to the caller's variable,
+ * whatever its type, as in Free Pascal. The parser declares x a Pointer
+ * passed by value (AST.untyped_param). Here each call passes @arg (an
+ * untyped parameter passed on is already that pointer), and in the body
+ *   T(x)        is the variable viewed as T: T's pointer dereferenced
+ *               (a typecast pointer reads the variable when it is a T, and
+ *               a scalar T over a string's or byte array's bytes, as PT(p)^
+ *               does);
+ *   @x, Addr(x) is that pointer;
+ *   x           as Move's, FillChar's, BlockRead's or BlockWrite's buffer is
+ *               the variable (x^).
+ * Any other use of x is an error, as in Free Pascal, and so is writing
+ * through a const one, or passing something other than a variable. */
+typedef struct {
+    const char *names[64];
+    bool is_const[64];
+    int count;
+} PasUntypedScope;
+
+static int pasUntypedIndex(const PasUntypedScope *sc, AST *n) {
+    if (!sc || !n || n->type != AST_VARIABLE || !n->token || !n->token->value || n->child_count) return -1;
+    for (int i = sc->count - 1; i >= 0; i--) {
+        if (strcasecmp(sc->names[i], n->token->value) == 0) return i;
+    }
+    return -1;
+}
+
+static void pasUntypedError(AST *at, const char *fmt, const char *name) {
+    fprintf(stderr, "L%d: Type error: ", nodeLine(at));
+    fprintf(stderr, fmt, name ? name : "");
+    fprintf(stderr, "\n");
+    pascal_semantic_error_count++;
+}
+
+static bool pasNameIsType(const char *name) {
+    if (!name || !*name) return false;
+    if (lookupProcedure(name)) return false;
+    if (lookupType(name)) return true;
+    VarType vt = lookupBuiltinPascalTypeName(name);
+    return vt != TYPE_UNKNOWN && vt != TYPE_VOID;
+}
+
+/* T(x) for untyped x: (^T)(x)^, through a pointer type registered once per
+ * T as __pas_untyped_ptr_t. */
+static AST *pasUntypedCast(AST *call, AST *x) {
+    const char *tname = call->token->value;
+    char ptrName[300];
+    snprintf(ptrName, sizeof(ptrName), "__pas_untyped_ptr_%s", tname);
+    for (char *c = ptrName; *c; c++) *c = (char)tolower((unsigned char)*c);
+    if (!lookupType(ptrName)) {
+        int line = nodeLine(call);
+        Token *baseTok = newToken(TOKEN_IDENTIFIER, tname, line, 0);
+        AST *base = newASTNode(AST_VARIABLE, baseTok);
+        freeToken(baseTok);
+        AST *known = lookupType(tname);
+        VarType bt = known ? known->var_type : lookupBuiltinPascalTypeName(tname);
+        setTypeAST(base, bt);
+        AST *ptr = newASTNode(AST_POINTER_TYPE, NULL);
+        setRight(ptr, base);
+        setTypeAST(ptr, TYPE_POINTER);
+        insertType(ptrName, ptr);
+        freeAST(ptr);
+    }
+    free(call->token->value);
+    call->token->value = strdup(ptrName);
+    call->token->length = strlen(ptrName);
+    setTypeAST(call, TYPE_POINTER);
+    call->type_def = lookupType(ptrName);
+    (void)x;
+    Token *caret = newToken(TOKEN_CARET, "^", nodeLine(call), 0);
+    AST *deref = newASTNode(AST_DEREFERENCE, caret);
+    freeToken(caret);
+    setLeft(deref, call);
+    return deref;
+}
+
+/* The untyped parameter at the root of T(x).f[i]..., or -1. */
+static int pasUntypedCastRoot(const PasUntypedScope *sc, AST *n) {
+    while (n && (n->type == AST_FIELD_ACCESS || n->type == AST_ARRAY_ACCESS || n->type == AST_DEREFERENCE)) {
+        n = n->left;
+    }
+    if (n && n->type == AST_PROCEDURE_CALL && !n->left && n->child_count == 1 && n->token &&
+        pasNameIsType(n->token->value)) {
+        return pasUntypedIndex(sc, n->children[0]);
+    }
+    return -1;
+}
+
+static bool pasUntypedArgIsVariable(AST *a) {
+    if (!a) return false;
+    switch (a->type) {
+        case AST_VARIABLE:
+        case AST_FIELD_ACCESS:
+        case AST_ARRAY_ACCESS:
+        case AST_DEREFERENCE:
+            return true;
+        case AST_PROCEDURE_CALL:   /* a typecast of a variable */
+            return !a->left && a->child_count == 1 && a->token && pasNameIsType(a->token->value) &&
+                   pasUntypedArgIsVariable(a->children[0]);
+        default:
+            return false;
+    }
+}
+
+static void pasLowerUntypedAt(AST **slot, PasUntypedScope *sc);
+static PSCAL_THREAD_LOCAL const char *gPasUntypedUnit = NULL;  /* the unit being lowered */
+
+/* The declared type of variable `name` as seen at node `at`: a routine's
+ * parameter or local, else the program's. */
+static AST *pasDeclaredVarType(const char *name, AST *at) {
+    for (AST *p = at; p; p = p->parent) {
+        AST *decls = NULL;
+        if (p->type == AST_FUNCTION_DECL || p->type == AST_PROCEDURE_DECL) {
+            for (int i = 0; i < p->child_count; i++) {
+                AST *g = p->children[i];
+                if (!g || g->type != AST_VAR_DECL) continue;
+                for (int j = 0; j < g->child_count; j++) {
+                    AST *v = g->children[j];
+                    if (v && v->token && v->token->value && strcasecmp(v->token->value, name) == 0) return g->right;
+                }
+            }
+            AST *block = (p->type == AST_FUNCTION_DECL) ? p->extra : p->right;
+            decls = (block && block->type == AST_BLOCK && block->child_count > 0) ? block->children[0] : NULL;
+        } else if (p->type == AST_PROGRAM || p->type == AST_UNIT) {
+            decls = getDeclsCompound(p);
+        } else {
+            continue;
+        }
+        for (int i = 0; decls && i < decls->child_count; i++) {
+            AST *g = decls->children[i];
+            if (!g || g->type != AST_VAR_DECL) continue;
+            for (int j = 0; j < g->child_count; j++) {
+                AST *v = g->children[j];
+                if (v && v->token && v->token->value && strcasecmp(v->token->value, name) == 0) return g->right;
+            }
+        }
+    }
+    return NULL;
+}
+
+/* The parameters (VAR_DECL children) a call's arguments meet: a declared
+ * routine's, or those of the routine type of the variable called through. */
+static AST *pasCallParams(AST *call) {
+    Symbol *callee = NULL;
+    if (call->token && call->token->value) {
+        if (call->left) {
+            if (call->left->type == AST_VARIABLE && call->left->token && call->left->token->value) {
+                char q[512];
+                snprintf(q, sizeof(q), "%s.%s", call->left->token->value, call->token->value);
+                callee = lookupProcedure(q);
+            }
+        } else {
+            callee = lookupProcedure(call->token->value);
+            if (!callee && gPasUntypedUnit) {
+                /* inside a unit its own routines are entered as unit.name */
+                char q[512];
+                snprintf(q, sizeof(q), "%s.%s", gPasUntypedUnit, call->token->value);
+                callee = lookupProcedure(q);
+            }
+        }
+    }
+    if (callee && callee->is_alias && callee->real_symbol) callee = callee->real_symbol;
+    if (callee && callee->type_def &&
+        (callee->type_def->type == AST_PROCEDURE_DECL || callee->type_def->type == AST_FUNCTION_DECL)) {
+        return callee->type_def;
+    }
+    if (call->left || !call->token || !call->token->value) return NULL;
+    AST *t = pasDeclaredVarType(call->token->value, call);
+    for (int hops = 0; t && hops < 8 && t->type != AST_PROC_PTR_TYPE; hops++) {
+        AST *next = NULL;
+        if (t->type == AST_TYPE_REFERENCE && t->right) next = t->right;
+        else if (t->type == AST_VARIABLE && t->token && t->token->value) next = lookupType(t->token->value);
+        if (next == t) break;
+        t = next;
+    }
+    if (t && t->type == AST_PROC_PTR_TYPE && t->child_count > 0 && t->children[0]) return t->children[0];
+    return NULL;
+}
+
+/* Whether routine r itself (not one it is nested in) declares name, as a
+ * parameter, variable or constant. */
+static bool pasRoutineOwnsName(AST *r, const char *name) {
+    for (int i = 0; i < r->child_count; i++) {
+        AST *g = r->children[i];
+        if (!g || g->type != AST_VAR_DECL) continue;
+        for (int j = 0; j < g->child_count; j++) {
+            AST *v = g->children[j];
+            if (v && v->token && v->token->value && strcasecmp(v->token->value, name) == 0) return true;
+        }
+    }
+    AST *block = (r->type == AST_FUNCTION_DECL) ? r->extra : r->right;
+    AST *decls = (block && block->type == AST_BLOCK && block->child_count > 0) ? block->children[0] : NULL;
+    for (int i = 0; decls && i < decls->child_count; i++) {
+        AST *g = decls->children[i];
+        if (!g) continue;
+        if (g->type == AST_CONST_DECL) {
+            if (g->token && g->token->value && strcasecmp(g->token->value, name) == 0) return true;
+            continue;
+        }
+        if (g->type != AST_VAR_DECL) continue;
+        for (int j = 0; j < g->child_count; j++) {
+            AST *v = g->children[j];
+            if (v && v->token && v->token->value && strcasecmp(v->token->value, name) == 0) return true;
+        }
+    }
+    return false;
+}
+
+static void pasLowerUntypedKids(AST *n, PasUntypedScope *sc, bool skipChildren) {
+    if (n->left) pasLowerUntypedAt(&n->left, sc);
+    if (n->right && n->type != AST_FIELD_ACCESS) pasLowerUntypedAt(&n->right, sc);
+    if (n->extra) pasLowerUntypedAt(&n->extra, sc);
+    if (skipChildren) return;
+    for (int i = 0; i < n->child_count; i++) {
+        if (n->children[i]) pasLowerUntypedAt(&n->children[i], sc);
+    }
+}
+
+static void pasLowerUntypedAt(AST **slot, PasUntypedScope *sc) {
+    AST *n = *slot;
+    if (!n) return;
+    if (n->type == AST_PROCEDURE_DECL || n->type == AST_FUNCTION_DECL) {
+        PasUntypedScope inner = *sc;
+        /* the routine's own names hide the enclosing routine's */
+        int kept = 0;
+        for (int i = 0; i < inner.count; i++) {
+            if (!pasRoutineOwnsName(n, inner.names[i])) {
+                inner.names[kept] = inner.names[i];
+                inner.is_const[kept] = inner.is_const[i];
+                kept++;
+            }
+        }
+        inner.count = kept;
+        for (int i = 0; i < n->child_count; i++) {
+            AST *g = n->children[i];
+            if (!g || g->type != AST_VAR_DECL || !g->untyped_param) continue;
+            for (int j = 0; j < g->child_count && inner.count < 64; j++) {
+                AST *v = g->children[j];
+                if (!v || !v->token || !v->token->value) continue;
+                inner.names[inner.count] = v->token->value;
+                inner.is_const[inner.count] = g->is_const_param;
+                inner.count++;
+            }
+        }
+        /* the parameters are declarations, not uses */
+        pasLowerUntypedKids(n, &inner, true);
+        return;
+    }
+    if (sc->count == 0) {
+        /* nothing to rewrite here, but calls still pass @arg */
+        if (n->type != AST_PROCEDURE_CALL) {
+            pasLowerUntypedKids(n, sc, false);
+            return;
+        }
+    }
+    if (n->type == AST_ADDR_OF && pasUntypedIndex(sc, n->left) >= 0) {
+        AST *x = n->left;
+        n->left = NULL;
+        x->parent = n->parent;
+        freeAST(n);
+        *slot = x;
+        return;
+    }
+    if (n->type == AST_ASSIGN) {
+        int root = pasUntypedCastRoot(sc, n->left);
+        if (root >= 0 && sc->is_const[root]) {
+            pasUntypedError(n, "'%s' is a const parameter: it cannot be assigned to.", sc->names[root]);
+        }
+    }
+    if (n->type == AST_PROCEDURE_CALL && n->token && n->token->value) {
+        const char *name = n->token->value;
+        /* T(x) */
+        if (!n->left && n->child_count == 1 && pasUntypedIndex(sc, n->children[0]) >= 0 && pasNameIsType(name)) {
+            AST *parent = n->parent;
+            AST *deref = pasUntypedCast(n, n->children[0]);
+            deref->parent = parent;
+            *slot = deref;
+            return;
+        }
+        AST *decl = pasCallParams(n);
+        bool handled[64] = {false};
+        if (decl) {
+            for (int i = 0; i < n->child_count && i < decl->child_count && i < 64; i++) {
+                AST *param = decl->children[i];
+                AST *arg = n->children[i];
+                if (!param || param->type != AST_VAR_DECL || !param->untyped_param || !arg) continue;
+                int ui = pasUntypedIndex(sc, arg);
+                if (ui >= 0) {
+                    /* passed on: already the pointer */
+                    if (sc->is_const[ui] && !param->is_const_param) {
+                        pasUntypedError(arg, "'%s' is a const parameter: it cannot be passed as a var parameter.",
+                                        sc->names[ui]);
+                    }
+                    handled[i] = true;
+                    continue;
+                }
+                if (!pasUntypedArgIsVariable(arg)) {
+                    pasUntypedError(arg, "an untyped parameter of '%s' takes a variable.", name);
+                    handled[i] = true;
+                    continue;
+                }
+                Token *at = newToken(TOKEN_AT, "@", nodeLine(arg), 0);
+                AST *addr = newASTNode(AST_ADDR_OF, at);
+                freeToken(at);
+                setLeft(addr, arg);
+                addr->parent = n;
+                n->children[i] = addr;
+            }
+        } else if (!n->left) {
+            /* Move(src, dst, n), FillChar(x, n, v), BlockRead/BlockWrite(f,
+             * buf, n): the variable itself */
+            int bufs[2] = {-1, -1};
+            int written = -1;
+            if (strcasecmp(name, "move") == 0) { bufs[0] = 0; bufs[1] = 1; written = 1; }
+            else if (strcasecmp(name, "fillchar") == 0) { bufs[0] = 0; written = 0; }
+            else if (strcasecmp(name, "blockread") == 0) { bufs[0] = 1; written = 1; }
+            else if (strcasecmp(name, "blockwrite") == 0) { bufs[0] = 1; }
+            for (int b = 0; b < 2; b++) {
+                int i = bufs[b];
+                if (i < 0 || i >= n->child_count || i >= 64) continue;
+                int ui = pasUntypedIndex(sc, n->children[i]);
+                if (ui < 0) continue;
+                if (i == written && sc->is_const[ui]) {
+                    pasUntypedError(n, "'%s' is a const parameter: it cannot be written to.", sc->names[ui]);
+                }
+                AST *x = n->children[i];
+                Token *caret = newToken(TOKEN_CARET, "^", nodeLine(x), 0);
+                AST *deref = newASTNode(AST_DEREFERENCE, caret);
+                freeToken(caret);
+                setLeft(deref, x);
+                deref->parent = n;
+                n->children[i] = deref;
+                handled[i] = true;
+            }
+        }
+        if (n->left) pasLowerUntypedAt(&n->left, sc);
+        for (int i = 0; i < n->child_count; i++) {
+            if (i < 64 && handled[i]) continue;
+            if (n->children[i]) pasLowerUntypedAt(&n->children[i], sc);
+        }
+        return;
+    }
+    int ui = pasUntypedIndex(sc, n);
+    if (ui >= 0) {
+        const char *x = sc->names[ui];
+        fprintf(stderr,
+                "L%d: Type error: '%s' is an untyped parameter: use it through a typecast such as "
+                "LongInt(%s) or TMyRecord(%s), take @%s, or pass it to Move, FillChar, BlockRead, "
+                "BlockWrite or another untyped parameter.\n",
+                nodeLine(n), x, x, x, x);
+        pascal_semantic_error_count++;
+        return;
+    }
+    pasLowerUntypedKids(n, sc, false);
+}
+
+static bool pasTreeHasUntypedParams(AST *n) {
+    if (!n) return false;
+    if (n->type == AST_VAR_DECL && n->untyped_param) return true;
+    if (pasTreeHasUntypedParams(n->left) || pasTreeHasUntypedParams(n->right) || pasTreeHasUntypedParams(n->extra)) {
+        return true;
+    }
+    for (int i = 0; i < n->child_count; i++) {
+        if (pasTreeHasUntypedParams(n->children[i])) return true;
+    }
+    return false;
+}
+
+static PSCAL_THREAD_LOCAL bool gPasUntypedSeen = false;   /* a unit or the program declares one */
+
+static void pasLowerUntypedParams(AST *root) {
+    if (!root) return;
+    if (pasTreeHasUntypedParams(root)) gPasUntypedSeen = true;
+    if (!gPasUntypedSeen) return;
+    PasUntypedScope sc;
+    sc.count = 0;
+    pasLowerUntypedAt(&root, &sc);
+}
+
 void pascalLowerUnit(AST *unitRoot) {
     if (!unitRoot) {
         return;
@@ -3242,6 +3623,9 @@ void pascalLowerUnit(AST *unitRoot) {
             insertGlobalSymbol("__pas_exc_class", TYPE_STRING, NULL);
         }
     }
+    gPasUntypedUnit = (unitRoot->token && unitRoot->token->value) ? unitRoot->token->value : NULL;
+    pasLowerUntypedParams(unitRoot);
+    gPasUntypedUnit = NULL;
     AST *savedRoot = gDesugarRoot;
     gDesugarRoot = unitRoot;
     AST *lowered = desugarNode(unitRoot, TYPE_VOID, THROW_MODE_RETURN);
@@ -3290,6 +3674,8 @@ void pascalPerformSemanticAnalysis(AST *root) {
             rewriteRandSeedUses(mainBlock, ownRandom);
         }
     }
+    pasLowerUntypedParams(root);
+    gPasUntypedSeen = false;
     gLoweringRoot = root;
     gProgramRoot = desugarNode(root, TYPE_VOID, THROW_MODE_RETURN);
     gLoweringRoot = NULL;

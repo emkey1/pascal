@@ -1,0 +1,3 @@
+L6: Type error: 'x' is a const parameter: it cannot be assigned to.
+L12: Type error: an untyped parameter of 'take' takes a variable.
+Compilation failed with errors.

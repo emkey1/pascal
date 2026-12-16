@@ -1,0 +1,10 @@
+program FpcUntypedParamPlain;
+{ An untyped parameter used without a typecast is refused, as in Free Pascal. }
+procedure Show(var x);
+begin
+  writeln(x);
+end;
+var i: LongInt;
+begin
+  Show(i);
+end.

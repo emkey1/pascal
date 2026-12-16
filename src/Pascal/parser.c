@@ -4115,6 +4115,8 @@ AST *typeSpecifier(Parser *parser, int allowAnonymous) {
             while (parser->current_token && parser->current_token->type != TOKEN_RPAREN) {
                 bool byRef = false;
                 bool isConst = false;
+                bool sawModifier = false;
+                bool untypedParam = false;
 
                 while (parser->current_token) {
                     bool isVarModifier = parser->current_token->type == TOKEN_VAR;
@@ -4131,6 +4133,7 @@ AST *typeSpecifier(Parser *parser, int allowAnonymous) {
                     if (isConstModifier) {
                         isConst = true;
                     }
+                    sawModifier = true;
                     eat(parser, parser->current_token->type);
                 }
 
@@ -4167,20 +4170,30 @@ AST *typeSpecifier(Parser *parser, int allowAnonymous) {
                             addChild(extraNames, newASTNode(AST_VARIABLE, parser->current_token));
                             eat(parser, parser->current_token->type);
                         }
-                        if (!parser->current_token || parser->current_token->type != TOKEN_COLON) {
+                        if (sawModifier && parser->current_token &&
+                            (parser->current_token->type == TOKEN_SEMICOLON ||
+                             parser->current_token->type == TOKEN_RPAREN)) {
+                            untypedParam = true;   /* `var a, b`: untyped */
+                        } else if (!parser->current_token || parser->current_token->type != TOKEN_COLON) {
                             errorParser(parser, "Expected ':' after parameter names");
                             freeAST(extraNames); freeAST(paramDecl); freeAST(paramsList);
                             if (kwTok) freeToken(kwTok);
                             return NULL;
                         }
-                        eat(parser, TOKEN_COLON);
+                        if (!untypedParam) eat(parser, TOKEN_COLON);
                     }
                 }
                 if (!extraNames && tokenIsIdentifierLike(parser->current_token)) {
                     Token* nextTok = peekToken(parser);
                     bool hasNameThenColon = (nextTok && nextTok->type == TOKEN_COLON);
+                    bool untypedName = sawModifier && nextTok &&
+                                       (nextTok->type == TOKEN_SEMICOLON || nextTok->type == TOKEN_RPAREN);
                     if (nextTok) freeToken(nextTok);
-                    if (hasNameThenColon) {
+                    if (untypedName) {
+                        addChild(paramDecl, newASTNode(AST_VARIABLE, parser->current_token));
+                        eat(parser, parser->current_token->type);
+                        untypedParam = true;
+                    } else if (hasNameThenColon) {
                         AST* nameNode = newASTNode(AST_VARIABLE, parser->current_token);
                         if (!nameNode) {
                             freeAST(paramDecl);
@@ -4201,7 +4214,18 @@ AST *typeSpecifier(Parser *parser, int allowAnonymous) {
                     }
                 }
 
-                AST* paramType = typeSpecifier(parser, 1);
+                /* An untyped parameter: a Pointer to the caller's variable,
+                 * as in a routine's parameter list (paramList). */
+                AST* paramType = NULL;
+                if (untypedParam) {
+                    Token *ptrTok = newToken(TOKEN_POINTER, "pointer", parser->current_token->line, 0);
+                    paramType = newASTNode(AST_POINTER_TYPE, ptrTok);
+                    freeToken(ptrTok);
+                    setTypeAST(paramType, TYPE_POINTER);
+                    byRef = false;
+                } else {
+                    paramType = typeSpecifier(parser, 1);
+                }
                 if (!paramType) {
                     if (extraNames) freeAST(extraNames);
                     freeAST(paramDecl);
@@ -4214,8 +4238,8 @@ AST *typeSpecifier(Parser *parser, int allowAnonymous) {
                 paramDecl->type_def = paramType;
                 setTypeAST(paramDecl, paramType->var_type);
                 paramDecl->by_ref = byRef ? 1 : 0;
-
-                (void)isConst;
+                paramDecl->untyped_param = untypedParam;
+                paramDecl->is_const_param = untypedParam && isConst;
 
                 /* A default value, `level: Integer = 1`, under the same rules
                  * as a routine's; a call through a variable of this type that
@@ -4269,6 +4293,8 @@ AST *typeSpecifier(Parser *parser, int allowAnonymous) {
                     more->type_def = moreType;
                     setTypeAST(more, paramType->var_type);
                     more->by_ref = byRef ? 1 : 0;
+                    more->untyped_param = untypedParam;
+                    more->is_const_param = untypedParam && isConst;
                     addChild(paramsList, more);
                 }
                 if (extraNames) { extraNames->child_count = 0; freeAST(extraNames); }
@@ -4870,6 +4896,7 @@ AST *paramList(Parser *parser) {
     while (parser->current_token->type != TOKEN_RPAREN) {
         int byRef = 0;
         bool isConst = false;
+        bool hadModifier = false;
         if (parser->current_token) {
             bool isVarModifier = parser->current_token->type == TOKEN_VAR;
             bool isConstModifier = parser->current_token->type == TOKEN_CONST;
@@ -4880,6 +4907,7 @@ AST *paramList(Parser *parser) {
                 if (isVarModifier || isOutModifier) {
                     byRef = 1;
                 }
+                hadModifier = true;
                 eat(parser, parser->current_token->type);
             }
         }
@@ -4901,8 +4929,26 @@ AST *paramList(Parser *parser) {
             else { break; }
         }
 
-        eat(parser, TOKEN_COLON);
-        AST *originalTypeNode = typeSpecifier(parser, 1); // Parse type ONCE
+        /* An untyped parameter, `var x`, `const x` or `out x` with no type:
+         * a reference to the caller's variable of any type, as in Free
+         * Pascal. It is declared a Pointer passed by value; the semantic
+         * pass makes each call pass @arg and lets the body use x only
+         * through a cast T(x), @x, or as Move's, FillChar's, BlockRead's,
+         * BlockWrite's or another untyped parameter's argument
+         * (pasLowerUntypedParams). */
+        bool untypedParam = false;
+        AST *originalTypeNode = NULL;
+        if (hadModifier && parser->current_token &&
+            (parser->current_token->type == TOKEN_SEMICOLON || parser->current_token->type == TOKEN_RPAREN)) {
+            untypedParam = true;
+            Token *ptrTok = newToken(TOKEN_POINTER, "pointer", parser->current_token->line, 0);
+            originalTypeNode = newASTNode(AST_POINTER_TYPE, ptrTok);
+            freeToken(ptrTok);
+            setTypeAST(originalTypeNode, TYPE_POINTER);
+        } else {
+            eat(parser, TOKEN_COLON);
+            originalTypeNode = typeSpecifier(parser, 1); // Parse type ONCE
+        }
         if (!originalTypeNode) { errorParser(parser, "Failed to parse type specifier in parameter list"); freeAST(group); freeAST(compound); return NULL; }
 
         setTypeAST(group, originalTypeNode->var_type); // Optional: set type on temp group
@@ -4980,8 +5026,10 @@ AST *paramList(Parser *parser) {
 
             // Ensure the VAR_DECL reflects the array nature of the parameter
             param_decl->var_type = typeNodeCopy->var_type;
-            param_decl->by_ref = byRef;
+            param_decl->by_ref = untypedParam ? 0 : byRef;
             param_decl->is_const_param = isConst;
+            param_decl->untyped_param = untypedParam;
+            param_decl->children[0]->untyped_param = untypedParam;
             if (typeNodeCopy->var_type == TYPE_ARRAY) {
                 param_decl->var_type = TYPE_ARRAY;
             }
@@ -5796,14 +5844,30 @@ AST *statement(Parser *parser) {
                     proc_call_node_to_use->child_count = 0;
                     proc_call_node_to_use->child_capacity = 0;
                 }
-                if (has_args && parser->current_token &&
+                /* LongInt(x) := v, TRec(x).a := v, TArr(x)[i] := v: an
+                 * assignment to a typecast variable (an untyped parameter's
+                 * usual use). */
+                bool castTarget = false;
+                if (has_args && parser->current_token && proc_call_node_to_use &&
+                    !proc_call_node_to_use->left && proc_call_node_to_use->child_count == 1 &&
+                    proc_call_node_to_use->token && proc_call_node_to_use->token->value &&
+                    !lookupProcedure(proc_call_node_to_use->token->value) &&
+                    (lookupType(proc_call_node_to_use->token->value) ||
+                     (lookupBuiltinPascalTypeName(proc_call_node_to_use->token->value) != TYPE_UNKNOWN &&
+                      lookupBuiltinPascalTypeName(proc_call_node_to_use->token->value) != TYPE_VOID))) {
+                    TokenType tt = parser->current_token->type;
+                    castTarget = tt == TOKEN_ASSIGN || tt == TOKEN_PLUS_EQUAL || tt == TOKEN_MINUS_EQUAL ||
+                                 tt == TOKEN_MUL_EQUAL || tt == TOKEN_SLASH_EQUAL || tt == TOKEN_PERIOD ||
+                                 tt == TOKEN_LBRACKET;
+                }
+                if (!castTarget && has_args && parser->current_token &&
                     (parser->current_token->type == TOKEN_PERIOD ||
                      parser->current_token->type == TOKEN_LPAREN)) {
                     pascalApplyDefaultArguments(parser, proc_call_node_to_use);
                     node = parseStatementCallChain(parser, proc_call_node_to_use);
                     break;
                 }
-                if (has_args && parser->current_token && parser->current_token->type == TOKEN_CARET) {
+                if (has_args && parser->current_token && (castTarget || parser->current_token->type == TOKEN_CARET)) {
                     /* PWord(@b[i])^ := v: a typecast (or a call) dereferenced
                      * and assigned to. */
                     AST *target = parsePostfixSelectors(parser, proc_call_node_to_use);
@@ -7989,12 +8053,21 @@ AST *factor(Parser *parser) {
     } else if (initialTokenType == TOKEN_POINTER) {
         /* Pointer(x), a cast: of a pointer, or of an integer to carry. */
         Token *name = newToken(TOKEN_IDENTIFIER, "__pas_to_pointer", initialToken->line, initialToken->column);
+        Token *ptrWord = copyToken(initialToken);
         eat(parser, TOKEN_POINTER);
         if (!parser->current_token || parser->current_token->type != TOKEN_LPAREN) {
+            /* the type's name itself: SizeOf(Pointer) */
             freeToken(name);
-            errorParser(parser, "Expected ( after Pointer in an expression");
-            return newASTNode(AST_NOOP, NULL);
+            free(ptrWord->value);
+            ptrWord->value = strdup("pointer");
+            ptrWord->length = 7;
+            ptrWord->type = TOKEN_IDENTIFIER;
+            AST *typeName = newASTNode(AST_VARIABLE, ptrWord);
+            freeToken(ptrWord);
+            setTypeAST(typeName, TYPE_POINTER);
+            return typeName;
         }
+        freeToken(ptrWord);
         eat(parser, TOKEN_LPAREN);
         AST *inner = expression(parser);
         if (!inner || inner->type == AST_NOOP || !parser->current_token ||

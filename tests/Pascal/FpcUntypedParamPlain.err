@@ -1,0 +1,2 @@
+L5: Type error: 'x' is an untyped parameter: use it through a typecast such as LongInt(x) or TMyRecord(x), take @x, or pass it to Move, FillChar, BlockRead, BlockWrite or another untyped parameter.
+Compilation failed with errors.

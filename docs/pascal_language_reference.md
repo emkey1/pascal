@@ -747,6 +747,39 @@ a by-value one is the routine's own copy, also of a dynamic array, so writing
 to it leaves the caller's array as it was. (A parameter of a named dynamic
 array type, `a: TIntArray`, shares the caller's array, as in Free Pascal.)
 
+An untyped parameter, `var x`, `const x` or `out x` with no type, refers to
+the caller's variable whatever its type, as in Free Pascal. A call passes a
+variable (not a constant or an expression). Inside the routine `x` is used
+only through a typecast, `LongInt(x)`, `TRec(x).a`, `TA(x)[i]` (to read or,
+unless it is `const`, to assign), through `@x`, or as the buffer argument of
+`Move`, `FillChar`, `BlockRead` or `BlockWrite`, or passed on to another
+untyped parameter. Any other use is a compile error, and so is assigning
+through a `const` one. A procedure or function type may declare untyped
+parameters too (`TCmp = function(var a, b): Boolean`).
+
+```pascal
+procedure SwapBytes(var a, b; n: Integer);
+var t: array[0..255] of Byte;
+begin
+  Move(a, t, n); Move(b, a, n); Move(t, b, n);
+end;
+
+function Sum32(const buf; count: LongInt): LongInt;
+var k: LongInt;
+begin
+  Result := 0;
+  for k := 0 to count - 1 do Result := Result + TLongArray(buf)[k];
+end;
+```
+
+A typecast views the variable as it is: `LongInt(x)` reads a `LongInt`
+variable, and a scalar type read over a byte array or a string's characters
+takes their bytes, as a typecast pointer does. PSCAL keeps other values as
+values, so viewing a `LongInt` as a `Single`, or a record as a different
+record type, is a runtime error rather than a reinterpretation of its bits.
+`Move` between variables of different kinds (a `LongInt` into a byte array, a
+record into a buffer and back) copies their bytes as `SizeOf` lays them out.
+
 A routine is declared once in its scope; there is no overloading. A second
 procedure or function of the same name in the same scope is a compile error
 naming both lines. A `forward` declaration followed by its body, and a unit's

@@ -1,0 +1,13 @@
+program FpcUntypedParamConst;
+{ A const untyped parameter cannot be assigned to, and an untyped
+  parameter takes a variable, as in Free Pascal. }
+procedure Put(const x);
+begin
+  LongInt(x) := 3;
+end;
+procedure Take(var x);
+begin
+end;
+begin
+  Take(5);
+end.

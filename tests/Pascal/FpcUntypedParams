@@ -1,0 +1,72 @@
+program FpcUntypedParams;
+{ Untyped parameters, `var x`, `const x` and `out x` with no type, as in
+  Free Pascal: x is the caller's variable, whatever its type, used through a
+  typecast T(x), @x, or as Move's, FillChar's, BlockRead's, BlockWrite's or
+  another untyped parameter's argument. Also Move between values of
+  different kinds, which moves their bytes. }
+{$mode objfpc}
+type
+  TRec = record a: LongInt; b: Byte; end;
+  TA = array[0..99] of LongInt;
+  TPt = record x, y: LongInt; end;
+  TCmp = function(var a, b): Boolean;
+var
+  i, j, k: LongInt;
+  x, y: TRec;
+  arr: array[0..3] of LongInt;
+  bytes: array[0..7] of Byte;
+  p: ^LongInt;
+  pt: TPt;
+  f: file;
+  c: TCmp;
+  bb: array[0..3] of Byte;
+
+procedure SwapBytes(var a, b; n: Integer);
+var t: array[0..255] of Byte;
+begin Move(a, t, n); Move(b, a, n); Move(t, b, n); end;
+
+procedure Zero(out x; n: Integer); begin FillChar(x, n, 0); end;
+procedure Inc1(var v); begin LongInt(v) := LongInt(v) + 1; end;
+procedure Pass(var v); begin Inc1(v); end;
+procedure ViaVar(var v: LongInt); begin Pass(v); end;
+procedure SetRec(var r); begin TRec(r).a := 42; TRec(r).b := 7; end;
+function Peek(const v): LongInt; begin Result := LongInt(v); end;
+function AddrOf(var v): Pointer; begin Result := @v; end;
+procedure Save(const buf; n: Integer); begin BlockWrite(f, buf, n); end;
+procedure Load(var buf; n: Integer); begin BlockRead(f, buf, n); end;
+function Sum32(const buf; count: LongInt): LongInt;
+var n: LongInt;
+begin Result := 0; for n := 0 to count - 1 do Result := Result + TA(buf)[n]; end;
+procedure Twice(var a; n: LongInt);
+var m: LongInt;
+begin for m := 0 to n - 1 do TA(a)[m] := TA(a)[m] * 2; end;
+procedure Flip(const src; var dst);
+begin TPt(dst).x := TPt(src).y; TPt(dst).y := TPt(src).x; end;
+procedure Outer(var v);
+  procedure Inner; begin LongInt(v) := 99; end;
+begin Inner; end;
+function LessInt(var a, b): Boolean; begin Result := LongInt(a) < LongInt(b); end;
+
+begin
+  i := 1; j := 2; SwapBytes(i, j, SizeOf(i)); writeln(i, ' ', j);
+  x.a := 5; x.b := 6; y.a := 7; y.b := 8; SwapBytes(x, y, SizeOf(x)); writeln(x.a, ' ', y.b);
+  Zero(x, SizeOf(x)); writeln(x.a, ' ', x.b);
+  i := 1; Pass(i); ViaVar(i); writeln(i);
+  arr[1] := 5; Pass(arr[1]); writeln(arr[1]);
+  SetRec(y); writeln(y.a, ' ', y.b);
+  writeln(Peek(j));
+  p := AddrOf(i); p^ := 77; writeln(i);
+  Assign(f, 'fpc_untyped_params.tmp'); Rewrite(f, 1); Save(y, SizeOf(y)); Close(f);
+  Reset(f, 1); FillChar(x, SizeOf(x), 0); Load(x, SizeOf(x)); Close(f); Erase(f);
+  writeln(x.a, ' ', x.b);
+  for k := 0 to 3 do arr[k] := k + 1;
+  writeln(Sum32(arr, 4));
+  Twice(arr, 4); writeln(arr[0], ' ', arr[3]);
+  pt.x := 3; pt.y := 9; Flip(pt, pt); writeln(pt.x, ' ', pt.y);
+  bytes[0] := 1; bytes[1] := 2; writeln(Peek(bytes));
+  i := 7; Outer(i); writeln(i);
+  i := 3; j := 5; writeln(LessInt(i, j));
+  c := @LessInt; writeln(c(j, i));
+  i := $04030201; Move(i, bb, 4); writeln(bb[0], ' ', bb[3]);
+  writeln(SizeOf(Pointer));
+end.
