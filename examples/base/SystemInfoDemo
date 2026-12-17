@@ -1,0 +1,91 @@
+#!/usr/bin/env pascal
+program SystemInfoDemo;
+{ SystemInfo describes the machine so a program can size its work to it.
+
+  SystemInfo() returns every fact as key=value lines. SystemInfo('key') returns
+  one value as a string, or '' for a key this machine does not have (a second
+  GPU, a CPU model the system does not name). The keys are listed in
+  docs/pscal_vm_builtins.md.
+
+  This program prints what it found, then the plan a parallel job would make
+  from it: how many worker threads, how much memory each may take, whether to
+  use the GPU, and how to place the workers on NUMA nodes. }
+
+{ A value as a number; 0 when the key is missing. }
+function Num(const key: string): integer;
+var
+  n, code: integer;
+begin
+  Val(SystemInfo(key), n, code);
+  if code <> 0 then n := 0;
+  Num := n;
+end;
+
+{ 'cpu.type.' + 2 + 'cores' -> 'cpu.type.2.cores' }
+function Key(const prefix: string; i: integer; const field: string): string;
+begin
+  Key := prefix + IntToStr(i) + '.' + field;
+end;
+
+var
+  i, workers, perWorkerMb, gpus, nodes: integer;
+
+begin
+  writeln('Machine');
+  writeln('  system   : ', SystemInfo('os'), ' on ', SystemInfo('arch'));
+  if SystemInfo('cpu.model') <> '' then
+    writeln('  CPU      : ', SystemInfo('cpu.model'));
+  writeln('  cores    : ', Num('cpu.physical'), ' (', Num('cpu.logical'), ' threads)');
+  for i := 0 to Num('cpu.types') - 1 do
+    writeln('             ', Num(Key('cpu.type.', i, 'cores')), ' ',
+            SystemInfo(Key('cpu.type.', i, 'name')), ' (',
+            SystemInfo(Key('cpu.type.', i, 'class')), ')');
+  writeln('  memory   : ', Num('memory.mb'), ' MB, ', Num('memory.available.mb'), ' MB free');
+
+  gpus := Num('gpu.count');
+  for i := 0 to gpus - 1 do
+  begin
+    write('  GPU ', i, '    : ', SystemInfo(Key('gpu.', i, 'name')), ', ',
+          Num(Key('gpu.', i, 'cores')), ' cores, ', Num(Key('gpu.', i, 'memory.mb')), ' MB');
+    if SystemInfo(Key('gpu.', i, 'unified')) = '1' then
+      writeln(' shared with the CPU')
+    else
+      writeln;
+  end;
+
+  nodes := Num('numa.nodes');
+  writeln('  NUMA     : ', nodes, ' node(s)');
+
+  { One worker per performance core. Efficiency cores are slower, so a job that
+    splits its work evenly would wait on them; leave them to the rest of the
+    system. A machine that names no kinds of core counts all of them. }
+  workers := Num('cpu.performance');
+  if workers < 1 then workers := Num('cpu.logical');
+  if workers < 1 then workers := 1;
+
+  { Take at most half of the memory free now, shared among the workers.
+    memory.available.mb is read again at every call, so ask just before
+    allocating. }
+  perWorkerMb := Num('memory.available.mb') div 2 div workers;
+
+  writeln;
+  writeln('Plan');
+  writeln('  workers  : ', workers, ', one per performance core');
+  if Num('cpu.efficiency') > 0 then
+    writeln('  leave    : ', Num('cpu.efficiency'), ' efficiency cores for the rest of the system');
+  writeln('  memory   : up to ', perWorkerMb, ' MB per worker');
+  if (gpus > 0) and (Num('gpu.0.cores') > 0) then
+    writeln('  GPU      : offload the heavy loops to ', SystemInfo('gpu.0.name'))
+  else
+    writeln('  GPU      : none found, everything on the CPU');
+  if nodes > 1 then
+  begin
+    { Memory on another node is slower to reach: keep each group of workers
+      on its own node's CPUs and allocate from there. }
+    for i := 0 to nodes - 1 do
+      writeln('  node ', i, '   : workers on CPUs ', SystemInfo(Key('numa.', i, 'cpus')),
+              ', ', Num(Key('numa.', i, 'memory.mb')), ' MB local');
+  end
+  else
+    writeln('  NUMA     : one node, no placement needed');
+end.
