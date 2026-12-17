@@ -1,0 +1,108 @@
+program SystemInfoTest;
+{ SystemInfo: every line is key=value, the counts agree with each other, and a key
+  given alone returns that line's value. The values are the machine's, so only how
+  they fit together is checked. }
+var
+  { The whole text runs past a ShortString's 255 characters. }
+  info: AnsiString;
+  line, key, value, os: string;
+  p, eq, logical, physical, perf, eff, types, typeCores, i, gpus: integer;
+  ok: boolean;
+
+function Num(const k: string): integer;
+var code, n: integer;
+begin
+  Val(SystemInfo(k), n, code);
+  if code <> 0 then
+  begin
+    writeln('not a number: ', k, '=', SystemInfo(k));
+    halt(1);
+  end;
+  Num := n;
+end;
+
+begin
+  ok := true;
+  info := SystemInfo();
+  if (Length(info) = 0) or (info[Length(info)] = #10) then
+  begin
+    writeln('SystemInfo() is empty or ends in a line break');
+    halt(1);
+  end;
+  while Length(info) > 0 do
+  begin
+    p := Pos(#10, info);
+    if p = 0 then p := Length(info) + 1;
+    line := Copy(info, 1, p - 1);
+    Delete(info, 1, p);
+    eq := Pos('=', line);
+    if eq < 2 then
+    begin
+      writeln('not key=value: [', line, ']');
+      ok := false;
+    end
+    else
+    begin
+      key := Copy(line, 1, eq - 1);
+      value := Copy(line, eq + 1, Length(line));
+      { The free memory changes from one call to the next. }
+      if (key <> 'memory.available.mb') and (SystemInfo(key) <> value) then
+      begin
+        writeln('SystemInfo(''', key, ''') is [', SystemInfo(key), '], the line says [', value, ']');
+        ok := false;
+      end;
+    end;
+  end;
+
+  os := SystemInfo('os');
+  if (os <> 'macos') and (os <> 'ios') and (os <> 'linux') then
+  begin
+    writeln('os=', os);
+    ok := false;
+  end;
+  logical := Num('cpu.logical');
+  physical := Num('cpu.physical');
+  perf := Num('cpu.performance');
+  eff := Num('cpu.efficiency');
+  types := Num('cpu.types');
+  if (logical < 1) or (physical < 1) or (physical > logical) then
+  begin
+    writeln('cpu.logical=', logical, ' cpu.physical=', physical);
+    ok := false;
+  end;
+  if types > 0 then
+  begin
+    typeCores := 0;
+    for i := 0 to types - 1 do
+      typeCores := typeCores + Num('cpu.type.' + IntToStr(i) + '.cores');
+    if (perf + eff <> typeCores) or (typeCores <> physical) then
+    begin
+      writeln('performance ', perf, ' + efficiency ', eff, ', the types have ', typeCores,
+              ', physical ', physical);
+      ok := false;
+    end;
+  end;
+  if perf < 1 then
+  begin
+    writeln('cpu.performance=', perf);
+    ok := false;
+  end;
+  gpus := Num('gpu.count');
+  if gpus < 0 then ok := false;
+  if (Num('memory.mb') < 1) or (Num('memory.available.mb') > Num('memory.mb')) then
+  begin
+    writeln('memory.mb=', SystemInfo('memory.mb'), ' memory.available.mb=', SystemInfo('memory.available.mb'));
+    ok := false;
+  end;
+  if Num('numa.nodes') < 1 then
+  begin
+    writeln('numa.nodes=', SystemInfo('numa.nodes'));
+    ok := false;
+  end;
+  if SystemInfo('no.such.key') <> '' then
+  begin
+    writeln('a missing key gave [', SystemInfo('no.such.key'), ']');
+    ok := false;
+  end;
+  if ok then writeln('ok') else halt(1);
+end.
