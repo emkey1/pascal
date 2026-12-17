@@ -1,0 +1,54 @@
+program ThreadSpawnCapturesVarParam;
+{ A spawned closure writes through a VAR parameter of the routine that
+  spawned it, and that routine returns before the worker runs. The closure
+  must reach the caller's array itself, not the returning routine's slot. }
+type
+  TIntArr = array of Integer;
+
+var
+  data, src: TIntArr;
+  round, k, bad: Integer;
+
+procedure Fill(var dst: TIntArr; const a: TIntArr; lo, hi: Integer);
+var
+  k: Integer;
+begin
+  for k := lo to hi do
+    dst[k] := a[k] * 2;
+end;
+
+function Start(var dst: TIntArr; const a: TIntArr; lo, hi: Integer): Integer;
+begin
+  Start := spawn(procedure
+                 begin
+                   Fill(dst, a, lo, hi);
+                 end);
+end;
+
+procedure ParFill(const a: TIntArr; var dst: TIntArr);
+var
+  t: Integer;
+  tids: array[0..3] of Integer;
+begin
+  SetLength(dst, 16);
+  for t := 0 to 3 do
+    tids[t] := Start(dst, a, t * 4, t * 4 + 3);
+  for t := 0 to 3 do
+    join tids[t];
+end;
+
+begin
+  SetLength(src, 16);
+  for k := 0 to 15 do
+    src[k] := k + 1;
+  bad := 0;
+  for round := 1 to 300 do
+  begin
+    SetLength(data, 0);
+    ParFill(src, data);
+    for k := 0 to 15 do
+      if data[k] <> (k + 1) * 2 then Inc(bad);
+  end;
+  WriteLn('wrong elements: ', bad);
+  WriteLn('last: ', data[0], ' ', data[15]);
+end.
