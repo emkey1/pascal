@@ -473,6 +473,10 @@ int runProgram(const char *source, const char *programName, const char *displayN
                             /* Ctrl-C or a kill: stopped, not failed. */
                             overall_success_status = false;
                             interrupted = true;
+                        } else if (vmRunWasDenied(vm)) {
+                            /* A --deny refusal: its one line is the report, not a crash. */
+                            overall_success_status = false;
+                            runerror_status = vmPascalExitStatus(vm);
                         } else {
                             fprintf(stderr, "--- VM execution Failed (%s) ---\n",
                                     result_vm == INTERPRET_RUNTIME_ERROR ? "Runtime Error" : "Compile Error (VM stage)");
@@ -952,6 +956,9 @@ static int pascalRunBundle(PscalBundle *bundle, int argc, char *argv[]) {
                 status = 128 + SIGINT;
             } else if (result == INTERPRET_OK) {
                 status = EXIT_SUCCESS;
+            } else if (vmRunWasDenied(vm)) {
+                /* A --deny refusal: its one line is the report, not a crash. */
+                if (vmPascalExitStatus(vm) > 0) status = vmPascalExitStatus(vm) & 0xFF;
             } else {
                 fprintf(stderr, "--- VM execution Failed (%s) ---\n",
                         result == INTERPRET_RUNTIME_ERROR ? "Runtime Error" : "Compile Error (VM stage)");
