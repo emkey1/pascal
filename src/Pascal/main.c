@@ -25,6 +25,7 @@
 #include "compiler/bytecode_link.h"
 #include "compiler/compiler.h"
 #include "compiler/explore.h"
+#include "vm/step.h"
 #include "core/cache.h"
 #include "core/bundle.h"
 #include "symbol/symbol.h"
@@ -173,6 +174,8 @@ const char *PASCAL_USAGE =
     "     --dump-bytecode-only        Dump compiled bytecode and exit (no execution).\n"
     "     --explore=FILE              Write every step of the compile to FILE as JSON (tokens, trees,\n"
     "                                 bytecode; \"-\" for standard output) and exit (no execution).\n"
+    "     --step=FILE                 Write the VM's state to FILE as JSON before each instruction it stops at.\n"
+    "     --step-from=FILE            Take how far to go next from FILE: step, line, over, out, run, ...\n"
     "     --dump-ext-builtins         List extended builtin inventory and exit.\n"
     "     --no-cache                  Compile fresh; neither read nor write cached bytecode.\n"
     "     --native                    Translate the program to C, compile it with the system C compiler\n"
@@ -491,15 +494,18 @@ int runProgram(const char *source, const char *programName, const char *displayN
                         } else if (source && strstr(source, "trace on")) {
                             vm->trace_head_instructions = 16;
                         }
+                        bool step_ready = pscalStepAttach(vm);
 #if defined(PSCAL_TARGET_IOS)
                         pascalInstallSigint(vm);
 #endif
                         if (s_native_flag && !gPscalOptDisabled && vm->trace_head_instructions <= 0) {
                             vmNativePrepare(&chunk, procedure_table, verbose_flag != 0);
                         }
-                        InterpretResult result_vm =
+                        InterpretResult result_vm = !step_ready ? INTERPRET_COMPILE_ERROR :
                             interpretBytecode(vm, &chunk, globalSymbols, constGlobalSymbols, procedure_table, 0);
-                        if (result_vm == INTERPRET_OK && !vmRunWasInterrupted(vm)) {
+                        if (!step_ready) { /* Said why above. */
+                            overall_success_status = false;
+                        } else if (result_vm == INTERPRET_OK && !vmRunWasInterrupted(vm)) {
                             overall_success_status = true;
                         } else if (vmRunWasInterrupted(vm)) {
                             /* Ctrl-C or a kill: stopped, not failed. */
@@ -659,6 +665,7 @@ int PSCAL_PASCAL_ENTRY_SYMBOL(int argc, char *argv[]) {
     char *bundle_default_out = NULL;
     s_bundle_out = NULL;
     s_explore_out = NULL;
+    pscalStepReset();
     const char *sourceFile = NULL;
     const char *programName = argv[0]; // Default program name to executable name
     int pscal_params_start_index = 0; // Will be set after source file is identified
@@ -689,6 +696,8 @@ int PSCAL_PASCAL_ENTRY_SYMBOL(int argc, char *argv[]) {
             dump_bytecode_only_flag = 1;
         } else if (strncmp(argv[i], "--explore=", 10) == 0) {
             s_explore_out = argv[i] + 10;
+            no_cache_flag = 1;
+        } else if (pscalStepOption(argv[i])) {
             no_cache_flag = 1;
         } else if (strcmp(argv[i], "--dump-ext-builtins") == 0) {
             dump_ext_builtins_flag = 1;
