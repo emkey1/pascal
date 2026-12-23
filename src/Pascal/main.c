@@ -24,6 +24,7 @@
 #include "compiler/bytecode.h"
 #include "compiler/bytecode_link.h"
 #include "compiler/compiler.h"
+#include "compiler/explore.h"
 #include "core/cache.h"
 #include "core/bundle.h"
 #include "symbol/symbol.h"
@@ -50,6 +51,7 @@ static PSCAL_THREAD_LOCAL int s_vm_trace_head = 0;
 /* --bundle: where the program goes as one executable; NULL to run it. */
 static PSCAL_THREAD_LOCAL const char *s_bundle_out = NULL;
 static PSCAL_THREAD_LOCAL int s_native_flag = 0;
+static PSCAL_THREAD_LOCAL const char *s_explore_out = NULL;
 /* --build: a bundle that also carries the program translated to C. */
 static PSCAL_THREAD_LOCAL int s_build_flag = 0;
 
@@ -169,6 +171,8 @@ const char *PASCAL_USAGE =
     "     --dump-ast-json             Dump AST to JSON and exit.\n"
     "     --dump-bytecode             Dump compiled bytecode before execution.\n"
     "     --dump-bytecode-only        Dump compiled bytecode and exit (no execution).\n"
+    "     --explore=FILE              Write every step of the compile to FILE as JSON (tokens, trees,\n"
+    "                                 bytecode; \"-\" for standard output) and exit (no execution).\n"
     "     --dump-ext-builtins         List extended builtin inventory and exit.\n"
     "     --no-cache                  Compile fresh; neither read nor write cached bytecode.\n"
     "     --native                    Translate the program to C, compile it with the system C compiler\n"
@@ -256,6 +260,28 @@ static void noteProgramInclude(const char *path, void *ctx) {
     free(canonical);
 }
 
+/* The source's tokens, for --explore: the parser takes its own as it goes. */
+static void exploreTokens(const char *source) {
+    Lexer lexer;
+    initLexer(&lexer, source);
+    pscalExploreTokensBegin();
+    for (;;) {
+        Token *token = getNextToken(&lexer);
+        if (!token) break;
+        bool last = token->type == TOKEN_EOF;
+        if (!last) {
+            int at = pscalExploreOffset(token->line, token->column);
+            /* A string's place is after its opening quote. */
+            int quote = token->type == TOKEN_STRING_CONST && at > 0 && source[at - 1] == '\'' ? 1 : 0;
+            pscalExploreToken(token->line, token->column - quote, at - quote, (int)lexer.pos - at + quote,
+                              tokenTypeToString(token->type));
+        }
+        freeToken(token);
+        if (last) break;
+    }
+    pscalExploreTokensEnd();
+}
+
 int runProgram(const char *source, const char *programName, const char *displayName,
                const char *frontend_path,
                int dump_ast_json_flag, int dump_bytecode_flag, int dump_bytecode_only_flag,
@@ -316,6 +342,7 @@ int runProgram(const char *source, const char *programName, const char *displayN
     if (parser.current_token) { freeToken(parser.current_token); parser.current_token = NULL; }
 
     if (GlobalAST && GlobalAST->type == AST_PROGRAM) {
+        pscalExploreTree("parsed", GlobalAST);
         annotateTypes(GlobalAST, NULL, GlobalAST);
         bool initial_annotation_had_errors = pascal_semantic_error_count > 0;
         // Reset semantic error count so we don't double-count the same errors from the initial annotation pass
@@ -325,6 +352,7 @@ int runProgram(const char *source, const char *programName, const char *displayN
         int semantic_errors_before = pascal_semantic_error_count;
         pascalPerformSemanticAnalysis(GlobalAST);
         bool semantic_errors_increased = pascal_semantic_error_count > semantic_errors_before;
+        pscalExploreTree("checked", GlobalAST);
         if ((initial_annotation_had_errors ||
              pascal_semantic_error_count > 0 ||
              pascal_parser_error_count > 0 ||
@@ -339,6 +367,7 @@ int runProgram(const char *source, const char *programName, const char *displayN
             overall_success_status = true;
         } else {
             GlobalAST = optimizePascalAST(GlobalAST);
+            pscalExploreTree("optimized", GlobalAST);
             const char **dep_array = NULL;
             int dep_count = 0;
             if (parser.dependency_paths) {
@@ -443,7 +472,10 @@ int runProgram(const char *source, const char *programName, const char *displayN
             if (bundle_written) {
                 /* Written, or the reason reported, above: nothing runs. */
             } else if (compilation_ok_for_vm) {
-                if (dump_bytecode_only_flag) {
+                if (pscalExploreActive()) {
+                    pscalExploreCode(&chunk, procedure_table);
+                    overall_success_status = true;
+                } else if (dump_bytecode_only_flag) {
                     overall_success_status = true;
                 } else {
                     VM *vm = (VM *)calloc(1, sizeof(VM));
@@ -503,6 +535,8 @@ int runProgram(const char *source, const char *programName, const char *displayN
         fprintf(stderr, "Failed to build Program AST for JSON dump.\n");
         overall_success_status = false;
     }
+
+    pscalExploreClose(overall_success_status);
 
     // No local stderr capture/restore here.
 
@@ -624,6 +658,7 @@ int PSCAL_PASCAL_ENTRY_SYMBOL(int argc, char *argv[]) {
     const char *bundle_out = NULL;
     char *bundle_default_out = NULL;
     s_bundle_out = NULL;
+    s_explore_out = NULL;
     const char *sourceFile = NULL;
     const char *programName = argv[0]; // Default program name to executable name
     int pscal_params_start_index = 0; // Will be set after source file is identified
@@ -652,6 +687,9 @@ int PSCAL_PASCAL_ENTRY_SYMBOL(int argc, char *argv[]) {
         } else if (strcmp(argv[i], "--dump-bytecode-only") == 0) {
             dump_bytecode_flag = 1;
             dump_bytecode_only_flag = 1;
+        } else if (strncmp(argv[i], "--explore=", 10) == 0) {
+            s_explore_out = argv[i] + 10;
+            no_cache_flag = 1;
         } else if (strcmp(argv[i], "--dump-ext-builtins") == 0) {
             dump_ext_builtins_flag = 1;
         } else if (strcmp(argv[i], "--prune-cache") == 0) {
@@ -863,8 +901,12 @@ int PSCAL_PASCAL_ENTRY_SYMBOL(int argc, char *argv[]) {
     }
 
     // Call runProgram
-    int result = runProgram(effective_source, programName, display_source, argv[0], dump_ast_json_flag,
+    int result = EXIT_FAILURE;
+    if (!s_explore_out || pscalExploreOpen(s_explore_out, "pascal", display_source, effective_source)) {
+        if (s_explore_out) exploreTokens(effective_source);
+        result = runProgram(effective_source, programName, display_source, argv[0], dump_ast_json_flag,
                             dump_bytecode_flag, dump_bytecode_only_flag, no_cache_flag, verbose_flag);
+    }
 
     // Restore stderr and conditionally replay
     if (capture_stderr) {
