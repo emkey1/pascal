@@ -1,0 +1,40 @@
+program TypedConstantTypes;
+{ A constant declared with a type has that type, in the program and in a routine. }
+type
+  TReal = double;
+  TFlt = single;
+const
+  ga: double = 3; gb: single = 0.1; gc: TReal = 7; gd: TFlt = 2; ge: currency = 1.5; gf: qword = 5; gg: byte = 7;
+
+procedure Show(r: double);
+begin
+  write(r:0:3, ' ');
+end;
+
+procedure InRoutine;
+const
+  a: double = 3; b: single = 0.1; c: TReal = 7; d: TFlt = 2; e: currency = 1.5; f: qword = 5; g: byte = 7;
+  h: double = 1 + 2; i: single = 1152921573326323713; j: currency = 922337203685477.5807;
+
+  procedure Inner;
+  const a: single = 1;
+  begin
+    writeln(a / 3:0:17, ' ', c, ' ', sizeof(a));
+  end;
+
+begin
+  writeln(a, ' ', b, ' ', c, ' ', d, ' ', e, ' ', f, ' ', g);
+  writeln(sizeof(a), ' ', sizeof(b), ' ', sizeof(c), ' ', sizeof(d), ' ', sizeof(e), ' ', sizeof(f), ' ', sizeof(g));
+  writeln(a:0:2, ' ', a / 7:0:15, ' ', b * 3:0:15, ' ', b = 0.1, ' ', f - 6 > 0);
+  writeln(h:0:1, ' ', trunc(i), ' ', j);
+  Show(a); Show(d); Show(h); writeln;
+  Inner;
+end;
+
+begin
+  writeln(ga, ' ', gb, ' ', gc, ' ', gd, ' ', ge, ' ', gf, ' ', gg);
+  writeln(sizeof(ga), ' ', sizeof(gb), ' ', sizeof(gc), ' ', sizeof(gd), ' ', sizeof(ge), ' ', sizeof(gf), ' ', sizeof(gg));
+  writeln(ga:0:2, ' ', ga / 7:0:15, ' ', gb * 3:0:15, ' ', gb = 0.1, ' ', gf - 6 > 0);
+  Show(ga); Show(gd); writeln;
+  InRoutine;
+end.

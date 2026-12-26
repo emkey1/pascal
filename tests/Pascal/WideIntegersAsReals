@@ -1,0 +1,49 @@
+program WideIntegersAsReals;
+{ An integer beside a real is made that real's type first, and rounded once.
+  Above 2^53 (Double) or 2^24 (Single) that shows. }
+type
+  TRec = record f: single end;
+const
+  c: single = 1152921573326323713;
+  ca: array[0..1] of single = (1152921573326323713, 0.5);
+  cs = 1.0 * 1152921573326323713;
+var
+  s, g: single; i, j: int64; u: qword; d, small: double;
+  r: TRec; a: array[1..2] of single; p: ^single;
+
+function Takes(x: single): single;
+begin Takes := x end;
+
+function Gives(n: int64): single;
+begin Gives := n end;
+
+function LocalOf(n: int64): single;
+var x: single;
+begin x := n; x := x + 1; LocalOf := x end;
+
+begin
+  i := 1152921573326323713;
+  u := 9223372586610589697;
+  j := 9007199254740993;
+  s := 0;
+  writeln(trunc(s + i), ' ', trunc(s - i), ' ', trunc(i - s));
+  s := 1;
+  d := s * u; writeln(d = 9223373136366403584.0);
+  d := u / s; writeln(d = 9223373136366403584.0);
+  g := i; writeln(trunc(g));
+  s := i; writeln(trunc(s));
+  s := u; writeln(s = 9223373136366403584.0);
+  a[1] := i; writeln(trunc(a[1]));
+  r.f := i; writeln(trunc(r.f));
+  p := @s; p^ := i; writeln(trunc(s));
+  writeln(trunc(Takes(i)), ' ', trunc(Gives(i)), ' ', trunc(LocalOf(i)));
+  writeln(trunc(single(i)), ' ', sizeof(single(i)));
+  writeln(trunc(c), ' ', trunc(ca[0]), ' ', trunc(cs));
+  d := 9007199254740992.0;
+  writeln(trunc(d - j), ' ', trunc(j - d), ' ', trunc(d * 1 - j));
+  writeln(d = j, ' ', d < j);
+  writeln(j / 3:0:3);
+  small := 0.0001220703125000001;
+  small := small + 1;
+  writeln(small:0:17);
+end.

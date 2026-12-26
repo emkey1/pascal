@@ -229,7 +229,8 @@ const
 A set constant may be built from others with `+`, `-` and `*`
 (`HexDigits = Digits + ['a'..'f', 'A'..'F']`). A typed constant has its declared
 type in expressions: with `const BigP: QWord = 9223372036854775783`,
-`BigP - 1 + (BigP - 1)` is QWord arithmetic, as in Free Pascal.
+`BigP - 1 + (BigP - 1)` is QWord arithmetic, as in Free Pascal, and
+`X: Double = 3` is a real.
 
 A constant may use `High` and `Low` of an enumeration or a standard ordinal type
 (`High(Integer) div 4`); they have Free Pascal's ranges, so `High(LongInt)` is
@@ -343,10 +344,11 @@ The target is an integer type (`ShortInt`, `SmallInt`, `Integer`, `LongInt`,
 `Int64`, `Byte`, `Word`, `Cardinal`, `QWord` and their other spellings), `Char`,
 `Boolean`, a real type or one of the program's enumerated types. The value is
 an ordinal (integer, `Char`, `Boolean` or enumerated); a real type also takes
-any number. A real does not cast to an ordinal type: `Integer(3.7)` is a
+any number, and `Single(d)` rounds it to a Single. A real does not cast to an ordinal type: `Integer(3.7)` is a
 compile error, and `Trunc` or `Round` says which way to round. A string is not
 cast either: `StrToInt` and `IntToStr` convert it. A typecast takes exactly one
-value and is a value itself, not something to assign to.
+value and is a value itself, not something to assign to. A constant may use one
+(`Tenth = Single(0.1)`).
 
 ### **Statements**
 
