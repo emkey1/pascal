@@ -15,12 +15,14 @@
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <errno.h>
 #include <string.h>
 #include <math.h>
 #include <strings.h>
 #include <limits.h>
 #include <stdint.h>
 #include "common/path_virtualization.h"
+#include "common/stack_guard.h"
 
 /* The program or a unit it loads names SysUtils in a uses clause: its
  * runtime errors are exceptions, as in Free Pascal (__pas_sysutils_on at the
@@ -93,6 +95,7 @@ static AST *parseStatementListUntil(Parser *parser, TokenType terminator, const 
 static AST *parseStatementListUntilEither(Parser *parser, TokenType terminatorA, TokenType terminatorB, const char *contextName);
 static void errorParserAt(int line, int column, const char *msg);
 static void errorParserHere(Parser *parser, const char *msg);
+static void refuseDeepNesting(Parser *parser);
 static char *parseUsesUnitName(Parser *parser);
 static AST *tryStatement(Parser *parser);
 static AST *parseAnonymousSpawnProcedure(Parser *parser);
@@ -134,6 +137,16 @@ static void noteIncludedFile(const char *path, void *ctx) {
     appendDependencyPath((Parser *)ctx, path);
 }
 
+/* The text of a unit that was found; the program ends here when it cannot be read. */
+static char *readUnitFile(const char *path) {
+    char *text = pscalReadTextFile(path, NULL);
+    if (!text) {
+        fprintf(stderr, "Error reading unit file '%s': %s.\n", path, strerror(errno));
+        pascalParseStop();
+    }
+    return text;
+}
+
 /* A unit's {$I file} includes, found beside the unit; each file read joins the
  * dependency list so the bytecode cache sees a change to it. Returns the text
  * to parse (buf itself when there was nothing to include). */
@@ -167,12 +180,12 @@ static AST *cloneBuiltinTypeNode(VarType type, int line) {
 
     Token *type_tok = newToken(TOKEN_IDENTIFIER, type_name, line, 0);
     if (!type_tok) {
-        EXIT_FAILURE_HANDLER();
+        pascalParseStop();
     }
     AST *type_node = newASTNode(AST_TYPE_IDENTIFIER, type_tok);
     if (!type_node) {
         freeToken(type_tok);
-        EXIT_FAILURE_HANDLER();
+        pascalParseStop();
     }
     setTypeAST(type_node, type);
     freeToken(type_tok);
@@ -486,6 +499,7 @@ static bool parserValueShadowsFunction(Parser *parser, AST *identifierNode) {
 
 /* The variable or constant declaration a bare name refers to here, or NULL. */
 static AST *valueDeclInSection(AST *decls, const char *name) {
+    if (astNoRoomFor(decls)) return NULL;
     for (int i = 0; decls && i < decls->child_count; ++i) {
         AST *decl = decls->children[i];
         if (!decl) continue;
@@ -548,7 +562,7 @@ static AST *resolveStaticArrayType(AST *t) {
  * They become the array's declared bounds. */
 static void parserFoldStaticArrayBounds(Parser *parser, AST **slot) {
     AST *node = slot ? *slot : NULL;
-    if (!node) return;
+    if (!node || astNoRoomFor(node)) return;
     if (node->type == AST_PROCEDURE_CALL && !node->left && node->token && node->token->value &&
         node->child_count == 1 && node->children[0] && node->children[0]->type == AST_VARIABLE &&
         node->children[0]->token && node->children[0]->token->value) {
@@ -744,7 +758,7 @@ static AST *labelDeclarationBlock(Parser *parser) {
         Token *label_copy = copyToken(parser->current_token);
         if (!label_copy && parser->current_token) {
             freeAST(list);
-            EXIT_FAILURE_HANDLER();
+            pascalParseStop();
         }
 
         TokenType label_type = parser->current_token->type;
@@ -783,6 +797,7 @@ static AST *labelDeclarationBlock(Parser *parser) {
 }
 
 AST *declarations(Parser *parser, bool in_interface) {
+    refuseDeepNesting(parser);
 #ifdef DEBUG
     fprintf(stderr, "[DEBUG declarations] ENTER. Current token: %s ('%s')\n",
             parser->current_token ? tokenTypeToString(parser->current_token->type) : "NULL_TOKEN",
@@ -811,7 +826,7 @@ AST *declarations(Parser *parser, bool in_interface) {
         if (parser->current_token == NULL) {
             fprintf(stderr, "Parser error: Unexpected end of file in declarations block.\n");
             fflush(stderr); // Ensure message is printed
-            // EXIT_FAILURE_HANDLER(); // Or allow graceful exit if preferred
+            // pascalParseStop(); // Or allow graceful exit if preferred
             break; // Exit the while(1) loop
         }
 
@@ -1069,7 +1084,7 @@ void eatInternal(Parser *parser, TokenType type) {
     if (parser->current_token == NULL) { // Should not happen if called correctly
         fprintf(stderr, "Parser error in eatInternal: current_token is NULL. Expected %s.\n", tokenTypeToString(type));
         fflush(stderr);
-        EXIT_FAILURE_HANDLER(); // This is a critical internal error
+        pascalParseStop(); // This is a critical internal error
     }
 
     if (parser->current_token->type == type ||
@@ -1481,6 +1496,7 @@ AST *parseArrayType(Parser *parser) {
         node->children = indexList->children;
         node->child_count = indexList->child_count;
         node->child_capacity = indexList->child_capacity;
+        astTakeDepth(node, indexList);
         for (int i = 0; i < node->child_count; ++i) {
             if (node->children[i]) {
                 node->children[i]->parent = node;
@@ -1510,6 +1526,7 @@ static void adoptRoutineParameters(AST *routine, AST *params) {
         routine->children = params->children;
         routine->child_count = params->child_count;
         routine->child_capacity = params->child_capacity;
+        astTakeDepth(routine, params);
         for (int i = 0; i < routine->child_count; i++) {
             if (routine->children[i]) {
                 routine->children[i]->parent = routine;
@@ -1538,7 +1555,7 @@ static Token *parseQualifiedRoutineName(Parser *parser, const char *missingNameE
 
     Token *qualified = copyToken(parser->current_token);
     if (!qualified) {
-        EXIT_FAILURE_HANDLER();
+        pascalParseStop();
     }
 
     size_t currentLen = qualified->value ? strlen(qualified->value) : 0;
@@ -1561,7 +1578,7 @@ static Token *parseQualifiedRoutineName(Parser *parser, const char *missingNameE
         char *newValue = realloc(qualified->value, newLen + 1);
         if (!newValue) {
             freeToken(qualified);
-            EXIT_FAILURE_HANDLER();
+            pascalParseStop();
         }
 
         newValue[currentLen] = '.';
@@ -1591,7 +1608,7 @@ static AST *parseInterfaceMethod(Parser *parser, bool isFunction) {
     Token *originalName = parser->current_token;
     Token *copiedName = copyToken(originalName);
     if (!copiedName) {
-        EXIT_FAILURE_HANDLER();
+        pascalParseStop();
     }
 
     eat(parser, originalName->type);
@@ -1677,7 +1694,7 @@ static AST *parseInterfaceMethod(Parser *parser, bool isFunction) {
 static AST *parseRecordFieldDecl(Parser *parser) {
     AST *fieldDecl = newASTNode(AST_VAR_DECL, NULL);
     if (!fieldDecl) {
-        EXIT_FAILURE_HANDLER();
+        pascalParseStop();
     }
 
     while (1) {
@@ -1923,6 +1940,7 @@ static void recordDuplicateMembers(AST *rec) {
 }
 
 static bool parseRecordMembers(Parser *parser, AST *recordNode, TokenType terminator, int *slotCursor) {
+    refuseDeepNesting(parser);
     while (parser->current_token && parser->current_token->type != terminator) {
         if (parser->current_token->type == TOKEN_SEMICOLON) {
             eat(parser, TOKEN_SEMICOLON);
@@ -2005,7 +2023,7 @@ static void registerRecordMethodPrototype(Parser *parser, const char *recordName
 
     AST *methodCopy = copyAST(method);
     if (!methodCopy) {
-        EXIT_FAILURE_HANDLER();
+        pascalParseStop();
     }
 
     methodCopy->is_forward_decl = true;
@@ -2017,7 +2035,7 @@ static void registerRecordMethodPrototype(Parser *parser, const char *recordName
         char *qualifiedName = malloc(qualifiedLen + 1);
         if (!qualifiedName) {
             freeAST(methodCopy);
-            EXIT_FAILURE_HANDLER();
+            pascalParseStop();
         }
 
         memcpy(qualifiedName, recordName, recordLen);
@@ -2286,29 +2304,7 @@ static void parseUnitUsesClause(Parser *parser_for_this_unit, int recursion_dept
 
             appendDependencyPath(parser_for_this_unit, nested_unit_path);
 
-            char *unit_source_buffer = NULL;
-            FILE *nested_file = fopen(nested_unit_path, "r");
-            if (nested_file) {
-                fseek(nested_file, 0, SEEK_END);
-                long nested_fsize = ftell(nested_file);
-                rewind(nested_file);
-                unit_source_buffer = malloc(nested_fsize + 1);
-                if (!unit_source_buffer) { fclose(nested_file); free(nested_unit_path); EXIT_FAILURE_HANDLER(); }
-                size_t bytes_read = fread(unit_source_buffer, 1, nested_fsize, nested_file);
-                if (bytes_read != (size_t)nested_fsize) {
-                    fprintf(stderr, "Error reading unit file '%s'.\n", nested_unit_path);
-                    free(unit_source_buffer);
-                    fclose(nested_file);
-                    free(nested_unit_path);
-                    EXIT_FAILURE_HANDLER();
-                }
-                unit_source_buffer[nested_fsize] = '\0';
-                fclose(nested_file);
-            } else {
-                fprintf(stderr, "Error opening unit file '%s'.\n", nested_unit_path);
-                free(nested_unit_path);
-                EXIT_FAILURE_HANDLER();
-            }
+            char *unit_source_buffer = readUnitFile(nested_unit_path);
             unit_source_buffer = expandUnitIncludes(unit_source_buffer, nested_unit_path, parser_for_this_unit);
             free(nested_unit_path);
 
@@ -2361,7 +2357,12 @@ static void parseUnitUsesClause(Parser *parser_for_this_unit, int recursion_dept
 }
 
 AST *unitParser(Parser *parser_for_this_unit, int recursion_depth, const char* unit_name_being_parsed, BytecodeChunk* chunk) {
-    if (recursion_depth > MAX_RECURSION_DEPTH) { /* error */ EXIT_FAILURE_HANDLER(); }
+    if (recursion_depth > MAX_UNIT_DEPTH) {
+        char message[96];
+        snprintf(message, sizeof(message), "units use one another more than %d deep", MAX_UNIT_DEPTH);
+        errorParserHere(parser_for_this_unit, message);
+    }
+    refuseDeepNesting(parser_for_this_unit);
     parser_for_this_unit->current_routine = NULL;
 
     Token* unit_keyword_token_copy = copyToken(parser_for_this_unit->current_token);
@@ -2433,7 +2434,7 @@ void errorParser(Parser *parser, const char *msg) {
             line, column, msg,
             parser->current_token ? tokenTypeToString(parser->current_token->type) : "EOF");
     pascal_parser_error_count++;
-    EXIT_FAILURE_HANDLER();
+    pascalParseStop();
 }
 
 // errorParser at an explicit position, for errors whose cause is not the
@@ -2441,7 +2442,7 @@ void errorParser(Parser *parser, const char *msg) {
 static void errorParserAt(int line, int column, const char *msg) {
     fprintf(stderr, "Parser error at line %d, column %d: %s\n", line, column, msg);
     pascal_parser_error_count++;
-    EXIT_FAILURE_HANDLER();
+    pascalParseStop();
 }
 
 // errorParser for messages that already name the current token, where the
@@ -2450,6 +2451,13 @@ static void errorParserHere(Parser *parser, const char *msg) {
     int line, column;
     currentTokenPosition(parser, &line, &column);
     errorParserAt(line, column, msg);
+}
+
+/* Asked by every function that a program's nesting goes through. */
+static void refuseDeepNesting(Parser *parser) {
+    if (pscalStackLow()) {
+        errorParserHere(parser, PSCAL_NESTED_TOO_DEEPLY);
+    }
 }
 
 // Reports an ELSE found where a statement, or the separator after one, was
@@ -2520,7 +2528,7 @@ void addProcedure(Parser *parser, AST *proc_decl_ast_original, const char* unit_
     char *name_for_table = strdup(proc_name_original); // Start with a copy
     if (!name_for_table) {
         fprintf(stderr, "Memory allocation error for name_for_table in addProcedure\n");
-        EXIT_FAILURE_HANDLER();
+        pascalParseStop();
     }
     // Convert name_for_table to lowercase for consistent lookup
     for (int i = 0; name_for_table[i]; i++) {
@@ -2538,7 +2546,7 @@ void addProcedure(Parser *parser, AST *proc_decl_ast_original, const char* unit_
         if (!mangled_name) {
             fprintf(stderr, "Malloc failed for mangled_name in addProcedure\n");
             free(name_for_table);
-            EXIT_FAILURE_HANDLER();
+            pascalParseStop();
         }
         int chars_written = snprintf(mangled_name, required_size, "%s.%s",
                                              unit_context_name_param_for_addproc, name_for_table);
@@ -2553,7 +2561,7 @@ void addProcedure(Parser *parser, AST *proc_decl_ast_original, const char* unit_
                     chars_written, required_size);
             free(mangled_name); // Free the buffer allocated for mangled_name
             free(name_for_table); // Free the original name_for_table
-            EXIT_FAILURE_HANDLER(); // Or handle error more gracefully
+            pascalParseStop(); // Or handle error more gracefully
         }
         free(name_for_table); // Free the previously strdup'd name
         name_for_table = mangled_name; // Use the new mangled name
@@ -2639,7 +2647,7 @@ void addProcedure(Parser *parser, AST *proc_decl_ast_original, const char* unit_
     if (!sym) {
         fprintf(stderr, "Memory allocation error in addProcedure for Symbol struct\n");
         free(name_for_table);
-        EXIT_FAILURE_HANDLER();
+        pascalParseStop();
     }
 
     sym->name = name_for_table; // name_for_table is already a strdup'd and potentially mangled copy
@@ -2650,7 +2658,7 @@ void addProcedure(Parser *parser, AST *proc_decl_ast_original, const char* unit_
         fprintf(stderr, "Critical Error: copyAST failed for procedure '%s'. Heap corruption likely.\n", sym->name);
         if (sym->name) free(sym->name);
         free(sym);
-        EXIT_FAILURE_HANDLER();
+        pascalParseStop();
     }
 
     // Ensure parameter declarations in the copied AST retain full array type information
@@ -2723,7 +2731,7 @@ void addProcedure(Parser *parser, AST *proc_decl_ast_original, const char* unit_
         if (sym->name) free(sym->name);
         if (sym->type_def) freeAST(sym->type_def);
         free(sym);
-        EXIT_FAILURE_HANDLER();
+        pascalParseStop();
     }
     
     // Optional Debug Print
@@ -2870,29 +2878,7 @@ static void pascalLoadProgramUnit(Parser *main_parser, const char *unit_name, By
 
     appendDependencyPath(main_parser, unit_file_path);
 
-    char* unit_source_buffer = NULL;
-    FILE *unit_file = fopen(unit_file_path, "r");
-    if(unit_file) {
-        fseek(unit_file, 0, SEEK_END);
-        long fsize = ftell(unit_file);
-        rewind(unit_file);
-        unit_source_buffer = malloc(fsize + 1);
-        if (!unit_source_buffer) { fclose(unit_file); free(unit_file_path); EXIT_FAILURE_HANDLER(); }
-        size_t bytes_read = fread(unit_source_buffer, 1, fsize, unit_file);
-        if (bytes_read != (size_t)fsize) {
-            fprintf(stderr, "Error reading unit file '%s'.\n", unit_file_path);
-            free(unit_source_buffer);
-            fclose(unit_file);
-            free(unit_file_path);
-            EXIT_FAILURE_HANDLER();
-        }
-        unit_source_buffer[fsize] = '\0';
-        fclose(unit_file);
-    } else {
-        fprintf(stderr, "Error opening unit file '%s'.\n", unit_file_path);
-        free(unit_file_path);
-        EXIT_FAILURE_HANDLER();
-    }
+    char* unit_source_buffer = readUnitFile(unit_file_path);
     unit_source_buffer = expandUnitIncludes(unit_source_buffer, unit_file_path, main_parser);
     free(unit_file_path);
 
@@ -2942,7 +2928,25 @@ static void pascalLoadProgramUnit(Parser *main_parser, const char *unit_name, By
 static AST *buildProgramASTAfterHeader(Parser *main_parser, BytecodeChunk* chunk,
                                       Token *copiedProgToken, AST *prog_name_node);
 
+static AST *buildProgram(Parser *main_parser, BytecodeChunk* chunk);
+
+/* NULL after an error, which has been reported. What had been read by then is not freed. */
 AST *buildProgramAST(Parser *main_parser, BytecodeChunk* chunk) {
+    jmp_buf after_error;
+    if (setjmp(after_error)) {
+        return NULL;
+    }
+    pascalParseStopAt(&after_error);
+    AST *program = buildProgram(main_parser, chunk);
+    int too_deep = astTooDeepLine(program);
+    if (too_deep) {
+        errorParserAt(too_deep, 1, PSCAL_NESTED_TOO_DEEPLY);
+    }
+    pascalParseStopAt(NULL);
+    return program;
+}
+
+static AST *buildProgram(Parser *main_parser, BytecodeChunk* chunk) {
     gJoinIsName = false;
     gSpawnIsName = false;
     pascalResetLoadedUnits();
@@ -2961,12 +2965,12 @@ AST *buildProgramAST(Parser *main_parser, BytecodeChunk* chunk) {
         return buildProgramASTAfterHeader(main_parser, chunk, progTok, nameNode);
     }
     Token *copiedProgToken = copyToken(main_parser->current_token);
-    if (!copiedProgToken && main_parser->current_token) { /* Malloc error check */ EXIT_FAILURE_HANDLER(); }
+    if (!copiedProgToken && main_parser->current_token) { /* Malloc error check */ pascalParseStop(); }
     DEBUG_PRINT("buildProgramAST: About to eat PROGRAM. Current: %s ('%s')\n", main_parser->current_token ? tokenTypeToString(main_parser->current_token->type) : "NULL_TOKEN_TYPE", main_parser->current_token && main_parser->current_token->value ? main_parser->current_token->value : "NULL_TOKEN_VALUE");
     eat(main_parser, TOKEN_PROGRAM);
 
     Token *progNameCopied = copyToken(main_parser->current_token);
-    if (!progNameCopied && main_parser->current_token) { /* Malloc error check */ freeToken(copiedProgToken); EXIT_FAILURE_HANDLER(); }
+    if (!progNameCopied && main_parser->current_token) { /* Malloc error check */ freeToken(copiedProgToken); pascalParseStop(); }
     DEBUG_PRINT("buildProgramAST: About to eat IDENTIFIER (prog name). Current: %s ('%s')\n", main_parser->current_token ? tokenTypeToString(main_parser->current_token->type) : "NULL_TOKEN_TYPE", main_parser->current_token && main_parser->current_token->value ? main_parser->current_token->value : "NULL_TOKEN_VALUE");
     eat(main_parser, TOKEN_IDENTIFIER);
 
@@ -3117,7 +3121,7 @@ static AST *buildProgramASTAfterHeader(Parser *main_parser, BytecodeChunk* chunk
 }
 
 static bool initTakesAddress(AST *n) {
-    if (!n) return false;
+    if (!n || astNoRoomFor(n)) return false;
     if (n->type == AST_ADDR_OF) return true;
     if (initTakesAddress(n->left) || initTakesAddress(n->right)) return true;
     for (int i = 0; i < n->child_count; i++) if (initTakesAddress(n->children[i])) return true;
@@ -3156,6 +3160,7 @@ static AST *initRecordFieldType(AST *rec, const char *name) {
  * variable's initializer, one element and one field at a time. False when
  * the initializer has a shape this does not take apart. */
 static bool buildInitAssignments(AST *target, AST *init, AST *type, AST *out) {
+    if (astNoRoomFor(init)) return false;
     AST *t = resolveInitType(type);
     if (t && t->type == AST_ARRAY_TYPE && init && init->type == AST_ARRAY_LITERAL &&
         t->child_count == 1 && t->children[0] && t->children[0]->type != AST_SUBRANGE) {
@@ -3263,6 +3268,7 @@ static bool buildInitAssignments(AST *target, AST *init, AST *type, AST *out) {
  * compiled. A typed constant is writable storage in Free Pascal, so it
  * becomes a variable. */
 static void moveAddressInitializers(AST *decls, AST *prelude) {
+    if (astNoRoomFor(decls)) return;
     for (int i = 0; decls && i < decls->child_count; i++) {
         AST *d = decls->children[i];
         if (!d) continue;
@@ -3310,6 +3316,7 @@ AST *block(Parser *parser) {
             comp_stmt->children = prelude->children;
             comp_stmt->child_count = prelude->child_count;
             comp_stmt->child_capacity = prelude->child_capacity;
+            astTakeDepth(comp_stmt, prelude);
             for (int k = 0; k < comp_stmt->child_count; k++) comp_stmt->children[k]->parent = comp_stmt;
             prelude->children = NULL;
             prelude->child_count = prelude->child_capacity = 0;
@@ -3405,6 +3412,7 @@ AST *procedureDeclaration(Parser *parser, bool in_interface) {
             node->children = params->children;
             node->child_count = params->child_count;
             node->child_capacity = params->child_capacity;
+            astTakeDepth(node, params);
             for(int i=0; i < node->child_count; i++) {
                 if(node->children[i]) node->children[i]->parent = node;
             }
@@ -3472,7 +3480,7 @@ AST *procedureDeclaration(Parser *parser, bool in_interface) {
 // src/Pascal/parser.c
 
 static bool pascalInitHoldsRecord(AST *init) {
-    if (!init) return false;
+    if (!init || astNoRoomFor(init)) return false;
     if (init->type == AST_RECORD_LITERAL) return true;
     if (init->type != AST_ARRAY_LITERAL) return false;
     for (int i = 0; i < init->child_count; i++) {
@@ -3779,6 +3787,7 @@ AST *constDeclaration(Parser *parser) {
 
 AST *typeSpecifier(Parser *parser, int allowAnonymous) {
     AST *node = NULL;
+    refuseDeepNesting(parser);
     // *** Store the token TYPE and the initial token pointer at the start ***
     TokenType initialTokenType = parser->current_token ? parser->current_token->type : TOKEN_UNKNOWN;
     Token *initialToken = parser->current_token; // Store for potential use if needed (e.g., for RECORD, basic types)
@@ -3921,7 +3930,7 @@ AST *typeSpecifier(Parser *parser, int allowAnonymous) {
             if (strcasecmp(initialToken->value, kFpcTypeAliases[i][0]) != 0) continue;
             shortString = (i == 3);
             char *plain = strdup(kFpcTypeAliases[i][1]);
-            if (!plain) { EXIT_FAILURE_HANDLER(); }
+            if (!plain) { pascalParseStop(); }
             free(initialToken->value);
             initialToken->value = plain;
             initialToken->length = strlen(plain);
@@ -4323,7 +4332,7 @@ AST *typeSpecifier(Parser *parser, int allowAnonymous) {
         // Use initialToken for newASTNode calls
         char *typeName = initialToken->value; // Use value from initialToken
         char *typeNameCopy = strdup(typeName);
-        if (!typeNameCopy) { /* Malloc error */ EXIT_FAILURE_HANDLER(); }
+        if (!typeNameCopy) { /* Malloc error */ pascalParseStop(); }
 
         if (strcasecmp(typeNameCopy, "string") == 0) {
             node = newASTNode(AST_VARIABLE, initialToken); // Use initialToken
@@ -4441,7 +4450,7 @@ AST *parseEnumDefinition(Parser *parser, Token* enumTypeNameToken) {
         Token *copiedValueToken = copyToken(originalValueToken); // <<< COPY
         if (!copiedValueToken) {
              fprintf(stderr, "Memory allocation failed in parseEnumDefinition (copyToken)\n");
-             EXIT_FAILURE_HANDLER();
+             pascalParseStop();
         }
         // ---
 
@@ -4501,7 +4510,7 @@ AST *typeDeclaration(Parser *parser) {
     if (!copiedTypeNameToken) {
         // Handle memory allocation error from copyToken if necessary
         fprintf(stderr, "Memory allocation failed in typeDeclaration (copyToken)\n");
-        EXIT_FAILURE_HANDLER();
+        pascalParseStop();
     }
     // ---
 
@@ -4595,7 +4604,7 @@ AST *varDeclaration(Parser *parser, bool isGlobal /* Not used here, but kept */)
     while (currentTokenIsIdentifierLike(parser)) {
         // Pass current_token directly to newASTNode, which handles copying.
         AST *varNode = newASTNode(AST_VARIABLE, parser->current_token);
-        if (!varNode) { /* Malloc error */ freeAST(groupNode); EXIT_FAILURE_HANDLER(); }
+        if (!varNode) { /* Malloc error */ freeAST(groupNode); pascalParseStop(); }
 
         // Eat the token *after* it has been copied by newASTNode.
         eat(parser, parser->current_token->type);
@@ -4658,14 +4667,14 @@ AST *varDeclaration(Parser *parser, bool isGlobal /* Not used here, but kept */)
     // 3. Create final VAR_DECL nodes, creating COPIES of type nodes for each
     for (int i = 0; i < groupNode->child_count; ++i) {
         AST *var_decl_node = newASTNode(AST_VAR_DECL, NULL);
-        if (!var_decl_node) { /* Malloc check */ freeAST(groupNode); freeAST(initNode); freeAST(finalCompoundNode); EXIT_FAILURE_HANDLER(); }
+        if (!var_decl_node) { /* Malloc check */ freeAST(groupNode); freeAST(initNode); freeAST(finalCompoundNode); pascalParseStop(); }
         // var_type will be set after copying the type node.
 
         // Transfer the name node (AST_VARIABLE) from groupNode
         var_decl_node->child_count = 1;
         var_decl_node->child_capacity = 1;
         var_decl_node->children = malloc(sizeof(AST*));
-        if (!var_decl_node->children) { /* error handling */ freeAST(groupNode); freeAST(originalTypeNode); freeAST(var_decl_node); freeAST(finalCompoundNode); EXIT_FAILURE_HANDLER(); }
+        if (!var_decl_node->children) { /* error handling */ freeAST(groupNode); freeAST(originalTypeNode); freeAST(var_decl_node); freeAST(finalCompoundNode); pascalParseStop(); }
 
         var_decl_node->children[0] = groupNode->children[i]; // Transfer pointer
         groupNode->children[i] = NULL; // Nullify in groupNode
@@ -4675,7 +4684,7 @@ AST *varDeclaration(Parser *parser, bool isGlobal /* Not used here, but kept */)
 
         // --- Create a DEEP COPY of the typeNode using copyAST ---
         AST* typeNodeCopy = copyAST(originalTypeNode);
-        if (!typeNodeCopy) { /* error handling */ freeAST(groupNode); freeAST(originalTypeNode); freeAST(var_decl_node); freeAST(finalCompoundNode); EXIT_FAILURE_HANDLER(); }
+        if (!typeNodeCopy) { /* error handling */ freeAST(groupNode); freeAST(originalTypeNode); freeAST(var_decl_node); freeAST(finalCompoundNode); pascalParseStop(); }
         setRight(var_decl_node, typeNodeCopy); // Link VAR_DECL to the UNIQUE copy
 
         if (absoluteTarget) {
@@ -4686,7 +4695,7 @@ AST *varDeclaration(Parser *parser, bool isGlobal /* Not used here, but kept */)
         // Copy initializer, if any
         if (initNode) {
             AST *initCopy = copyAST(initNode);
-            if (!initCopy) { freeAST(groupNode); freeAST(originalTypeNode); freeAST(initNode); freeAST(var_decl_node); freeAST(finalCompoundNode); EXIT_FAILURE_HANDLER(); }
+            if (!initCopy) { freeAST(groupNode); freeAST(originalTypeNode); freeAST(initNode); freeAST(var_decl_node); freeAST(finalCompoundNode); pascalParseStop(); }
             setLeft(var_decl_node, initCopy);
         }
 
@@ -4779,6 +4788,7 @@ AST *functionDeclaration(Parser *parser, bool in_interface) {
             node->children = params->children;
             node->child_count = params->child_count;
             node->child_capacity = params->child_capacity;
+            astTakeDepth(node, params);
             for(int i=0; i < node->child_count; i++) {
                 if(node->children[i]) node->children[i]->parent = node;
             }
@@ -4906,7 +4916,7 @@ AST *paramList(Parser *parser) {
             
             // Directly use current_token to create the node, which copies it internally.
             AST *id_node = newASTNode(AST_VARIABLE, parser->current_token);
-            if (!id_node) { fprintf(stderr, "Memory allocation failed for id_node in paramList\n"); freeAST(group); freeAST(compound); EXIT_FAILURE_HANDLER(); }
+            if (!id_node) { fprintf(stderr, "Memory allocation failed for id_node in paramList\n"); freeAST(group); freeAST(compound); pascalParseStop(); }
             
             // Eat the token AFTER it has been safely copied.
             eat(parser, parser->current_token->type);
@@ -4986,15 +4996,15 @@ AST *paramList(Parser *parser) {
 
         for (int i = 0; i < group->child_count; i++) {
             AST *param_decl = newASTNode(AST_VAR_DECL, NULL);
-            if (!param_decl) { /* Malloc Check */ freeAST(originalTypeNode); freeAST(group); freeAST(compound); EXIT_FAILURE_HANDLER(); }
+            if (!param_decl) { /* Malloc Check */ freeAST(originalTypeNode); freeAST(group); freeAST(compound); pascalParseStop(); }
             param_decl->child_count = 1;
             param_decl->child_capacity = 1;
             param_decl->children = malloc(sizeof(AST *));
-            if (!param_decl->children) { /* Malloc Check */ freeAST(originalTypeNode); freeAST(group); freeAST(compound); freeAST(param_decl); EXIT_FAILURE_HANDLER(); }
+            if (!param_decl->children) { /* Malloc Check */ freeAST(originalTypeNode); freeAST(group); freeAST(compound); freeAST(param_decl); pascalParseStop(); }
 
             // Instead of copying the token, just copy the AST node which is safer.
             param_decl->children[0] = copyAST(group->children[i]);
-            if (!param_decl->children[0]) { /* Malloc check */ freeAST(originalTypeNode); freeAST(group); freeAST(compound); freeAST(param_decl); EXIT_FAILURE_HANDLER(); }
+            if (!param_decl->children[0]) { /* Malloc check */ freeAST(originalTypeNode); freeAST(group); freeAST(compound); freeAST(param_decl); pascalParseStop(); }
 
             param_decl->children[0]->parent = param_decl;
 
@@ -5006,7 +5016,7 @@ AST *paramList(Parser *parser) {
                 freeAST(compound);
                 freeAST(param_decl);
                 freeAST(originalTypeNode);
-                EXIT_FAILURE_HANDLER();
+                pascalParseStop();
             }
 
             setRight(param_decl, typeNodeCopy);      // Store the full type on the right pointer
@@ -5252,7 +5262,7 @@ static AST *parseStatementListUntilEither(Parser *parser, TokenType terminatorA,
 }
 
 static bool pasTreeHasLabel(AST *n, const char *name) {
-    if (!n) return false;
+    if (!n || astNoRoomFor(n)) return false;
     if (n->type == AST_LABEL && n->token && n->token->value && strcasecmp(n->token->value, name) == 0) return true;
     if (pasTreeHasLabel(n->left, name) || pasTreeHasLabel(n->right, name) || pasTreeHasLabel(n->extra, name)) return true;
     for (int i = 0; i < n->child_count; i++) {
@@ -5265,7 +5275,7 @@ static bool pasTreeHasLabel(AST *n, const char *name) {
  * Free Pascal, since the jump would skip the finally part or leave the
  * handler's exception pending. */
 static const char *pasGotoLeavingTree(AST *n, AST *root) {
-    if (!n) return NULL;
+    if (!n || astNoRoomFor(n)) return NULL;
     if (n->type == AST_GOTO && n->token && n->token->value && !pasTreeHasLabel(root, n->token->value)) {
         return n->token->value;
     }
@@ -5655,6 +5665,7 @@ AST *statement(Parser *parser) {
     if (!parser || !parser->current_token) {
         return newASTNode(AST_NOOP, NULL);
     }
+    refuseDeepNesting(parser);
     if (parser->current_token->type == TOKEN_FORWARD) {
         /* Forward := s in a function named Forward: the directive never
          * starts a statement. */
@@ -5672,7 +5683,7 @@ AST *statement(Parser *parser) {
         if (is_label) {
             Token *label_copy = copyToken(parser->current_token);
             if (!label_copy && parser->current_token) {
-                EXIT_FAILURE_HANDLER();
+                pascalParseStop();
             }
             TokenType label_type = parser->current_token->type;
             eat(parser, label_type);
@@ -5755,17 +5766,17 @@ AST *statement(Parser *parser) {
                     // Create a new AST_PROCEDURE_CALL node.
                     if (lval_or_proc_id->type == AST_VARIABLE) {
                         Token* name_token_copy = copyToken(lval_or_proc_id->token);
-                        if (!name_token_copy) { /* Malloc error */ freeAST(lval_or_proc_id); EXIT_FAILURE_HANDLER(); }
+                        if (!name_token_copy) { /* Malloc error */ freeAST(lval_or_proc_id); pascalParseStop(); }
                         proc_call_node_to_use = newASTNode(AST_PROCEDURE_CALL, name_token_copy);
-                        if (!proc_call_node_to_use) { /* Malloc error */ freeToken(name_token_copy); freeAST(lval_or_proc_id); EXIT_FAILURE_HANDLER(); }
+                        if (!proc_call_node_to_use) { /* Malloc error */ freeToken(name_token_copy); freeAST(lval_or_proc_id); pascalParseStop(); }
                         freeToken(name_token_copy); // newASTNode made its own copy
                         freeAST(lval_or_proc_id);   // Free the original AST_VARIABLE node
                     } else { // lval_or_proc_id->type == AST_FIELD_ACCESS
                         Token* proc_name_token_copy = copyToken(lval_or_proc_id->token); // Token for "proc"
-                        if (!proc_name_token_copy) { /* Malloc error */ freeAST(lval_or_proc_id); EXIT_FAILURE_HANDLER(); }
+                        if (!proc_name_token_copy) { /* Malloc error */ freeAST(lval_or_proc_id); pascalParseStop(); }
 
                         proc_call_node_to_use = newASTNode(AST_PROCEDURE_CALL, proc_name_token_copy);
-                        if (!proc_call_node_to_use) { /* Malloc error */ freeToken(proc_name_token_copy); freeAST(lval_or_proc_id); EXIT_FAILURE_HANDLER(); }
+                        if (!proc_call_node_to_use) { /* Malloc error */ freeToken(proc_name_token_copy); freeAST(lval_or_proc_id); pascalParseStop(); }
                         freeToken(proc_name_token_copy); // newASTNode made its own copy
 
                         // Transfer the unit qualifier (left child) from AST_FIELD_ACCESS
@@ -5805,6 +5816,7 @@ AST *statement(Parser *parser) {
                             proc_call_node_to_use->children = args_compound->children;
                             proc_call_node_to_use->child_count = args_compound->child_count;
                             proc_call_node_to_use->child_capacity = args_compound->child_capacity; // Also copy capacity
+                            astTakeDepth(proc_call_node_to_use, args_compound);
                             args_compound->children = NULL; args_compound->child_count = 0; args_compound->child_capacity = 0;
                             for(int i=0; i < proc_call_node_to_use->child_count; i++) {
                                 if(proc_call_node_to_use->children[i]) {
@@ -5907,9 +5919,8 @@ AST *statement(Parser *parser) {
             else if (lval_or_proc_id->type == AST_ARRAY_ACCESS &&
                      parser->current_token->type == TOKEN_LPAREN) {
                 AST *call = newASTNode(AST_PROCEDURE_CALL, NULL);
-                if (!call) { /* Malloc error */ freeAST(lval_or_proc_id); EXIT_FAILURE_HANDLER(); }
-                call->left = lval_or_proc_id;
-                lval_or_proc_id->parent = call;
+                if (!call) { /* Malloc error */ freeAST(lval_or_proc_id); pascalParseStop(); }
+                setLeft(call, lval_or_proc_id);
 
                 eat(parser, TOKEN_LPAREN); // Consume '('
                 if (parser->current_token->type != TOKEN_RPAREN) {
@@ -5918,6 +5929,7 @@ AST *statement(Parser *parser) {
                         call->children = args_compound->children;
                         call->child_count = args_compound->child_count;
                         call->child_capacity = args_compound->child_capacity;
+                        astTakeDepth(call, args_compound);
                         args_compound->children = NULL; args_compound->child_count = 0; args_compound->child_capacity = 0;
                         for (int i = 0; i < call->child_count; i++) {
                             if (call->children[i]) call->children[i]->parent = call;
@@ -6036,7 +6048,7 @@ AST *statement(Parser *parser) {
             }
             Token *target_copy = copyToken(parser->current_token);
             if (!target_copy && parser->current_token) {
-                EXIT_FAILURE_HANDLER();
+                pascalParseStop();
             }
             TokenType target_type = parser->current_token->type;
             eat(parser, target_type);
@@ -6692,13 +6704,13 @@ static AST *parseAnonymousSpawnProcedure(Parser *parser) {
     snprintf(generatedName, sizeof(generatedName), "__spawn_anon_%u", anonymous_spawn_counter++);
     Token *nameToken = newToken(TOKEN_IDENTIFIER, generatedName, line, column);
     if (!nameToken) {
-        EXIT_FAILURE_HANDLER();
+        pascalParseStop();
     }
 
     AST *node = newASTNode(AST_PROCEDURE_DECL, nameToken);
     freeToken(nameToken);
     if (!node) {
-        EXIT_FAILURE_HANDLER();
+        pascalParseStop();
     }
     setTypeAST(node, TYPE_VOID);
 
@@ -6770,13 +6782,13 @@ static AST *parseAnonymousRoutineLiteral(Parser *parser) {
     snprintf(generatedName, sizeof(generatedName), "__anon_%u", anonymous_routine_counter++);
     Token *nameToken = newToken(TOKEN_IDENTIFIER, generatedName, line, column);
     if (!nameToken) {
-        EXIT_FAILURE_HANDLER();
+        pascalParseStop();
     }
 
     AST *node = newASTNode(isFunction ? AST_FUNCTION_DECL : AST_PROCEDURE_DECL, nameToken);
     freeToken(nameToken);
     if (!node) {
-        EXIT_FAILURE_HANDLER();
+        pascalParseStop();
     }
     setTypeAST(node, isFunction ? TYPE_UNKNOWN : TYPE_VOID);
 
@@ -6879,7 +6891,7 @@ static AST *parseAnonymousRoutineLiteral(Parser *parser) {
         for (int i = 0; i < node->child_count; i++) {
             AST *paramCopy = copyAST(node->children[i]);
             if (!paramCopy) {
-                EXIT_FAILURE_HANDLER();
+                pascalParseStop();
             }
             addChild(paramListCopy, paramCopy);
         }
@@ -7162,6 +7174,7 @@ static AST *parseStrArgumentList(Parser *parser) {
 }
 
 AST *parseArrayInitializer(Parser *parser) {
+    refuseDeepNesting(parser);
     if(!parser->current_token || parser->current_token->type!=TOKEN_LPAREN){errorParser(parser,"Exp ("); return NULL;} eat(parser, TOKEN_LPAREN);
     AST *n=newASTNode(AST_ARRAY_LITERAL,NULL); setTypeAST(n,TYPE_ARRAY);
     if(parser->current_token && parser->current_token->type!=TOKEN_RPAREN){
@@ -7267,6 +7280,7 @@ Token *peekToken(Parser *parser) {
 }
 
 AST *expression(Parser *parser) {
+    refuseDeepNesting(parser);
     AST *node = simpleExpression(parser);
     // Check for NULL or NOOP returned from simpleExpression
     if (!node || node->type == AST_NOOP) {
@@ -7284,7 +7298,7 @@ AST *expression(Parser *parser) {
     {
         Token *opOriginal = parser->current_token;
         Token *opCopied = copyToken(opOriginal); // Copy token before eating
-        if(!opCopied) { /* Malloc error */ EXIT_FAILURE_HANDLER(); } // Check copy result
+        if(!opCopied) { /* Malloc error */ pascalParseStop(); } // Check copy result
         eat(parser, opOriginal->type); // Eat original token
 
         AST *right;
@@ -7312,7 +7326,7 @@ AST *expression(Parser *parser) {
     if (parser->current_token && parser->current_token->type == TOKEN_QUESTION) {
         Token *questionOriginal = parser->current_token;
         Token *questionCopy = copyToken(questionOriginal);
-        if (!questionCopy) { EXIT_FAILURE_HANDLER(); }
+        if (!questionCopy) { pascalParseStop(); }
         eat(parser, TOKEN_QUESTION);
 
         AST *thenExpr = expression(parser);
@@ -7372,7 +7386,7 @@ AST *simpleExpression(Parser *parser) {
     {
         Token *opOriginal = parser->current_token;
         Token *opCopied = copyToken(opOriginal); // Copy token before eating
-        if (!opCopied) { EXIT_FAILURE_HANDLER(); }
+        if (!opCopied) { pascalParseStop(); }
         eat(parser, opOriginal->type); // Eat original op token
 
         AST *right = pascalTerm(parser); // Parse the next term
@@ -7413,7 +7427,7 @@ AST *pascalTerm(Parser *parser) {
     {
         Token *opOriginal = parser->current_token;
         Token *opCopied = copyToken(opOriginal); // Copy token before eating
-        if (!opCopied) { EXIT_FAILURE_HANDLER(); }
+        if (!opCopied) { pascalParseStop(); }
         eat(parser, opOriginal->type); // Eat original op token
 
         AST *right = factor(parser); // Parse the next factor
@@ -7512,6 +7526,7 @@ static AST *parserParameterlessCallBeforeSelector(Parser *parser) {
 }
 
 AST *factor(Parser *parser) {
+    refuseDeepNesting(parser);
     convertCaretControlChar(parser);
     // *** Use initial token type and pointer like in typeSpecifier ***
     Token *initialToken = parser->current_token;
@@ -7604,10 +7619,10 @@ AST *factor(Parser *parser) {
         return node; // <<< RETURN IMMEDIATELY
     } else if (initialTokenType == TOKEN_TRUE || initialTokenType == TOKEN_FALSE) {
         Token* c = copyToken(initialToken);
-        if (!c && initialToken) { /* Malloc error */ EXIT_FAILURE_HANDLER(); } // Check copyToken result
+        if (!c && initialToken) { /* Malloc error */ pascalParseStop(); } // Check copyToken result
         eat(parser, initialTokenType);
         node = newASTNode(AST_BOOLEAN, c);
-        if (!node && c) { /* Malloc error */ freeToken(c); EXIT_FAILURE_HANDLER(); } // Check newASTNode result
+        if (!node && c) { /* Malloc error */ freeToken(c); pascalParseStop(); } // Check newASTNode result
         
         // newASTNode might have made its own copy of c for node->token,
         // so c itself can be freed after newASTNode uses it.
@@ -7708,7 +7723,7 @@ AST *factor(Parser *parser) {
                 if (!resized) {
                     free(buffer);
                     fprintf(stderr, "Memory allocation error concatenating string literal\n");
-                    EXIT_FAILURE_HANDLER();
+                    pascalParseStop();
                 }
                 buffer = resized;
                 bufferCap = newCap;
@@ -7732,7 +7747,7 @@ AST *factor(Parser *parser) {
             buffer = malloc(bufferCap);
             if (!buffer) {
                 fprintf(stderr, "Memory allocation error concatenating empty string literal\n");
-                EXIT_FAILURE_HANDLER();
+                pascalParseStop();
             }
         }
 
@@ -7815,7 +7830,7 @@ AST *factor(Parser *parser) {
                  if (!args || args->type == AST_NOOP) { errorParser(parser,"Bad arg list"); return node; }
                  // Transfer arguments safely
                  if (args && args->type == AST_COMPOUND && args->child_count > 0) {
-                      node->children = args->children; node->child_count = args->child_count; node->child_capacity = args->child_capacity;
+                      node->children = args->children; node->child_count = args->child_count; node->child_capacity = args->child_capacity; astTakeDepth(node, args);
                       args->children = NULL; args->child_count = 0; args->child_capacity = 0;
                       for(int i=0; i < node->child_count; i++) if(node->children[i]) node->children[i]->parent = node;
                   } else { node->children = NULL; node->child_count = 0; node->child_capacity=0; }
@@ -8118,7 +8133,7 @@ AST *factor(Parser *parser) {
         TokenType opType = parser->current_token->type;
         Token *opCopy = copyToken(parser->current_token);
         if (!opCopy) {
-            EXIT_FAILURE_HANDLER();
+            pascalParseStop();
         }
         eat(parser, opType);
 
@@ -8190,7 +8205,7 @@ AST *parsePointerType(Parser *parser) {
     // We use AST_VARIABLE temporarily, but it signifies a type name here.
     // Alternatively, could use AST_TYPE_REFERENCE directly if preferred. Let's use VARIABLE for now.
     AST *baseTypeNameNode = newASTNode(AST_VARIABLE, parser->current_token); // Uses copy of token
-    if (!baseTypeNameNode) { /* Malloc error */ EXIT_FAILURE_HANDLER(); }
+    if (!baseTypeNameNode) { /* Malloc error */ pascalParseStop(); }
     // Set its var_type based on lookup or built-in check (optional here, annotation will do it)
     VarType baseVt = TYPE_VOID; // Placeholder
     if (strcasecmp(baseTypeNameNode->token->value, "integer") == 0) baseVt = TYPE_INTEGER;
@@ -8207,7 +8222,7 @@ AST *parsePointerType(Parser *parser) {
 
     // --- Create the AST_POINTER_TYPE node ---
     AST *pointerTypeNode = newASTNode(AST_POINTER_TYPE, NULL); // No specific token for the pointer type itself
-    if (!pointerTypeNode) { freeAST(baseTypeNameNode); EXIT_FAILURE_HANDLER(); }
+    if (!pointerTypeNode) { freeAST(baseTypeNameNode); pascalParseStop(); }
 
     // Set the base type node as the 'right' child (consistent with array/record having base type in right)
     setRight(pointerTypeNode, baseTypeNameNode);
@@ -8228,7 +8243,7 @@ static AST *parseTypeAssertionTarget(Parser *parser, TokenType keywordToken) {
 
     Token *typeTokenCopy = copyToken(parser->current_token);
     if (!typeTokenCopy) {
-        EXIT_FAILURE_HANDLER();
+        pascalParseStop();
     }
 
     const char *typeNameSource = parser->current_token->value;
@@ -8237,7 +8252,7 @@ static AST *parseTypeAssertionTarget(Parser *parser, TokenType keywordToken) {
         typeNameCopy = strdup(typeNameSource);
         if (!typeNameCopy) {
             if (typeTokenCopy) freeToken(typeTokenCopy);
-            EXIT_FAILURE_HANDLER();
+            pascalParseStop();
         }
     }
     TokenType typeToken = parser->current_token->type;

@@ -242,6 +242,13 @@ A constant may be built from earlier constants with the arithmetic operators,
 world'`). `High` of a constant array is not constant (`Constant 'h' must be
 compile-time evaluable`); write the number.
 
+Whole-number constants are computed exactly, and the result has the type its value
+needs, as in Free Pascal: `High(Int64) + 1` is the QWord 9223372036854775808. `Abs`,
+`Sqr`, `Succ`, `Pred`, `Trunc` and `Round` of a constant are constants too, and so are
+`Succ` and `Pred` of an enumeration member or a Boolean. A division by zero in a
+constant is a compile error (`Division by zero in constant expression`); one in a
+statement stops the program when it is reached, with exit status 200.
+
 Assigning to an untyped constant (`K := 6`) is the compile error `Cannot assign
 to constant 'K'`. A typed constant declared outside a routine
 (`T: Integer = 7;`, `A: array[1..2] of Integer = (1, 2);`) is writable storage,
@@ -1452,6 +1459,20 @@ else is refused, as Free Pascal refuses it.
 A field can be read straight off a function's record result, as in `CurrentToken(State).Kind` or
 `MakePair(1, 2).Left.Name`; the function runs once for each such read.
 
+### **Limits**
+
+A program that goes beyond one of these gets an error that says so.
+
+| What | At most |
+| :--- | :--- |
+| Expressions, statements, types and routines inside one another | as deep as the compiler's stack allows, some thousand levels, and never more than 12,000 (`the program is nested too deeply`) |
+| Routines declared inside one another | 255 |
+| Records inside one another | 256 |
+| Include files inside one another | 16. A file that cannot be opened is an error too |
+| Units that use one another in a chain | 200. An error in a unit ends the compile, and the program does not run |
+| Elements of one array | 16,777,216, or 268,435,456 when they are of type `Byte` |
+| Elements of arrays inside one another, or in records | 134,217,728 in all |
+
 ### **Built-in Functions and Procedures**
 
 The Pascal front end exposes the PSCAL VM's built-ins, including:
@@ -1478,7 +1499,7 @@ The Pascal front end exposes the PSCAL VM's built-ins, including:
 - Bit routines from Free Pascal's System unit, with the width in the name: `BsfByte`/`BsfWord`/`BsfDWord`/`BsfQWord` and the `Bsr` forms (index of the lowest or highest set bit, 255 when none is set), `RolByte` .. `RolQWord` and `RorByte` .. `RorQWord` (rotate by an optional count, 1 by default), `SarShortInt`, `SarSmallInt`, `SarLongInt`, `SarInt64` (arithmetic shift right), `PopCnt` (set bits, at the argument's own width) and `SwapEndian` (byte order reversed, at the argument's own width). `Swap(X)` with one argument is Free Pascal's function: X's two halves exchanged (the bytes of a Word or SmallInt, the words of a LongInt, the dwords of an Int64 or QWord); `Swap(A, B)` with two exchanges two variables.
 - Time: `GetTickCount` and `GetTickCount64` give milliseconds on a monotonic clock, for measuring intervals.
 - Hardware: `SystemInfo` returns the machine's CPUs, memory, NUMA nodes and GPUs as `key=value` lines, and `SystemInfo('cpu.performance')` one value, so a program can choose how many threads to start. Hold the whole text in an `AnsiString`, since it runs past 255 characters. The keys are listed in pscal-core's `docs/pscal_vm_builtins.md`.
-- Console/text: `GotoXY`, `TextColor`, `TextBackground`, `ClrScr`, `WhereX`, `WhereY`, `ReadKey`.
+- Console/text: `GotoXY`, `TextColor`, `TextBackground`, `ClrScr`, `WhereX`, `WhereY`, `ReadKey`. `ReadKey` gives `#0` when the input has ended, so a loop that waits for one key should also stop at `#0`. It reads the keys themselves, not what `Eof` or `Read` have already taken into the input's buffer. A program that calls `ReadKey`, `KeyPressed` or `GotoXY` anywhere doesn't show what is typed while it works; in any other program what is typed is shown, can be corrected, and may be Ctrl-D, as in every terminal program.
 - Concurrency (see below): `spawn`, `join`, `mutex`, `rcmutex`, `lock`, `unlock`, `destroy`.
 - SDL-based graphics/sound (when built with `-DSDL=ON`): e.g., `InitGraph`, `InitGraph3D`, `CloseGraph`, `CloseGraph3D`, `UpdateScreen`, `GLClearColor`, `GLClear`, `GLClearDepth`, `GLMatrixMode`, `GLLoadIdentity`, `GLTranslatef`, `GLRotatef`, `GLScalef`, `GLBegin`/`GLEnd`, `GLColor3f`, `GLColor4f`, `GLVertex3f`, `GLNormal3f`, `GLLineWidth`, `GLDepthMask`, `GLDepthFunc`, `GLEnable`, `GLDisable`, `GLCullFace`, `GLShadeModel`, `GLLightfv`, `GLMaterialfv`, `GLMaterialf`, `GLColorMaterial`, `GLBlendFunc`, `GLViewport`, `GLDepthTest`, `GLSwapWindow`, `GLSetSwapInterval`, `SetRGBColor`, `DrawLine`, `FillRect`, `FillCircle`, `CreateTexture`, `UpdateTexture`, `DestroyTexture`, text helpers like `InitTextSystem(FontFileName, FontSize)`, `OutTextXY`, and audio: `InitSoundSystem`, `LoadSound`, `PlaySound`, `IsSoundPlaying`, `FreeSound`, `QuitSoundSystem`.
 Note: SDL built-ins are available only in SDL-enabled builds. Headless CI typically skips these routines.
@@ -1517,6 +1538,7 @@ Semantics and notes
 - Threads share global variables. Use mutexes to protect shared state.
 - `spawn` expects a parameterless procedure. Pass data through globals or pre‑initialized structures.
 - Recursive mutexes are useful when helpers invoked under a lock need to acquire the same mutex.
+- A run-time error in a thread ends that thread: its message is printed and the main program goes on. The program then ends with the exit status the error would have had there (200 for a division by zero, 201 for a range check), not with 0, unless it calls `Halt(n)` or sets a nonzero `ExitCode`. An exception that no `try` in its thread takes ends the whole program, with status 217.
 - A typical pattern is: create → lock/unlock as needed → destroy.
 
 Extended helpers (procedure pointers)
@@ -1529,12 +1551,12 @@ In addition to `spawn`/`join`, the following helpers support passing data to a n
   `InterlockedIncrement(v)` and `InterlockedDecrement(v)` return the new value; `InterlockedExchange(v, new)` and `InterlockedExchangeAdd(v, n)` return the old one; `InterlockedCompareExchange(v, new, comparand)` stores `new` only if `v = comparand` and returns the old value. The `64` forms take an `Int64` variable.
 - `BeginThread(@F, P [, Id [, Stack]])` takes a `function(p: Pointer): PtrInt` and returns a handle; `Id` is a `TThreadID` variable. `WaitForThreadTerminate` returns the function's result, and `CloseThread` after it is harmless. `CreateThread` takes a `procedure(p: Pointer)`; `Pointer(5)` is how to pass an integer.
 - `EnterCriticalSection` may be repeated by the same thread (it counts); leave it that many times.
-- `join` on a finished thread or an unknown id does nothing; `WaitForThread` on a finished thread returns 0 again. `unlock` on a mutex the thread has not locked is a run-time error (`Mutex 0 is not locked by this thread`).
+- `join` on a finished thread or an unknown id does nothing; `WaitForThread` on a thread that has been waited for already returns 0. `unlock` on a mutex the thread has not locked is a run-time error (`Mutex 0 is not locked by this thread`).
 - `ThreadStatsCount` and `ThreadStats` count only thread-pool workers, not threads made with `BeginThread`, `CreateThread` or `spawn`.
 - `spawn(procedure begin ... end)` – shorthand for spawning a parameterless
   anonymous nested procedure. Captures are retained for the worker thread just
   like other escaping closures.
-- `WaitForThread(t: Thread): Integer` – wait for completion of the given thread handle (returns 0).
+- `WaitForThread(t: Thread): Integer` – wait for completion of the given thread handle. It returns 0, or 1 if a run-time error ended the thread.
 
 Examples
 

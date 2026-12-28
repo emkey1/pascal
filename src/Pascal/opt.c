@@ -1,6 +1,8 @@
 #include "Pascal/opt.h"
+#include "compiler/compiler.h"
 #include "core/types.h"
 #include "core/utils.h"
+#include "core/wide_int.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -14,12 +16,7 @@ static int isConst(AST* n, double* out, int* is_float) {
             /* 2: a Single (see the parser's literal typing), 1: a Double. */
             if (is_float) *is_float = (n->var_type == TYPE_FLOAT) ? 2 : 1;
         } else {
-            long long v;
-            if (n->token->type == TOKEN_HEX_CONST)
-                v = strtoll(n->token->value, NULL, 16);
-            else
-                v = strtoll(n->token->value, NULL, 10);
-            if (out) *out = (double)v;
+            if (out) *out = asDbl(evaluateCompileTimeValue(n));
             if (is_float) *is_float = 0;
         }
         return 1;
@@ -31,10 +28,73 @@ static int isConst(AST* n, double* out, int* is_float) {
     return 0;
 }
 
+static AST* becomeNumber(AST* node, TokenType kind, const char* text, VarType type) {
+    Token* t = newToken(kind, text, node->token->line, node->token->column);
+    AST* number = newASTNode(AST_NUMBER, t);
+    freeToken(t);
+    setTypeAST(number, type);
+    freeAST(node);
+    return number;
+}
+
+static AST* becomeInteger(AST* node, Value value) {
+    long long v = VAL_INT(value);
+    char text[32];
+    snprintf(text, sizeof(text), value.type == TYPE_UINT64 ? "%llu" : "%lld", v);
+    AST* number = becomeNumber(node, TOKEN_INTEGER_CONST, text, TYPE_INTEGER); /* as the parser types them all */
+    number->i_val = v < INT_MIN || v > INT_MAX ? 0 : (int)v;
+    return number;
+}
+
+static AST* becomeReal(AST* node, double value, bool single) {
+    char text[64];
+    snprintf(text, sizeof(text), "%.17g", value); /* round-trips a double */
+    return becomeNumber(node, TOKEN_REAL_CONST, text, single ? TYPE_FLOAT : TYPE_REAL);
+}
+
+static AST* becomeBoolean(AST* node, bool value) {
+    Token* t = newToken(value ? TOKEN_TRUE : TOKEN_FALSE, value ? "true" : "false", node->token->line,
+                        node->token->column);
+    AST* folded = newASTNode(AST_BOOLEAN, t);
+    freeToken(t);
+    setTypeAST(folded, TYPE_BOOLEAN);
+    folded->i_val = value;
+    freeAST(node);
+    return folded;
+}
+
+/* Two integer constants. Not through double, which has 53 bits: 9007199254740993 mod 10 was 2. What
+ * does not fit is left to the VM, which knows about {$Q+}, and so is a division by zero, which a
+ * program can catch. */
+static AST* foldIntegers(AST* node) {
+    Value left = evaluateCompileTimeValue(node->left), right = evaluateCompileTimeValue(node->right), result;
+    if (!isIntegerFamilyType(left.type) || !isIntegerFamilyType(right.type)) return node;
+    int order = wideIntCompare(wideIntOf(left), wideIntOf(right));
+    bool overflows;
+    switch (node->token->type) {
+        case TOKEN_EQUAL: return becomeBoolean(node, order == 0);
+        case TOKEN_NOT_EQUAL: return becomeBoolean(node, order != 0);
+        case TOKEN_LESS: return becomeBoolean(node, order < 0);
+        case TOKEN_LESS_EQUAL: return becomeBoolean(node, order <= 0);
+        case TOKEN_GREATER: return becomeBoolean(node, order > 0);
+        case TOKEN_GREATER_EQUAL: return becomeBoolean(node, order >= 0);
+        case TOKEN_AND: result = pscalIntResultLike2(left, right, VAL_INT(left) & VAL_INT(right)); break;
+        case TOKEN_OR: result = pscalIntResultLike2(left, right, VAL_INT(left) | VAL_INT(right)); break;
+        case TOKEN_XOR: result = pscalIntResultLike2(left, right, VAL_INT(left) ^ VAL_INT(right)); break;
+        default:
+            if (!pscalFoldIntegers(node->token->type, left, right, &result, &overflows) || overflows) return node;
+            break;
+    }
+    return becomeInteger(node, result);
+}
+
 static AST* foldBinary(AST* node) {
     double lv, rv; int lf, rf;
-    if (!isConst(node->left, &lv, &lf) || !isConst(node->right, &rv, &rf))
+    if (!node->token || !isConst(node->left, &lv, &lf) || !isConst(node->right, &rv, &rf))
         return node;
+    if (node->left->type == AST_NUMBER && node->right->type == AST_NUMBER && !lf && !rf &&
+        node->token->type != TOKEN_SLASH)
+        return foldIntegers(node);
     int result_is_single = (lf == 2 || rf == 2) && lf != 1 && rf != 1;
     if (((lf && !rf) || (!lf && rf)) && !result_is_single)
         return node; // Avoid folding mixed int/real expressions (Single with an integer folds)
@@ -52,16 +112,6 @@ static AST* foldBinary(AST* node) {
             res = result_is_single ? (double)((float)lv / (float)rv) : lv / rv;
             result_is_float = 1;
             break;
-        case TOKEN_INT_DIV:
-            if (lf || rf) return node;
-            res = (double)((long long)lv / (long long)rv);
-            result_is_float = 0;
-            break;
-        case TOKEN_MOD:
-            if (lf || rf) return node;
-            res = (double)((long long)lv % (long long)rv);
-            result_is_float = 0;
-            break;
         case TOKEN_EQUAL: res = (lv == rv); result_is_bool = 1; break;
         case TOKEN_NOT_EQUAL: res = (lv != rv); result_is_bool = 1; break;
         case TOKEN_LESS: res = (lv < rv); result_is_bool = 1; break;
@@ -69,80 +119,23 @@ static AST* foldBinary(AST* node) {
         case TOKEN_GREATER: res = (lv > rv); result_is_bool = 1; break;
         case TOKEN_GREATER_EQUAL: res = (lv >= rv); result_is_bool = 1; break;
         case TOKEN_AND:
-        case TOKEN_OR: {
-            int left_is_bool = node->left &&
-                (node->left->type == AST_BOOLEAN || node->left->var_type == TYPE_BOOLEAN);
-            int right_is_bool = node->right &&
-                (node->right->type == AST_BOOLEAN || node->right->var_type == TYPE_BOOLEAN);
-            int is_and = node->token->type == TOKEN_AND;
-            if (left_is_bool && right_is_bool) {
-                res = is_and ? ((lv != 0) && (rv != 0)) : ((lv != 0) || (rv != 0));
-                result_is_bool = 1;
-            } else if (!left_is_bool && !right_is_bool && !lf && !rf) {
-                /* 5 and 3 is 1, 6 or 1 is 7: bitwise on integers. */
-                long long li = (long long)lv, ri = (long long)rv;
-                res = (double)(is_and ? (li & ri) : (li | ri));
-                result_is_float = 0;
-            } else {
+        case TOKEN_OR:
+        case TOKEN_XOR:
+            /* Two booleans; two integers are done above, and a mixture is left for the compiler's error. */
+            if ((node->left->type != AST_BOOLEAN && node->left->var_type != TYPE_BOOLEAN) ||
+                (node->right->type != AST_BOOLEAN && node->right->var_type != TYPE_BOOLEAN)) {
                 return node;
             }
+            res = node->token->type == TOKEN_AND  ? (lv != 0) && (rv != 0)
+                  : node->token->type == TOKEN_OR ? (lv != 0) || (rv != 0)
+                                                  : (lv != 0) != (rv != 0);
+            result_is_bool = 1;
             break;
-        }
-        case TOKEN_XOR: {
-            if (lf || rf) return node; // No folding for real operands
-            int left_is_bool = node->left &&
-                (node->left->type == AST_BOOLEAN || node->left->var_type == TYPE_BOOLEAN);
-            int right_is_bool = node->right &&
-                (node->right->type == AST_BOOLEAN || node->right->var_type == TYPE_BOOLEAN);
-            if (left_is_bool && right_is_bool) {
-                res = ((lv != 0) != (rv != 0));
-                result_is_bool = 1;
-            } else if (!left_is_bool && !right_is_bool) {
-                long long li = (long long)lv;
-                long long ri = (long long)rv;
-                res = (double)(li ^ ri);
-                result_is_float = 0;
-            } else {
-                return node; // Mixed boolean/integer types; leave for runtime
-            }
-            break;
-        }
         default: return node;
     }
 
-    int line = node->token ? node->token->line : 0;
-    int col = node->token ? node->token->column : 0;
-    Token *t;
-    AST *newNode;
-    if (result_is_bool) {
-        t = newToken(res ? TOKEN_TRUE : TOKEN_FALSE, res ? "true" : "false", line, col);
-        newNode = newASTNode(AST_BOOLEAN, t);
-        freeToken(t);
-        setTypeAST(newNode, TYPE_BOOLEAN);
-        newNode->i_val = (res != 0) ? 1 : 0;
-    } else if (result_is_float) {
-        char buf[64];
-        snprintf(buf, sizeof(buf), "%.17g", (double)res); /* round-trips a double */
-        t = newToken(TOKEN_REAL_CONST, buf, line, col);
-        newNode = newASTNode(AST_NUMBER, t);
-        freeToken(t);
-        setTypeAST(newNode, result_is_single ? TYPE_FLOAT : TYPE_REAL);
-    } else {
-        char buf[64];
-        long long iv = (long long)res;
-        snprintf(buf, sizeof(buf), "%lld", iv);
-        t = newToken(TOKEN_INTEGER_CONST, buf, line, col);
-        newNode = newASTNode(AST_NUMBER, t);
-        freeToken(t);
-        setTypeAST(newNode, TYPE_INTEGER);
-        if (iv < INT_MIN || iv > INT_MAX) {
-            freeAST(newNode);
-            return node;
-        }
-        newNode->i_val = (int)iv;
-    }
-    freeAST(node);
-    return newNode;
+    if (result_is_bool) return becomeBoolean(node, res != 0);
+    return result_is_float ? becomeReal(node, res, result_is_single) : node;
 }
 
 // `not` on an integer is bitwise, at the operand's own width (`not b` for a
@@ -210,53 +203,17 @@ static AST* rewriteIntegerNot(AST* node) {
 static AST* foldUnary(AST* node) {
     double v; int vf;
     if (!isConst(node->left, &v, &vf)) return node;
-    double res = v;
-    int is_float = vf;
-    int is_bool = 0;
-    switch (node->token->type) {
-        case TOKEN_MINUS: res = -v; break;
-        case TOKEN_PLUS: res = v; break;
-        case TOKEN_NOT: res = !(v != 0); is_float = 0; is_bool = 1; break;
-        default: return node;
-    }
-
-    int line = node->token ? node->token->line : 0;
-    int col = node->token ? node->token->column : 0;
-    Token *t;
-    AST *newNode;
-    if (is_bool) {
-        t = newToken(res ? TOKEN_TRUE : TOKEN_FALSE, res ? "true" : "false", line, col);
-        newNode = newASTNode(AST_BOOLEAN, t);
-        freeToken(t);
-        setTypeAST(newNode, TYPE_BOOLEAN);
-        newNode->i_val = (res != 0) ? 1 : 0;
-    } else if (is_float) {
-        char buf[64];
-        snprintf(buf, sizeof(buf), "%.17g", (double)res); /* round-trips a double */
-        t = newToken(TOKEN_REAL_CONST, buf, line, col);
-        newNode = newASTNode(AST_NUMBER, t);
-        freeToken(t);
-        setTypeAST(newNode, vf == 2 ? TYPE_FLOAT : TYPE_REAL);
-    } else {
-        char buf[64];
-        long long iv = (long long)res;
-        snprintf(buf, sizeof(buf), "%lld", iv);
-        t = newToken(TOKEN_INTEGER_CONST, buf, line, col);
-        newNode = newASTNode(AST_NUMBER, t);
-        freeToken(t);
-        setTypeAST(newNode, TYPE_INTEGER);
-        if (iv < INT_MIN || iv > INT_MAX) {
-            freeAST(newNode);
-            return node;
-        }
-        newNode->i_val = (int)iv;
-    }
-    freeAST(node);
-    return newNode;
+    if (node->token->type == TOKEN_NOT) return becomeBoolean(node, v == 0);
+    bool negative = node->token->type == TOKEN_MINUS, overflows;
+    if (!negative && node->token->type != TOKEN_PLUS) return node;
+    if (vf) return becomeReal(node, negative ? -v : v, vf == 2);
+    Value value = evaluateCompileTimeValue(node->left);
+    if (negative && (!pscalFoldIntegers(TOKEN_MINUS, makeInt(0), value, &value, &overflows) || overflows)) return node;
+    return becomeInteger(node, value);
 }
 
 static AST* optimizeNode(AST* node) {
-    if (!node) return NULL;
+    if (!node || astNoRoomFor(node)) return NULL;
     setLeft(node, optimizeNode(node->left));
     setRight(node, optimizeNode(node->right));
     setExtra(node, optimizeNode(node->extra));

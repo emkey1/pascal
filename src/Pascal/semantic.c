@@ -32,7 +32,7 @@ static AST *findRecordMethod(AST *recordType, const char *name);
 static void appendStatementsFromBlock(AST *target, AST *block);
 
 static int nodeLine(AST *node) {
-    if (!node) {
+    if (!node || astNoRoomFor(node)) {
         return 0;
     }
     if (node->token) {
@@ -306,7 +306,7 @@ static PSCAL_THREAD_LOCAL const char *gHandlerMessageVar = NULL;
 static PSCAL_THREAD_LOCAL const char *gHandlerClassVar = NULL;
 
 static AST *rewriteExceptionMessageReferences(AST *node, const char *handlerName) {
-    if (!node || !handlerName) {
+    if (!node || astNoRoomFor(node) || !handlerName) {
         return node;
     }
 
@@ -401,7 +401,7 @@ static void appendStatementsFromBlock(AST *target, AST *block) {
 }
 
 static bool astContainsExceptions(AST *node) {
-    if (!node) {
+    if (!node || astNoRoomFor(node)) {
         return false;
     }
     if (node->type == AST_TRY || node->type == AST_THROW) {
@@ -462,7 +462,7 @@ static PSCAL_THREAD_LOCAL int gWithDepth = 0;
 /* The declared type of a `with` target that the type pass has not reached
  * yet: a variable, `Result`, p^, r.f and a[i]. */
 static AST *withTargetDeclaredType(AST *target, int depth) {
-    if (!target || depth > 16) return NULL;
+    if (!target || astNoRoomFor(target) || depth > 16) return NULL;
     if (target->type_def) return target->type_def;
     switch (target->type) {
         case AST_VARIABLE: {
@@ -563,7 +563,7 @@ static AST *findRecordFieldDecl(AST *recordType, const char *name) {
 }
 
 static AST *rewriteWithFieldReferences(AST *node, AST *recordExpr, AST *recordType) {
-    if (!node) {
+    if (!node || astNoRoomFor(node)) {
         return NULL;
     }
 
@@ -724,7 +724,7 @@ static AST *withLookupDecl(AST *e) {
 static AST *forInScopeDecls(AST *node);
 
 static bool withIndexIsArithmetic(AST *e) {
-    if (!e) return false;
+    if (!e || astNoRoomFor(e)) return false;
     if (e->type == AST_NUMBER) return true;
     if (e->type == AST_VARIABLE) {
         if (!e->token || !e->token->value) return false;
@@ -829,7 +829,7 @@ static bool withTargetHasUndeclaredIndex(AST *target) {
 }
 
 static AST *desugarWithNode(AST *node) {
-    if (!node) {
+    if (!node || astNoRoomFor(node)) {
         return NULL;
     }
 
@@ -1393,7 +1393,7 @@ static AST *randSeedRead(int line) {
 }
 
 static void rewriteRandSeedUses(AST *n, bool ownRandom) {
-    if (!n) return;
+    if (!n || astNoRoomFor(n)) return;
     int line = n->token ? n->token->line : 0;
     if (n->type == AST_ASSIGN && n->left && n->left->type == AST_VARIABLE && nodeIsName(n->left, "randseed")) {
         AST *rhs = n->right;
@@ -1458,7 +1458,7 @@ static void rewriteRandSeedUses(AST *n, bool ownRandom) {
 }
 
 static bool astNamesVariable(AST *node, const char *name) {
-    if (!node) return false;
+    if (!node || astNoRoomFor(node)) return false;
     if (node->type == AST_VARIABLE && node->token && node->token->value &&
         strcasecmp(node->token->value, name) == 0) {
         return true;
@@ -1777,6 +1777,9 @@ static AST *desugarNode(AST *node, VarType currentFunctionType, ThrowDesugarMode
     if (!node) {
         return NULL;
     }
+    if (astNoRoomFor(node)) {
+        return node;
+    }
     bool isLoop = node->type == AST_FOR_TO || node->type == AST_FOR_DOWNTO ||
                   node->type == AST_FOR_IN || node->type == AST_WHILE || node->type == AST_REPEAT;
     int savedInLoop = gTryNestingInLoop;
@@ -1824,7 +1827,7 @@ static AST *pasMyselfDeref(int line) {
 }
 
 static AST *pasRewriteBareMethodCalls(AST *node, AST *routine, AST *recordType, const char *selfName) {
-    if (!node) return NULL;
+    if (!node || astNoRoomFor(node)) return NULL;
     if (node->type == AST_WITH) return node;   /* the with's own scope comes first */
     if ((node->type == AST_PROCEDURE_CALL || node->type == AST_VARIABLE) && !node->left &&
         node->token && node->token->value) {
@@ -2460,6 +2463,7 @@ static bool forInSetBounds(AST *loopVar, AST *collection, int line, AST **first,
 }
 
 static AST *desugarForInNode(AST *node) {
+    if (astNoRoomFor(node)) return node;
     int line = nodeLine(node);
     AST *loopVar = (node->child_count > 0) ? node->children[0] : NULL;
     AST *collection = node->left;
@@ -2837,7 +2841,7 @@ static void markRecordAgainstInterfaceList(AST *recordType, AST *baseList) {
 
 static void markRecordAgainstInterface(AST *recordType, AST *interfaceType) {
     AST *resolvedInterface = resolveTypeAliasLocal(interfaceType);
-    if (!resolvedInterface || resolvedInterface->type != AST_INTERFACE) {
+    if (!resolvedInterface || astNoRoomFor(resolvedInterface) || resolvedInterface->type != AST_INTERFACE) {
         return;
     }
 
@@ -2998,7 +3002,7 @@ static AST *getRoutineBody(AST *routine) {
 }
 
 static void collectCapturesVisitor(AST *node, AST *func, CaptureCollection *captures) {
-    if (!node || !func || !captures) {
+    if (!node || astNoRoomFor(node) || !func || !captures) {
         return;
     }
     if (node->type == AST_FUNCTION_DECL || node->type == AST_PROCEDURE_DECL) {
@@ -3119,7 +3123,7 @@ static Symbol *symbolForRoutine(AST *routine) {
 }
 
 static void analyzeClosureCaptures(AST *node) {
-    if (!node) {
+    if (!node || astNoRoomFor(node)) {
         return;
     }
     if (node->type == AST_FUNCTION_DECL || node->type == AST_PROCEDURE_DECL) {
@@ -3176,7 +3180,7 @@ static void noteClosureEscape(AST *decl) {
 }
 
 static void checkClosureEscapes(AST *node) {
-    if (!node) {
+    if (!node || astNoRoomFor(node)) {
         return;
     }
 
@@ -3446,7 +3450,7 @@ static void pasLowerUntypedKids(AST *n, PasUntypedScope *sc, bool skipChildren) 
 
 static void pasLowerUntypedAt(AST **slot, PasUntypedScope *sc) {
     AST *n = *slot;
-    if (!n) return;
+    if (!n || astNoRoomFor(n)) return;
     if (n->type == AST_PROCEDURE_DECL || n->type == AST_FUNCTION_DECL) {
         PasUntypedScope inner = *sc;
         /* the routine's own names hide the enclosing routine's */
@@ -3852,7 +3856,7 @@ static void pasLowerAbsoluteKids(AST *n, PasAbsScope *sc) {
 
 static void pasLowerAbsoluteAt(AST **slot, PasAbsScope *sc) {
     AST *n = *slot;
-    if (!n) return;
+    if (!n || astNoRoomFor(n)) return;
     if (n->type == AST_VAR_DECL || n->type == AST_TYPE_DECL || n->type == AST_CONST_DECL) return;
     if (n->type == AST_PROCEDURE_DECL || n->type == AST_FUNCTION_DECL) {
         PasAbsScope inner = *sc;
@@ -3945,7 +3949,7 @@ static void pasLowerAbsoluteAt(AST **slot, PasAbsScope *sc) {
 }
 
 static bool pasTreeHasAbsolute(AST *n) {
-    if (!n) return false;
+    if (!n || astNoRoomFor(n)) return false;
     if (n->type == AST_VAR_DECL && n->is_absolute) return true;
     if (pasTreeHasAbsolute(n->left) || pasTreeHasAbsolute(n->right) || pasTreeHasAbsolute(n->extra)) return true;
     for (int i = 0; i < n->child_count; i++) {
@@ -3962,7 +3966,7 @@ static void pasLowerAbsolute(AST *root) {
 }
 
 static bool pasTreeHasUntypedParams(AST *n) {
-    if (!n) return false;
+    if (!n || astNoRoomFor(n)) return false;
     if (n->type == AST_VAR_DECL && n->untyped_param) return true;
     if (pasTreeHasUntypedParams(n->left) || pasTreeHasUntypedParams(n->right) || pasTreeHasUntypedParams(n->extra)) {
         return true;
