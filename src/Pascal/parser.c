@@ -2428,6 +2428,9 @@ static void currentTokenPosition(Parser *parser, int *line, int *column) {
 }
 
 void errorParser(Parser *parser, const char *msg) {
+    if (astTooDeepLine(NULL)) {
+        errorParserHere(parser, PSCAL_NESTED_TOO_DEEPLY);
+    }
     int line, column;
     currentTokenPosition(parser, &line, &column);
     fprintf(stderr, "Parser error at line %d, column %d: %s (found token: %s)\n",
@@ -2440,6 +2443,10 @@ void errorParser(Parser *parser, const char *msg) {
 // errorParser at an explicit position, for errors whose cause is not the
 // current token.
 static void errorParserAt(int line, int column, const char *msg) {
+    if (astTooDeepLine(NULL)) {
+        // What else seems wrong comes from what there was no room to look into.
+        msg = PSCAL_NESTED_TOO_DEEPLY;
+    }
     fprintf(stderr, "Parser error at line %d, column %d: %s\n", line, column, msg);
     pascal_parser_error_count++;
     pascalParseStop();
