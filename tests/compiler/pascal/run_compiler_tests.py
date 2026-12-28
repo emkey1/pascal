@@ -91,6 +91,7 @@ def run_test(entry):
         cmd,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
+        timeout=float(os.environ.get("TEST_TIMEOUT") or 25),
         cwd=str(source_path.parent),
         env=dict(os.environ, TERM=os.environ.get("TERM", "xterm-256color")),
     )

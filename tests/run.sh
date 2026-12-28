@@ -14,6 +14,12 @@ EX_DIR="$(cd "$SCRIPT_DIR/../examples" && pwd)"
 PASCAL_BIN="${PASCAL_BIN:-$SCRIPT_DIR/../build/pascal}"
 export PASCAL_BIN
 PASCAL_ARGS=(--no-cache)
+export TEST_TIMEOUT="${TEST_TIMEOUT:-25}"
+
+# Runs the command, and ends it when it takes longer than $TEST_TIMEOUT seconds.
+in_time() {
+    perl "$TESTS_DIR/tools/run_with_timeout.pl" "$TEST_TIMEOUT" "$@"
+}
 
 # Shared result formatting helpers
 . "$TESTS_DIR/tools/harness_utils.sh"
@@ -94,7 +100,7 @@ run_pascal_ext_builtin_dump() {
     tmp_err=$(mktemp)
 
     set +e
-    "$PASCAL_BIN" --dump-ext-builtins >"$tmp_out" 2>"$tmp_err"
+    in_time "$PASCAL_BIN" --dump-ext-builtins >"$tmp_out" 2>"$tmp_err"
     local status=$?
     set -e
 
@@ -176,7 +182,7 @@ pascal_cli_version() {
     tmp_err=$(mktemp)
 
     set +e
-    "$PASCAL_BIN" -v >"$tmp_out" 2>"$tmp_err"
+    in_time "$PASCAL_BIN" -v >"$tmp_out" 2>"$tmp_err"
     local status=$?
     set -e
 
@@ -213,7 +219,7 @@ pascal_cli_dump_ast_json() {
     tmp_err=$(mktemp)
 
     set +e
-    "$PASCAL_BIN" --no-cache --dump-ast-json "$fixture" >"$tmp_out" 2>"$tmp_err"
+    in_time "$PASCAL_BIN" --no-cache --dump-ast-json "$fixture" >"$tmp_out" 2>"$tmp_err"
     local status=$?
     set -e
 
@@ -250,7 +256,7 @@ pascal_cli_vm_trace() {
     tmp_err=$(mktemp)
 
     set +e
-    "$PASCAL_BIN" --no-cache --vm-trace-head=3 "$fixture" >"$tmp_out" 2>"$tmp_err"
+    in_time "$PASCAL_BIN" --no-cache --vm-trace-head=3 "$fixture" >"$tmp_out" 2>"$tmp_err"
     local status=$?
     set -e
 
@@ -326,7 +332,7 @@ run_pascal_fixture() {
     if [ -f "$disasm_expect" ]; then
         disasm_stderr=$(mktemp)
         set +e
-        (cd "$SCRIPT_DIR" && "$PASCAL_BIN" "${PASCAL_ARGS[@]}" --dump-bytecode-only "Pascal/$test_name") \
+        (cd "$SCRIPT_DIR" && in_time "$PASCAL_BIN" "${PASCAL_ARGS[@]}" --dump-bytecode-only "Pascal/$test_name") \
             > /dev/null 2> "$disasm_stderr"
         local disasm_status=$?
         set -e
@@ -359,15 +365,19 @@ run_pascal_fixture() {
     if [ "$status" = "PASS" ]; then
         set +e
         if [ "$test_name" = "SDLFeaturesTest" ]; then
-            (cd "$SCRIPT_DIR" && printf 'Q\n' | "$PASCAL_BIN" "${PASCAL_ARGS[@]}" "Pascal/$test_name" > "$actual_out" 2> "$actual_err")
+            (cd "$SCRIPT_DIR" && printf 'Q\n' | in_time "$PASCAL_BIN" "${PASCAL_ARGS[@]}" "Pascal/$test_name" > "$actual_out" 2> "$actual_err")
         elif [ -f "$input_file" ]; then
-            (cd "$SCRIPT_DIR" && "$PASCAL_BIN" "${PASCAL_ARGS[@]}" "Pascal/$test_name" < "$input_file" > "$actual_out" 2> "$actual_err")
+            (cd "$SCRIPT_DIR" && in_time "$PASCAL_BIN" "${PASCAL_ARGS[@]}" "Pascal/$test_name" < "$input_file" > "$actual_out" 2> "$actual_err")
         else
-            (cd "$SCRIPT_DIR" && "$PASCAL_BIN" "${PASCAL_ARGS[@]}" "Pascal/$test_name" > "$actual_out" 2> "$actual_err")
+            (cd "$SCRIPT_DIR" && in_time "$PASCAL_BIN" "${PASCAL_ARGS[@]}" "Pascal/$test_name" > "$actual_out" 2> "$actual_err")
         fi
         local run_status=$?
         set -e
 
+        if [ "$test_name" = "SDLFeaturesTest" ]; then
+            # It says where the pointer is, which is up to the display.
+            sed '/^\[Mouse\] /d' "$actual_out" > "$actual_out.kept" && mv "$actual_out.kept" "$actual_out"
+        fi
         normalise_pascal_stdout "$actual_out"
         normalise_pascal_stderr "$actual_err"
         if [ ! -f "$stderr_expect" ]; then
@@ -451,7 +461,7 @@ EOF
     shift_mtime "$src_file" -5
 
     set +e
-    (cd "$src_dir" && HOME="$tmp_home" "$PASCAL_BIN" "CacheStalenessTest" > "$tmp_home/out1" 2> "$tmp_home/err1")
+    (cd "$src_dir" && HOME="$tmp_home" in_time "$PASCAL_BIN" "CacheStalenessTest" > "$tmp_home/out1" 2> "$tmp_home/err1")
     local status1=$?
     set -e
 
@@ -478,7 +488,7 @@ EOF
     shift_mtime "$src_file" 5
 
     set +e
-    (cd "$src_dir" && HOME="$tmp_home" "$PASCAL_BIN" "CacheStalenessTest" > "$tmp_home/out2" 2> "$tmp_home/err2")
+    (cd "$src_dir" && HOME="$tmp_home" in_time "$PASCAL_BIN" "CacheStalenessTest" > "$tmp_home/out2" 2> "$tmp_home/err2")
     local status2=$?
     set -e
 
@@ -581,7 +591,7 @@ EOF
     local run
     for run in 1 2; do
         set +e
-        (cd "$src_dir" && HOME="$tmp_home" "$PASCAL_BIN" --verbose CacheRecordLocal.pas \
+        (cd "$src_dir" && HOME="$tmp_home" in_time "$PASCAL_BIN" --verbose CacheRecordLocal.pas \
             > "$tmp_home/out$run" 2> "$tmp_home/err$run")
         local status=$?
         set -e
@@ -676,7 +686,7 @@ begin
 end.
 PROBE
     set +e
-    "$PASCAL_BIN" --no-cache "$probe_src" >/dev/null 2>"$probe_err"
+    in_time "$PASCAL_BIN" --no-cache "$probe_src" >/dev/null 2>"$probe_err"
     local rc=$?
     set -e
     rm -f "$probe_src"
@@ -716,6 +726,28 @@ if details=$(pascal_cli_vm_trace); then
     harness_report PASS "pascal_cli_vm_trace" "pascal --vm-trace-head produces trace"
 else
     harness_report FAIL "pascal_cli_vm_trace" "pascal --vm-trace-head produces trace" "$details"
+fi
+
+# A program that never ends must not keep the suite waiting.
+run_time_limit_test() {
+    local work rc=0
+    work=$(mktemp -d)
+    echo 'program Forever; begin while true do; end.' > "$work/Forever"
+    (TEST_TIMEOUT=1; in_time "$PASCAL_BIN" "${PASCAL_ARGS[@]}" "$work/Forever") > "$work/out" 2>&1 || rc=$?
+    if [ "$rc" -ne 124 ] || [ "$(cat "$work/out")" != "still running after 1 seconds" ]; then
+        printf 'exit %s, output: %s\n' "$rc" "$(cat "$work/out")"
+        rc=1
+    else
+        rc=0
+    fi
+    rm -rf "$work"
+    return "$rc"
+}
+
+if details=$(run_time_limit_test); then
+    harness_report PASS "pascal_time_limit" "A program that never ends is ended"
+else
+    harness_report FAIL "pascal_time_limit" "A program that never ends is ended" "$details"
 fi
 
 if details=$(python3 "$SCRIPT_DIR/compiler/pascal/run_compiler_tests.py"); then
@@ -839,7 +871,7 @@ begin
         halt(3);
 end.
 PAS
-    if ! bundle_err=$(cd "$work/src" && "$PASCAL_BIN" --bundle bundled.pas -o "$work/bundled" 2>&1); then
+    if ! bundle_err=$(cd "$work/src" && in_time "$PASCAL_BIN" --bundle bundled.pas -o "$work/bundled" 2>&1); then
         rm -rf "$work"
         if printf '%s' "$bundle_err" | grep -q 'not available in the iOS app'; then
             echo "SKIP"
