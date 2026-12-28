@@ -1,11 +1,20 @@
 #!/usr/bin/env pascal
 program SDLSoundSmoke;
 
+const
+  SystemFontPath = '/usr/local/Pscal/fonts/Roboto/static/Roboto-Regular.ttf';
+  RepoFontPath   = 'fonts/Roboto/static/Roboto-Regular.ttf';
+  FontSize       = 16;
+
 var
   i, width, height: Integer;
 
 begin
   InitGraph(480, 240, 'Pascal SDL Sound Smoke');
+  if FileExists(SystemFontPath) then
+    InitTextSystem(SystemFontPath, FontSize)
+  else
+    InitTextSystem(RepoFontPath, FontSize);
   width := GetMaxX + 1;
   height := GetMaxY + 1;
 
@@ -29,5 +38,6 @@ begin
   end;
 
   QuitSoundSystem;
+  QuitTextSystem;
   CloseGraph;
 end.
