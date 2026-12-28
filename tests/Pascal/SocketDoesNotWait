@@ -1,0 +1,59 @@
+program SocketDoesNotWait;
+{ A socket that SocketSetBlocking told not to wait: where nothing has come yet
+  SocketAccept gives -1 and SocketReceive nil at once, which is no error. They
+  waited as if they had not been told. Told to wait again they do. The port is
+  the first free one from 39700, since other runs can hold any of them. }
+var
+  listener, client, late, accepted, port, i, t: integer;
+  received: mstream;
+procedure comes;
+begin
+  delay(200);
+  late := socketcreate(0);
+  if socketconnect(late, '127.0.0.1', port) = 0 then delay(200);
+  i := socketsend(late, 'later');
+end;
+begin
+  port := 0;
+  i := 0;
+  while (port = 0) and (i < 200) do
+  begin
+    listener := socketcreate(0);
+    if socketbindaddr(listener, '127.0.0.1', 39700 + i) = 0 then
+      port := 39700 + i
+    else
+      socketclose(listener);
+    i := i + 1;
+  end;
+  writeln('listen ', socketlisten(listener, 4));
+  socketsetblocking(listener, false);
+  writeln('told ', socketlasterror);
+  writeln('nobody ', socketaccept(listener), ' ', socketlasterror);
+  client := socketcreate(0);
+  writeln('connect ', socketconnect(client, '127.0.0.1', port));
+  accepted := socketpoll(listener, 2000, 1);
+  accepted := socketaccept(listener);
+  writeln('accepted ', accepted >= 0);
+  writeln('nobody else ', socketaccept(listener), ' ', socketlasterror);
+  socketsetblocking(accepted, false);
+  received := socketreceive(accepted, 16);
+  writeln('nothing ', received = nil, ' ', socketlasterror);
+  i := socketsend(client, 'hello');
+  i := socketpoll(accepted, 2000, 1);
+  received := socketreceive(accepted, 16);
+  writeln('received ', mstreambuffer(received));
+  mstreamfree(received);
+  socketclose(accepted);
+  socketsetblocking(listener, true);
+  t := createthread(@comes);
+  accepted := socketaccept(listener);
+  writeln('waited ', accepted >= 0);
+  received := socketreceive(accepted, 16);
+  writeln('received ', mstreambuffer(received));
+  mstreamfree(received);
+  waitforthread(t);
+  socketclose(accepted);
+  socketclose(late);
+  socketclose(client);
+  socketclose(listener);
+end.

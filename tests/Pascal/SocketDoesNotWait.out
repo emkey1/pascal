@@ -1,0 +1,10 @@
+listen 0
+told 0
+nobody -1 0
+connect 0
+accepted TRUE
+nobody else -1 0
+nothing TRUE 0
+received hello
+waited TRUE
+received later
