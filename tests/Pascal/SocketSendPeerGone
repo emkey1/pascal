@@ -1,0 +1,44 @@
+program SocketSendPeerGone;
+{ The other side of a connection has left: SocketSend says so with -1 and the
+  program goes on. It must not die of the signal that comes with it. The port is
+  the first free one from 39400, since other runs can hold any of them. }
+var
+  listener, client, accepted, port, i, sent: integer;
+  received: mstream;
+begin
+  port := 0;
+  i := 0;
+  while (port = 0) and (i < 200) do
+  begin
+    listener := socketcreate(0);
+    if socketbindaddr(listener, '127.0.0.1', 39400 + i) = 0 then
+      port := 39400 + i
+    else
+      socketclose(listener);
+    i := i + 1;
+  end;
+  writeln('listen ', socketlisten(listener, 4));
+  client := socketcreate(0);
+  writeln('connect ', socketconnect(client, '127.0.0.1', port));
+  accepted := socketaccept(listener);
+  writeln('send ', socketsend(accepted, 'hello'));
+  { It reads all there is before it leaves. With something unread the error would be another. }
+  received := socketreceive(client, 16);
+  writeln('received ', mstreambuffer(received));
+  mstreamfree(received);
+  socketclose(client);
+  { The first one after that may still be taken: the answer to it says that nobody is there. }
+  sent := 0;
+  i := 0;
+  while (sent >= 0) and (i < 300) do
+  begin
+    sent := socketsend(accepted, 'hello');
+    if sent >= 0 then delay(10);
+    i := i + 1;
+  end;
+  writeln('peer gone ', sent);
+  writeln('says why ', socketlasterror <> 0);
+  socketclose(accepted);
+  socketclose(listener);
+  writeln('goes on');
+end.

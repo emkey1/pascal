@@ -1,0 +1,7 @@
+listen 0
+connect 0
+send 5
+received hello
+peer gone -1
+says why TRUE
+goes on

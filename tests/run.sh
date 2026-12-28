@@ -301,7 +301,7 @@ run_pascal_fixture() {
     # capability is absent, the same way the SocketSendReceiveTest .net marker is
     # gated. Forcing RUN_NET_TESTS=1 opts them back in when curl is present.
     case "$test_name" in
-        ApiSendReceiveTest|HttpAsyncFileURL|HttpFetchDataURL|HttpHeadersFileURL|HttpRequestToFileFileURL|SocketPollLoopback)
+        ApiSendReceiveTest|HttpAsyncFileURL|HttpFetchDataURL|HttpHeadersFileURL|HttpRequestToFileFileURL|SocketPollLoopback|SocketSendPeerGone)
             if [ "$PASCAL_HTTP_AVAILABLE" -ne 1 ] && [ "${RUN_NET_TESTS:-0}" != "1" ]; then
                 harness_report SKIP "pascal_${test_name}" "Pascal fixture $test_name" "libcurl-based networking unavailable"
                 return
