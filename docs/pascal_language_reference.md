@@ -69,6 +69,12 @@ Identifiers are used for the names of variables, functions, types, and other pro
   `s[i] := #0` and `StringOfChar(#0, n)` with `n > 0` stop the program with
   `a string cannot hold #0 in PSCAL...`. Keep binary data in an array of `Byte`
   or `Char`.
+* **Arrays of `Char` as text:** An `array[...] of Char` with one dimension is
+  text wherever a string is wanted, as in Free Pascal. `c := 'abc'` fills it:
+  what is too long is cut, and the elements left over become `#0`. Its text, up
+  to the first `#0`, can be written, compared, joined with `+`, assigned to a
+  string and passed for a `string` parameter or to routines such as `Pos` and
+  `UpperCase`. `Length`, `Low`, `High` and `SizeOf` tell about the array.
 
 ### **Data Types**
 
@@ -88,12 +94,13 @@ The language supports a variety of built-in data types:
 | `PtrUInt`, `SizeUInt`, `NativeUInt` | `TYPE_UINT64` | Free Pascal's pointer-sized unsigned integer, 64-bit here. |
 | `Single` | `TYPE_FLOAT` | 32-bit floating-point number. |
 | `Real`, `Double` | `TYPE_DOUBLE` | 64-bit floating-point number. |
-| `Extended` | `TYPE_LONG_DOUBLE` | Extended precision floating-point number. |
+| `Extended` | `TYPE_LONG_DOUBLE` | The machine's longest real: the same as a `Double` on a Mac, an iPhone or an iPad, about 19 digits on x86-64 Linux and 34 on ARM Linux. A number in the program's text, or a constant without a type, that is given to an `Extended`, or calculated or compared with one, has all its digits. It is written with a `Double`'s 17 digits at most. |
 | `Currency` | `TYPE_CURRENCY` | Free Pascal's fixed-point money type: a 64-bit count of ten-thousandths. `+`, `-`, `*` and comparisons are exact, `/` gives a `Double`, `Round` and `Trunc` are exact, and `Write`/`Str` print it as fpc does. A product out of range is a run-time error rather than fpc's wrapped value. |
 | `PChar`, `PAnsiChar` | `TYPE_POINTER` | `^Char` used as a C string; see "PChar" below. |
-| `Char`, `AnsiChar` | `TYPE_CHAR` | Unicode code point. `Chr` takes 0..255: `Chr(300)` is `#44` (wrapped), and under `{$R+}` it raises `ERangeError`, as does `Succ` of `#255`. Writing a character 128..255 (alone or in a string that is not UTF-8) to a terminal draws it through code page 437, so a DOS-era program's boxes show (`Chr(219)` is a block); to a file, or to standard output sent to a pipe or a file, it is the byte itself, as in Free Pascal. |
+| `Char`, `AnsiChar` | `TYPE_CHAR` | One byte, 0..255. `Chr` takes 0..255: `Chr(300)` is `#44` (wrapped), and under `{$R+}` it raises `ERangeError`, as does `Succ` of `#255`. Writing a character 128..255 (alone or in a string that is not UTF-8) to a terminal draws it through code page 437, so a DOS-era program's boxes show (`Chr(219)` is a block); to a file, or to standard output sent to a pipe or a file, it is the byte itself, as in Free Pascal. |
 | `String`, `AnsiString` | `TYPE_STRING` | Dynamic-length or fixed-length string. A plain `string` is a `ShortString` (at most 255 characters), as in Free Pascal's default mode, unless `{$H+}`, `{$LONGSTRINGS ON}` or `{$mode delphi}` is given; with one of them it is an `AnsiString`. `AnsiString` is always the long string, and `RawByteString` and `UTF8String` are other names for it; `ShortString` is `String[255]`. `s[0]` is the length byte, a `Char`: `s[0] := Chr(n)` sets the length, and characters a shorter length cuts off come back with a longer one, as in a `ShortString`. A length past the characters the string has held is refused. A `Char` passed for a `string` parameter is a one-character string. `SizeOf` of a `string[N]` is N+1. A string cannot hold `#0` (see "`#0` and strings" above). |
-| `UnicodeString`, `WideString` | `TYPE_UNICODE_STRING` | A string of Unicode characters. |
+| `UnicodeString`, `WideString` | `TYPE_UNICODE_STRING` | A string of Unicode characters: `Length` and `s[i]` count characters, where a `String` counts the bytes of its UTF-8 text. A text in the program with characters beyond ASCII is a `UnicodeString`, so `Length('é')` is 1, and 2 once it is in a `String` variable. |
+| `WideChar`, `UnicodeChar` | `TYPE_WIDECHAR` | One Unicode character: `'é'` or `'€'` in the program's text, `WideChar($20AC)`, and `s[i]` of a `UnicodeString`. `Ord` gives its number. It goes into any string, a `Char` goes into it, and `Read` takes one from UTF-8 text. `SizeOf` is 2, as in Free Pascal, but typed files, `Move` and records with a variant part don't take it. |
 | `Boolean` | `TYPE_BOOLEAN` | `True` or `False`. `Write` and `WriteLn` print `TRUE` and `FALSE` (upper case, right-justified in a field width). |
 | `Text`, `File` | `TYPE_FILE` | Represents a file handle. A plain `File` is untyped; see "Untyped files" under Built-in Functions. |
 | `Thread` | `TYPE_THREAD` | A handle identifying a VM thread. |
@@ -109,9 +116,11 @@ checks turn that into an exception, as it does on a 64-bit target:
 
 * `{$R+}` (`{$RANGECHECKS ON}`): a value stored into an ordinal variable,
   passed for an ordinal value parameter or returned as an ordinal result must
-  be in its type (`Byte`, `Word`, `LongInt`, `Cardinal`, `QWord`, a subrange),
-  or `ERangeError` is raised. So does `Inc`, `Dec` or `Chr` out of the type.
-  An explicit cast (`Byte(300)`) is not checked.
+  be in its type (`Byte`, `Word`, `LongInt`, `Cardinal`, `QWord`, a subrange of
+  numbers, characters or an enumeration), or `ERangeError` is raised. So does
+  `Inc`, `Dec` or `Chr` out of the type, and `Succ` or `Pred` out of the type of
+  what it is given (`Succ(s)` with 5 in an `s: 1..5`), and a bound of a `for`
+  loop that runs. An explicit cast (`Byte(300)`) is not checked.
 * `{$Q+}` (`{$OVERFLOWCHECKS ON}`): an `Int64` or `QWord` `+`, `-`, `*`, `Inc`
   or `Dec` that overflows raises `EIntOverflow`. Integer arithmetic is worked
   out in 64 bits, so `MaxInt + 1` is 2147483648 there, and stored into a
@@ -133,7 +142,8 @@ where Free Pascal gives a code address). Whatever the switches,
 integer `div` and `mod` by zero raise `EDivByZero`, and an array index or a
 string index out of bounds `ERangeError`.
 
-A string's index runs 1 to its length. A `string[N]` or `ShortString` (a plain
+A string's index runs 1 to its length, that of a literal too
+(`'0123456789ABCDEF'[n + 1]`). A `string[N]` or `ShortString` (a plain
 `string` without `{$H+}`) also has the characters past its length, up to its
 size, as its buffer, as in Free Pascal: `s[i]` past the length can be read and
 written, writing one leaves the length alone, and `s[0] := Chr(n)` then takes
@@ -379,13 +389,18 @@ value and is a value itself, not something to assign to. A constant may use one
     ```
     Inside the `with` body, a name that is a field of the target record means
     the field, also when a variable of the same name is in scope, as in Free
-    Pascal, and also when it is named like a builtin (a field `Min`, `Max` or
-    `Abs` is the field).
+    Pascal, and also when it is named like a constant, a type, a routine or a
+    builtin (a field `Min`, `Max` or `Abs` is the field).
     Record methods may also be called without repeating the target expression.
+    A routine without a name that is written inside the body does not see the
+    fields: name the record in there (`p := procedure begin Writeln(r.a) end`).
     `with (i as TRec)^ do` works over an interface assertion.
     The target is worked out once, when the `with` starts: in
     `with pts[i] do begin Inc(i); x := 100 end` the element changed is the
-    one `i` named on entry, as in Free Pascal.
+    one `i` named on entry, as in Free Pascal, and in `with p^ do` the record is
+    the one `p` pointed to then, whatever the body assigns to `p`. An element
+    of a dynamic array stays the same one too when the body, or a routine it
+    calls, gives the array another value or another length.
 * **`if` Statements:**
     ```pascal
     if condition then
@@ -419,6 +434,11 @@ value and is a value itself, not something to assign to. A constant may use one
     last value the loop used (3 after `for i := 1 to 3`; Free Pascal leaves it
     undefined). `break`, `goto` or an exception leaving the loop leaves it at
     the value it had then.
+    The loop takes the values of the variable's type that lie between the bounds:
+    with a `Byte`, `0 to 300` runs from 0 to 255, and `0 to n - 1` not at all when
+    `n` is 0. (Free Pascal cuts the bounds to fit first, so 300 becomes 44 and -1
+    becomes 255.) Under `{$R+}` a bound outside the type raises `ERangeError`,
+    unless the loop wouldn't run anyway.
     As an extension, the control variable may also be a single record field
     selector whose base is a plain variable:
     ```pascal
@@ -446,15 +466,17 @@ value and is a value itself, not something to assign to. A constant may use one
     The loop variable is a declared variable of the element type (`for var` is
     not accepted here). An array is read in place, so it must be a variable, a
     field or an element (`grid[2]` goes through one row); only one dimension
-    is walked. A string expression is evaluated once. For a set, the loop
-    variable is of an enumerated type, `Char`, `Boolean` or an integer type.
+    is walked. For a set, the loop variable is of an enumerated type, `Char`, `Boolean` or an integer type.
     A set type with a range (`set of 10..2000`) is walked over that range; a
     constructor (`[-5, 0, 400]`) over 0..255 widened to take in its constant
     members, so `-5` and `400` come round as themselves (Free Pascal warns
     and wraps them into 0..255). A constructor whose members span more than
     65536 values is a compile error: use an array constant for numbers that
-    far apart. The loop reads the collection as it runs:
-    a change made to the collection inside the body is seen by later rounds.
+    far apart. A string or a set is taken once, before the first round: what
+    the body does to it changes nothing for the loop, as in Free Pascal. The
+    elements of an array are read as the loop comes to them, up to the index
+    that was its last at the start, so a change to a later element is seen;
+    a body that shortens the array ends in a run-time error there.
     Anything other than an array, a set or a string after `in` is a compile
     error.
 * **`repeat` Loops:**
@@ -808,6 +830,11 @@ read one as another's bytes; so is `absolute` at a memory address
 (`absolute $40:$6C`). The target is a whole variable, not a field or
 element.
 
+`inline;` after a routine's header is a hint, as in Free Pascal. A routine of a
+few plain statements that declares nothing is put in line where it is called,
+if the names in it mean the same there; any other is called as without the
+word. What the program does is the same.
+
 A routine is declared once in its scope; there is no overloading. A second
 procedure or function of the same name in the same scope is a compile error
 naming both lines. A `forward` declaration followed by its body, and a unit's
@@ -1024,8 +1051,11 @@ without introducing new syntax.
 Inside a method, a field can be used by its bare name (`Get := n * 2`,
 `n := 5`, `c[i] := 0`, `Inc(count)`, `next^.v`) or through `myself`
 (`myself^.n`, or `p := myself; p^.n`); a local variable or parameter of the
-same name hides the field, and the field hides a global of that name, or a
-built-in routine (`Inc(floor)` for a field `floor`). A field and a method of
+same name hides the field, and the field hides a variable, constant, type or
+routine of that name outside, or a built-in routine (`Inc(floor)` for a field
+`floor`). A routine declared inside the method, with a name or without, uses the
+fields and methods in the same way. It works on the record the method was called
+for, also when it is kept and called after the method has ended. A field and a method of
 one record may not share a name, and two fields may not either: names do not
 differ by case, so `ops` and `function Ops` is the compile error `Duplicate
 identifier`, as in Free Pascal. So is a constant and a variable of one name in
@@ -1093,6 +1123,11 @@ end;
 retains overlapping contents when you resize nested arrays. `values := nil`
 empties a dynamic array as `SetLength(values, 0)` does, and a later
 `SetLength` grows it again.
+A `var` parameter, a `with` or a pointer that leads to an element goes on with
+that element when `SetLength` changes the array's length, also when a longer
+one has to move the elements (Free Pascal leaves such an address in the old
+place). Only a pointer kept in a record, an array or on the heap is not moved
+along: it goes on with the old elements then, which stay for it.
 `alias := values` makes both names share the elements, so a write through one
 is seen by the other. `SetLength` on either one gives it its own array (even
 to the same length); the other keeps the old elements and length.
@@ -1478,7 +1513,7 @@ A program that goes beyond one of these gets an error that says so.
 The Pascal front end exposes the PSCAL VM's built-ins, including:
 
 - File I/O: `Assign`, `Reset`, `Rewrite`, `Read`, `ReadLn`, `Write`, `WriteLn`, `Close`, `EOF`, `IOResult`, etc. `Eoln([F])` is true at a line end or the end of the file; `SeekEof([F])` and `SeekEoln([F])` first skip blanks and tabs (`SeekEof` line ends too). `Input` is a real text file: `Assign(Input, Name); Reset(Input)` redirects `Read`, `ReadLn`, `Eof` and `Eoln`. `SetTextBuf(F, Buf)` is accepted and does nothing. SysUtils' `FileRead(Handle, Buf, Count)` reads up to `Count` bytes from a host file descriptor (0 is standard input) into an array of bytes or chars and returns how many it read, or -1. `Append(f)` opens a text file for adding at the end; `Rename(f, NewName)` and `Erase(f)` work on an assigned file, and after `Rename` the file variable names `NewName`, as in Free Pascal; `Truncate` does not exist. A failed `Reset` or `Rewrite` ends the program unless `{$I-}` is written (see I/O checks); under `{$I-}` test `IOResult`, which is 0 after success and the error code after a failure (2 for a missing file, also for `Rewrite` in a missing directory and `Rename` of a missing file); reading it clears it. `Read(f, c)` of a `Char` at a line end gives the line feed (`#10`); `Read(f, s)` of a string reads to the end of the line and leaves the line break, blanks included (`Read(f, a, b); ReadLn(f, s)` on `10 20 alpha` gives `' alpha'`), and `ReadLn` of a string or a `Char` does not skip blanks either; so a second `Read(f, s)` gives `''` until `ReadLn` moves past it. Reading a text file past its end is not an error (`IOResult` stays 0), as in Free Pascal: the variable gets `''`, 0, `False` or, for a `Char`, Ctrl-Z (`#26`); a typed file read past its end sets `IOResult` to 100. `Write(g, 1+2)` on a typed file takes any expression.
-- Untyped files: a plain `File` is opened with a record size, `Reset(F, RecSize)` or `Rewrite(F, RecSize)` (128 bytes when left off, as in Free Pascal). `BlockWrite(F, Buf, Count [, Done])` and `BlockRead(F, Buf, Count [, Done])` move `Count` records of that size between the file and `Buf`, which may be an array of any element type, one element (`W[2]`), a scalar or a record, laid out as `SizeOf` lays it out; `Done` gets the number of whole records moved, fewer than `Count` at the end of the file (0 past it). A transfer stops at the end of `Buf`: it never reads or writes past a string or array. `FileSize`, `FilePos` and `Seek` count records of `RecSize`. `Rewrite(F, 1)` / `Reset(F, 1)` give a byte file.
+- Untyped files: a plain `File` is opened with a record size, `Reset(F, RecSize)` or `Rewrite(F, RecSize)` (128 bytes when left off, as in Free Pascal). `BlockWrite(F, Buf, Count [, Done])` and `BlockRead(F, Buf, Count [, Done])` move `Count` records of that size between the file and `Buf`, which may be an array of any element type, one element (`W[2]`) or what a pointer leads to (`P^`), each with the elements behind it, a scalar or a record, laid out as `SizeOf` lays it out; `Done` gets the number of whole records moved, fewer than `Count` at the end of the file (0 past it). A transfer stops at the end of `Buf`: it never reads or writes past a string or array. `FileSize`, `FilePos` and `Seek` count records of `RecSize`. `Rewrite(F, 1)` / `Reset(F, 1)` give a byte file.
 - String operations: `Length`, `Copy`, `Pos`, `StringOfChar`, `Concat`, `UpCase`, conversions (`IntToStr`, `RealToStr`).
   - `Delete(S, Index, Count)` removes `Count` characters from position `Index` (counting from 1), as in Free Pascal: `Delete(s, 6, 6)` on `'Hello world'` leaves `Hello`.
   - `Val(S, V, Code)` sets `Code` to 0, or to the 1-based position of the first bad character (`Val('12x', i, c)` gives `i = 0`, `c = 3`); `V` may be an integer, a real or an enumeration (the member's name, any case, after leading blanks; as in Free Pascal, a name that matches no member leaves the first member and a `Code` past the longest match). `Str(X, S)` and `Str(X:W, S)` work for integers and reals (`Str(7:4, s)` is `'   7'`).
@@ -1495,7 +1530,7 @@ The Pascal front end exposes the PSCAL VM's built-ins, including:
 - `RandSeed` (a Cardinal): a program that names it gets Free Pascal 3.2.2's random numbers. Its `Random`, `Random(N)` and `Randomize` then run fpc's Mersenne Twister, so a seed gives the numbers fpc gives: assigning `RandSeed` restarts the sequence at the next `Random`, `RandSeed` reads back as `not` the seed once a draw has used it (as in fpc, so setting the same seed again restarts it), `Random(N)` with an Int64 or QWord `N` is fpc's 64-bit form, and `Randomize` sets `RandSeed` from the clock. `Inc` and `Dec` work on it; it cannot be passed to a `var` parameter. A program that never names `RandSeed` keeps PSCAL's own generator, and units keep it too. A program that declares its own `RandSeed`, `Random` or `Randomize` keeps its own.
 - Free Pascal's System routines: `Include(S, X)` and `Exclude(S, X)` (the same as `S += [X]` and `S -= [X]`), `Concat(S1, S2, ...)` of strings and characters, `Lo(X)` and `Hi(X)` (the low and high half of `X` by its own size: nibbles of a `Byte`, bytes of a `Word`, words of a 32-bit integer, 32-bit halves of a 64-bit one), `HexStr(Value, Digits)` and `BinStr(Value, Digits)`, `RunError(Code)` (ends the program with status `Code`), and `Assert(Condition [, Message])`, which ends the program with status 227 and the message on standard error when the condition is false and assertions are on (see Comments). `IntToHex(Value, Digits)` comes with SysUtils, loaded on its first use.
 - Typed files: `file of T`, where `T` is a scalar, a record, a string (`string[N]` or `ShortString`, each element a length byte and `N` bytes, as Free Pascal stores it) or a static array, is binary and open for reading and writing after `Reset` or `Rewrite`, as Free Pascal's default `FileMode` opens it. `Seek(F, N)` moves to element `N` (counting from 0), `FilePos(F)` is the current element and `FileSize(F)` the number of elements. A record is stored field by field: a string field as Free Pascal stores a `ShortString` (a length byte, then the `N` bytes of `string[N]`, or 255 for `string`), an enumeration in 4 bytes and a nested record by its own fields. A pointer field takes Free Pascal's 8 bytes: a nil pointer is written as zeros and reads back as nil; writing one that is not nil is a run-time error, since an address means nothing in a file. SysUtils adds `GetTempDir` (`$TMPDIR`, or `/tmp/`, with a trailing delimiter) and `DeleteFile(Name)`, which is False when the file does not exist or cannot be removed. Like `Pred` and `Succ`, `Lo`, `Hi`, `Frac`, `Concat`, `HexStr` and `BinStr` always take arguments, so a variable of one of those names is still the program's own.
-- Memory: `New`, `Dispose` (`Dispose(p)` sets `p` to nil, and every other variable that held the same pointer too, so `q := p; Dispose(p)` leaves `q = nil`; Free Pascal leaves `q` holding the freed address. A copy kept in a record field or array element is not set to nil, and using it is a run-time error, not a read of freed memory. `Dispose` of a pointer already disposed is a run-time error); `GetMem(P, Size)` and `AllocMem` allocate what `P` points to, as `New` does (the size is not used), `GetMem(Size)` gives an untyped pointer to one cell, and `FreeMem(P)` frees it. `FillChar(X, Count, Value)` fills `Count` bytes, which must be a whole number of elements (`SizeOf(a)` fills it all), of an array or record (from `a[i]` on) with the byte pattern `Value`, read back as each element's type. `FillChar(S[I], N, C)` sets N of a string's characters, but a `#0` fill there is refused, since a string cannot hold `#0` (use an array of `Char`). `FillChar(S, Count, C)` on a whole `string[N]` or `ShortString` fills its length byte and characters as Free Pascal does (`FillChar(S, SizeOf(S), ' ')` gives 32 blanks, `FillChar(S, 4, #3)` a string of three #3); a count past the string's bytes is a run-time error. These are cells of the VM, not raw bytes. `Write` and `WriteLn` refuse a pointer other than a `PChar` at compile time, as Free Pascal does; write what it points to, or `PtrUInt(P)` for the address.
+- Memory: `New`, `Dispose` (`Dispose(p)` sets `p` to nil, and every other variable that held the same pointer too, so `q := p; Dispose(p)` leaves `q = nil`; Free Pascal leaves `q` holding the freed address. A copy kept in a record field or array element is not set to nil, and using it is a run-time error, not a read of freed memory. `Dispose` of a pointer already disposed is a run-time error); `GetMem(P, Size)` and `AllocMem` allocate what `P` points to, as `New` does (the size is not used), `GetMem(Size)` gives an untyped pointer to one cell, and `FreeMem(P)` frees it. `FillChar(X, Count, Value)` fills `Count` bytes, which must be a whole number of elements (`SizeOf(a)` fills it all), of an array or record (from `a[i]`, or from `P^` or `P[i]` for a pointer into an array, on) with the byte pattern `Value`, read back as each element's type. `FillChar(S[I], N, C)` sets N of a string's characters, but a `#0` fill there is refused, since a string cannot hold `#0` (use an array of `Char`). `FillChar(S, Count, C)` on a whole `string[N]` or `ShortString` fills its length byte and characters as Free Pascal does (`FillChar(S, SizeOf(S), ' ')` gives 32 blanks, `FillChar(S, 4, #3)` a string of three #3); a count past the string's bytes is a run-time error. These are cells of the VM, not raw bytes. `Write` and `WriteLn` refuse a pointer other than a `PChar` at compile time, as Free Pascal does; write what it points to, or `PtrUInt(P)` for the address.
 - Bit routines from Free Pascal's System unit, with the width in the name: `BsfByte`/`BsfWord`/`BsfDWord`/`BsfQWord` and the `Bsr` forms (index of the lowest or highest set bit, 255 when none is set), `RolByte` .. `RolQWord` and `RorByte` .. `RorQWord` (rotate by an optional count, 1 by default), `SarShortInt`, `SarSmallInt`, `SarLongInt`, `SarInt64` (arithmetic shift right), `PopCnt` (set bits, at the argument's own width) and `SwapEndian` (byte order reversed, at the argument's own width). `Swap(X)` with one argument is Free Pascal's function: X's two halves exchanged (the bytes of a Word or SmallInt, the words of a LongInt, the dwords of an Int64 or QWord); `Swap(A, B)` with two exchanges two variables.
 - Time: `GetTickCount` and `GetTickCount64` give milliseconds on a monotonic clock, for measuring intervals.
 - Hardware: `SystemInfo` returns the machine's CPUs, memory, NUMA nodes and GPUs as `key=value` lines, and `SystemInfo('cpu.performance')` one value, so a program can choose how many threads to start. Hold the whole text in an `AnsiString`, since it runs past 255 characters. The keys are listed in pscal-core's `docs/pscal_vm_builtins.md`.

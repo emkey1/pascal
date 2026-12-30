@@ -8,9 +8,13 @@
 #include <stdbool.h>
 #include "compiler/bytecode.h"
 
-typedef struct {
+typedef struct Parser {
     Lexer *lexer;
     Token *current_token;
+    struct PascalFile *file; /* the names of the program or unit being read */
+    bool in_interface;       /* a unit's names are exported */
+    bool in_type_section;
+    int record_depth;        /* records around this place, each with an END to come */
     const char *current_unit_name_context;
     List *dependency_paths;
     int routine_depth;
@@ -27,6 +31,9 @@ typedef struct {
     int prev_token_line;
     int prev_token_column;
 } Parser;
+
+/* A parser at the first token of `text`, for a program or a unit. */
+void startParser(Parser *parser, Lexer *lexer, const char *text, List *dependency_paths);
 
 AST *parsePointerType(Parser *parser);
 
@@ -65,7 +72,6 @@ AST *readlnStatement(Parser *parser);
 AST *exprList(Parser *parser);
 AST *expr(Parser *parser);
 AST *pascalTerm(Parser *parser);
-AST *unitParser(Parser *parser, int recursion_depth, const char* unit_name_being_parsed, BytecodeChunk* chunk);
 AST *enumDeclaration(Parser *parser);
 AST *spawnStatement(Parser *parser);
 AST *joinStatement(Parser *parser);

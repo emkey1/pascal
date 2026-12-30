@@ -158,7 +158,8 @@ that thread's `try`.
 
 ## The receiver rule: `myself`
 
-Inside PSCAL record methods, the implicit receiver is `myself`, not `Self`.
+Inside PSCAL record methods, the implicit receiver is `myself`, a pointer to
+the record. `Self` is the record itself (`myself^`), as in Free Pascal.
 
 Example:
 
@@ -180,7 +181,9 @@ end;
 ```
 
 This matters for closure-heavy OO code because interface calls seed `myself`
-before dispatch.
+before dispatch. A closure made inside a method keeps the method's receiver: the
+fields it names are those of the record the method was called for, also when it
+runs after the method has ended.
 
 Inside a method, a field can be used by its bare name (`Get := n * 2`,
 `n := 5`, `c[i] := 0`) or through `myself` (`myself^.n`, or `p := myself;

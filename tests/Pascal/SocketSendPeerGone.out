@@ -4,4 +4,6 @@ send 5
 received hello
 peer gone -1
 says why TRUE
+connect 0
+broken off -1 -1
 goes on

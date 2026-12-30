@@ -1,3 +1,2 @@
 VM Error: Array access through a nil pointer.
 [Error Location] Offset: 42, Line: 8
-

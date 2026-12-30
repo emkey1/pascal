@@ -79,8 +79,13 @@ pascal --build prog.pas -o prog    # one executable, the C translation inside
   `src/vm/step.h`).
 - `--dump-ast-json`, `--dump-bytecode`, `--dump-bytecode-only` and
   `--vm-trace-head=N` show the tree, the bytecode or the first N instructions.
+- `--ext FILE` loads more built-in functions from a shared library, and
+  `--dump-ext-builtins` lists the optional ones that this build has.
+- `--verbose` says whether the program was compiled or its kept bytecode used.
+- With `PSCAL_VM_DUMP=1` in the environment, a run-time error also shows the
+  VM's state: the instructions before it, and the stack.
 
-`pascal` with no arguments prints every option.
+`-h` or `--help` prints every option, and `-v` or `--version` the version.
 
 ## Test
 

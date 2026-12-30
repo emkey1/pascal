@@ -1,4 +1,5 @@
 #include "Pascal/semantic.h"
+#include "backend_ast/builtin.h"
 
 #include "core/globals.h"
 #include "core/type_registry.h"
@@ -17,7 +18,6 @@ static PSCAL_THREAD_LOCAL AST *gProgramRoot = NULL;
 /* The program being desugared (gProgramRoot is set only afterwards). */
 static PSCAL_THREAD_LOCAL AST *gDesugarRoot = NULL;
 /* The program being lowered (gProgramRoot is set once lowering is done). */
-static PSCAL_THREAD_LOCAL AST *gLoweringRoot = NULL;
 static PSCAL_THREAD_LOCAL ClosureCaptureRegistry gClosureRegistry;
 static PSCAL_THREAD_LOCAL bool gRegistryInitialized = false;
 typedef enum {
@@ -110,6 +110,13 @@ static AST *cloneTypeForVar(VarType type, AST *typeDef, int line) {
         setTypeAST(base, TYPE_BYTE);
         setRight(ptrNode, base);
         return ptrNode;
+    }
+
+    if (type == TYPE_SET) {
+        AST *setNode = newASTNode(AST_ARRAY_TYPE, NULL); /* as the parser's `set of` */
+        setTypeAST(setNode, TYPE_SET);
+        setRight(setNode, cloneTypeForVar(TYPE_INTEGER, NULL, line));
+        return setNode;
     }
 
     return NULL;
@@ -252,8 +259,8 @@ static AST *createBinary(TokenType op, const char *text, AST *lhs, AST *rhs, int
 static AST *createExceptionMatch(const char *typeName, int line) {
     int wanted = pasExceptionIndex(typeName);
     if (wanted < 0) {
-        fprintf(stderr, "L%d: Unknown exception type '%s' (PSCAL has no classes; use a standard name such as Exception or EConvertError).\n",
-                line, typeName ? typeName : "?");
+        fprintf(stderr, "%s: Unknown exception type '%s' (PSCAL has no classes; use a standard name such as Exception or EConvertError).\n",
+                pscalLineName(line), pscalPlainName(typeName ? typeName : "?"));
         pascal_semantic_error_count++;
         return NULL;
     }
@@ -455,26 +462,167 @@ static AST *createDefaultReturnValue(VarType type, AST *typeDef, int line) {
     }
 }
 
+/* The name a field or method would have for `node`, which the parser may have taken for something else of that name; NULL
+ * for `ua.name`, which is neither. */
+static const char *memberName(const AST *node) {
+    const Token *token = node->token;
+    if (!token || !token->value || (token->display && strchr(token->display, '.'))) return NULL;
+    return pscalPlainName(token->value);
+}
+
+/* `node` is a field or method after all. */
+static void becomeMember(AST *node) {
+    const char *name = memberName(node);
+    if (!name || strcmp(name, node->token->value) == 0) return;
+    char *value = strdup(name);
+    if (!value) return;
+    free(node->token->value);
+    node->token->value = value;
+    node->token->length = strlen(value);
+}
+
 static AST *findRecordFieldDecl(AST *recordType, const char *name);
-static AST *desugarWithNode(AST *node);
-static PSCAL_THREAD_LOCAL int gWithDepth = 0;
+static AST *withTargetDeclaredType(AST *target, int depth);
+static AST *resolveRecordTypeForWithTarget(AST *target);
+static bool pasDeclInside(AST *decl, AST *routine);
+
+static AST *withLookupDecl(AST *e) {
+    return findStaticDeclarationInAST(e->token->value, e, gProgramRoot ? gProgramRoot : gDesugarRoot);
+}
+
+static bool withNameIs(const AST *e, const char *name) {
+    return e && e->type == AST_VARIABLE && e->token && e->token->value && strcasecmp(e->token->value, name) == 0;
+}
+
+/* What a routine is called where it is declared: `add` for TList.add. */
+static const char *routineOwnName(const AST *routine) {
+    const char *name = routine->token ? routine->token->value : NULL;
+    const char *dot = name ? strrchr(name, '.') : NULL;
+    return dot ? dot + 1 : name;
+}
+
+/* The record whose method `routine` is, NULL when it is none. */
+static AST *methodRecordType(const AST *routine) {
+    const char *name = routine->token ? routine->token->value : NULL;
+    const char *dot = name ? strrchr(name, '.') : NULL;
+    char typeName[256];
+    if (!dot || dot == name || !dot[1] || (size_t)(dot - name) >= sizeof(typeName)) return NULL;
+    snprintf(typeName, sizeof(typeName), "%.*s", (int)(dot - name), name);
+    AST *type = resolveTypeAliasLocal(lookupType(typeName));
+    if (type && type->type == AST_TYPE_DECL && type->left) type = resolveTypeAliasLocal(type->left);
+    return type && type->type == AST_RECORD_TYPE ? type : NULL;
+}
+
+static bool typeAsField(AST *expr);
+static void pasRewriteMethodBody(AST *routine);
+
+/* The field or method that the bare name `e` is: of a with around it that is
+ * still to be rewritten, or of the record in whose method it stands. NULL
+ * when it is neither. */
+static AST *memberInScope(AST *e) {
+    const char *name = memberName(e);
+    bool ownRoutine = true;
+    if (e->left || !name) return NULL;
+    for (AST *at = e; at->parent; at = at->parent) {
+        AST *up = at->parent, *record = NULL;
+        if (up->type == AST_WITH && up->right == at && ownRoutine) {
+            typeAsField(up->left);
+            record = resolveRecordTypeForWithTarget(up->left);
+        } else if (up->type == AST_PROCEDURE_DECL || up->type == AST_FUNCTION_DECL) {
+            if (pasDeclInside(withLookupDecl(e), up)) return NULL;
+            record = methodRecordType(up);
+            if (record && strcasecmp(routineOwnName(up), name) == 0) return NULL; /* its result */
+            ownRoutine = false;
+        }
+        AST *member = findRecordFieldDecl(record, name);
+        if (!member) member = findRecordMethod(record, name);
+        if (member) return member;
+    }
+    return NULL;
+}
+
+/* Gives `expr`, a name or what is reached from one, the type it has when the
+ * name is such a field; true when it is. The field hides a variable or
+ * function of the same name, whose type `expr` may have now. */
+static bool typeAsField(AST *expr) {
+    AST *base = expr;
+    while (base && (base->type == AST_FIELD_ACCESS || base->type == AST_ARRAY_ACCESS || base->type == AST_DEREFERENCE)) {
+        base = base->left;
+    }
+    if (!base || (base->type != AST_VARIABLE && (base->type != AST_PROCEDURE_CALL || (base->child_count > 0 && !base->bare_name)))) return false;
+    AST *field = memberInScope(base);
+    if (!field || field->type != AST_VAR_DECL) return false;
+    for (AST *up = expr; up != base; up = up->left) up->type_def = NULL;
+    base->type_def = field->right;
+    setTypeAST(base, field->var_type);
+    if (expr != base) {
+        expr->type_def = withTargetDeclaredType(expr, 0);
+        setTypeAST(expr, TYPE_VOID);
+    }
+    return true;
+}
+
+static AST *withResolvedType(AST *type) {
+    AST *t = resolveTypeAliasLocal(type);
+    if (t && t->type == AST_TYPE_DECL && t->left) t = resolveTypeAliasLocal(t->left);
+    return t;
+}
+
+/* The type of what `e` gives when it calls a function: `f(x)`, a bare `f`, a
+ * method `r.f(x)`, a call through a variable. NULL when it calls none; a
+ * function's own name in its body, not called, is its result. */
+static AST *withCallResult(AST *e) {
+    if (!e) return NULL;
+    const char *name = e->token ? e->token->value : NULL;
+    AST *decl = NULL;
+    if (e->type == AST_PROCEDURE_CALL && !name) {
+        AST *type = withResolvedType(withTargetDeclaredType(e->left, 0));
+        return type && type->type == AST_PROC_PTR_TYPE ? type->right : NULL;
+    }
+    if (!name || (e->type != AST_PROCEDURE_CALL && e->type != AST_FIELD_ACCESS && e->type != AST_VARIABLE)) return NULL;
+    if (e->left) {
+        AST *record = withResolvedType(withTargetDeclaredType(e->left, 0));
+        decl = findRecordFieldDecl(record, memberName(e));
+        if (!decl) decl = findRecordMethod(record, memberName(e));
+    } else {
+        decl = memberInScope(e);
+        if (!decl) decl = withLookupDecl(e);
+        if (!decl && e->type == AST_PROCEDURE_CALL) {
+            Symbol *sym = resolveProcedureSymbolInScope(name, e, gProgramRoot ? gProgramRoot : gDesugarRoot);
+            decl = sym ? sym->type_def : NULL;
+        }
+    }
+    if (decl && decl->type == AST_VAR_DECL && e->type == AST_PROCEDURE_CALL && !e->bare_name) {
+        AST *type = withResolvedType(decl->right);
+        return type && type->type == AST_PROC_PTR_TYPE ? type->right : NULL;
+    }
+    if (!decl || decl->type != AST_FUNCTION_DECL) return NULL;
+    for (AST *up = e->type == AST_VARIABLE ? e->parent : NULL; up; up = up->parent) {
+        if (up == decl) return NULL;
+    }
+    return decl->right;
+}
 
 /* The declared type of a `with` target that the type pass has not reached
- * yet: a variable, `Result`, p^, r.f and a[i]. */
+ * yet: a variable, `Result`, p^, r.f, a[i] and what a function gives. */
 static AST *withTargetDeclaredType(AST *target, int depth) {
     if (!target || astNoRoomFor(target) || depth > 16) return NULL;
     if (target->type_def) return target->type_def;
     switch (target->type) {
         case AST_VARIABLE: {
             if (!target->token || !target->token->value) return NULL;
-            AST *decl = findStaticDeclarationInAST(target->token->value, target, gProgramRoot ? gProgramRoot : gDesugarRoot);
-            if (decl && decl->type == AST_VAR_DECL) return decl->right;
-            AST *fn = target->parent;
-            while (fn && fn->type != AST_FUNCTION_DECL) fn = fn->parent;
-            if (fn && fn->token && fn->token->value &&
-                (strcasecmp(target->token->value, "result") == 0 ||
-                 strcasecmp(target->token->value, fn->token->value) == 0)) {
-                return fn->right;
+            AST *decl = memberInScope(target);
+            if (!decl) decl = withLookupDecl(target);
+            if (decl && (decl->type == AST_VAR_DECL || decl->type == AST_FUNCTION_DECL)) return decl->right;
+            Symbol *ofUnit = decl ? NULL : lookupGlobalSymbol(target->token->value);
+            if (ofUnit && ofUnit->type_def) return ofUnit->type_def;
+            for (AST *up = target->parent; up; up = up->parent) {
+                if (up->type == AST_FUNCTION_DECL && up->token && up->token->value &&
+                    (withNameIs(target, "result") || withNameIs(target, routineOwnName(up)))) return up->right;
+                if ((up->type == AST_FUNCTION_DECL || up->type == AST_PROCEDURE_DECL) && withNameIs(target, "self")) {
+                    AST *record = methodRecordType(up);
+                    if (record) return record;
+                }
             }
             return NULL;
         }
@@ -494,12 +642,26 @@ static AST *withTargetDeclaredType(AST *target, int depth) {
             AST *rt = withTargetDeclaredType(target->left, depth + 1);
             if (!rt || !target->token || !target->token->value) return NULL;
             AST *field = findRecordFieldDecl(rt, target->token->value);
-            return field ? field->right : NULL;
+            return field ? field->right : withCallResult(target);
         }
         case AST_ARRAY_ACCESS: {
-            AST *at = resolveTypeAliasLocal(withTargetDeclaredType(target->left, depth + 1));
-            if (at && at->type == AST_ARRAY_TYPE) return at->right;
+            /* a[i, j] and a[i][j], whether a's rows are a type of their own or not */
+            AST *base = target;
+            int indexes = 0;
+            for (; base && base->type == AST_ARRAY_ACCESS; base = base->left) indexes += base->child_count;
+            AST *at = withResolvedType(withTargetDeclaredType(base, depth + 1));
+            while (at && at->type == AST_ARRAY_TYPE) {
+                indexes -= at->child_count > 0 ? at->child_count : 1;
+                if (indexes <= 0) return indexes == 0 ? at->right : NULL;
+                at = withResolvedType(at->right);
+            }
             return NULL;
+        }
+        case AST_PROCEDURE_CALL: {
+            /* what the function gives, or `PRec(p)`, a cast */
+            AST *result = withCallResult(target);
+            if (result || target->left || target->child_count != 1 || !target->token || !target->token->value) return result;
+            return lookupType(target->token->value);
         }
         default:
             return NULL;
@@ -530,7 +692,7 @@ static AST *resolveRecordTypeForWithTarget(AST *target) {
 }
 
 static AST *findRecordFieldDecl(AST *recordType, const char *name) {
-    AST *resolved = resolveTypeAliasLocal(recordType);
+    AST *resolved = name ? resolveTypeAliasLocal(recordType) : NULL;
     while (resolved && resolved->type == AST_TYPE_DECL && resolved->left) {
         resolved = resolveTypeAliasLocal(resolved->left);
     }
@@ -562,6 +724,39 @@ static AST *findRecordFieldDecl(AST *recordType, const char *name) {
     return NULL;
 }
 
+/* A name the parser took for a procedure's, so it put its address there. */
+static AST *withoutGuess(AST *address) {
+    AST *name = address->left;
+    address->left = NULL;
+    name->parent = address->parent;
+    freeAST(address);
+    return name;
+}
+
+/* The bare name `node` as the field of `record` that it is. With arguments it
+ * is a call through a field of a procedural type, and stays one. */
+static AST *asField(AST *node, AST *recordType, AST *record) {
+    AST *field = findRecordFieldDecl(recordType, memberName(node));
+    AST *type = resolveTypeAliasLocal(field->right);
+    becomeMember(node);
+    if (node->type == AST_PROCEDURE_CALL && !node->bare_name &&
+        (node->child_count > 0 || (type && type->type == AST_PROC_PTR_TYPE))) {
+        setLeft(node, record);
+        return node;
+    }
+    AST *access = newASTNode(AST_FIELD_ACCESS, node->token);
+    setLeft(access, record);
+    setTypeAST(access, field->var_type);
+    access->type_def = field->right;
+    access->parent = node->parent;
+    freeAST(node);
+    /* A sign has the type of what it took for its operand. */
+    for (AST *up = access->parent; up && up->type == AST_UNARY_OP && up->token->type != TOKEN_NOT; up = up->parent) {
+        setTypeAST(up, TYPE_VOID);
+    }
+    return access;
+}
+
 static AST *rewriteWithFieldReferences(AST *node, AST *recordExpr, AST *recordType) {
     if (!node || astNoRoomFor(node)) {
         return NULL;
@@ -570,71 +765,42 @@ static AST *rewriteWithFieldReferences(AST *node, AST *recordExpr, AST *recordTy
     if (node->type == AST_FUNCTION_DECL || node->type == AST_PROCEDURE_DECL) {
         return node;
     }
-    if (node->type == AST_WITH) {
-        /* A nested with whose target needed this one (see desugarWithNode). */
-        if (node->left) {
-            AST *newLeft = rewriteWithFieldReferences(node->left, recordExpr, recordType);
-            if (newLeft != node->left) setLeft(node, newLeft);
+    if (node->type == AST_ADDR_OF && node->bare_name && node->left && findRecordFieldDecl(recordType, memberName(node->left))) {
+        node = withoutGuess(node);
+    }
+
+    if (node->type == AST_RECORD_LITERAL) { /* (x: a; y: b), where only the values are names of the program */
+        for (int i = 0; i < node->child_count; i++) {
+            AST *field = node->children[i];
+            if (!field || !field->right) continue;
+            AST *value = rewriteWithFieldReferences(field->right, recordExpr, recordType);
+            if (value != field->right) setRight(field, value);
         }
-        AST *parent = node->parent;
-        AST *inner = desugarWithNode(node);   /* frees node */
-        /* Lookups walk up and across siblings: put the body where the with
-         * was before going on. */
-        if (inner) inner->parent = parent;
-        if (parent) {
-            if (parent->left == node) parent->left = inner;
-            if (parent->right == node) parent->right = inner;
-            if (parent->extra == node) parent->extra = inner;
-            for (int i = 0; i < parent->child_count; i++)
-                if (parent->children[i] == node) parent->children[i] = inner;
-        }
-        return rewriteWithFieldReferences(inner, recordExpr, recordType);
+        return node;
     }
 
     if (node->type == AST_PROCEDURE_CALL && !node->left && node->token && node->token->value) {
         /* The with's methods are its body's innermost scope, as its
          * fields are: they hide a routine of the same name, as in fpc. */
-        if (findRecordMethod(recordType, node->token->value)) {
+        if (findRecordMethod(recordType, memberName(node))) {
+            becomeMember(node);
             setLeft(node, copyAST(recordExpr));
-        } else {
-            AST *fieldDecl = findRecordFieldDecl(recordType, node->token->value);
-            AST *fieldType = fieldDecl ? resolveTypeAliasLocal(fieldDecl->right) : NULL;
-            bool procField = fieldType && fieldType->type == AST_PROC_PTR_TYPE;
-            if (fieldDecl && !procField && node->child_count == 0) {
-                /* `Max` for a field named like a builtin (Min, Max, Abs):
-                 * the parser took the bare name as a call; it is the field. */
-                AST *fieldAccess = newASTNode(AST_FIELD_ACCESS, node->token);
-                setLeft(fieldAccess, copyAST(recordExpr));
-                setTypeAST(fieldAccess, fieldDecl->var_type);
-                fieldAccess->type_def = fieldDecl->right;
-                freeAST(node);
-                return fieldAccess;
-            }
-            if (fieldDecl) {
-                /* Fn(x) for a field of a procedural type: a call through the
-                 * field, which hides a routine of the same name. */
-                setLeft(node, copyAST(recordExpr));
-            }
+        } else if (findRecordFieldDecl(recordType, memberName(node))) {
+            node = asField(node, recordType, copyAST(recordExpr));
+            if (node->type == AST_FIELD_ACCESS) return node;
         }
     }
 
     if (node->type == AST_VARIABLE && node->token && node->token->value) {
         /* A with's fields are its body's innermost scope: a field hides a
          * parameter, a local or a global of the same name, as in fpc. */
-        {
-            AST *fieldDecl = findRecordFieldDecl(recordType, node->token->value);
-            if (fieldDecl) {
-                AST *fieldAccess = newASTNode(AST_FIELD_ACCESS, node->token);
-                setLeft(fieldAccess, copyAST(recordExpr));
-                setTypeAST(fieldAccess, fieldDecl->var_type);
-                fieldAccess->type_def = fieldDecl->right;
-                freeAST(node);
-                return fieldAccess;
-            }
+        if (findRecordFieldDecl(recordType, memberName(node))) {
+            return asField(node, recordType, copyAST(recordExpr));
         }
         /* A parameterless method named bare, as in `writeln(Describe)`:
          * a call on the with's target, like Add(5) as a statement. */
-        if (findRecordMethod(recordType, node->token->value)) {
+        if (findRecordMethod(recordType, memberName(node))) {
+            becomeMember(node);
             AST *call = newASTNode(AST_PROCEDURE_CALL, node->token);
             setLeft(call, copyAST(recordExpr));
             call->parent = node->parent;
@@ -710,17 +876,17 @@ static AST *rewriteWithFieldReferences(AST *node, AST *recordExpr, AST *recordTy
     return node;
 }
 
-/* A with target is worked out once, on entry (`with a[i] do i := i + 1`
- * still names the element it started with). The body is rewritten to read
- * the target again at each field, so an array index that is a variable or
- * an arithmetic expression is held in a hidden variable first: `held :=
- * index` goes before the body, and the target reads `a[held]`. */
+/* A with target is worked out once, on entry: `with a[i] do i := i + 1` and
+ * `with p^ do begin p := next; n := 0 end` go on with the element and the
+ * record they started with. The body is rewritten to read the target again
+ * at each field, so what may change on the way to it is held in a hidden
+ * variable first: an index that is a variable or an arithmetic expression, a
+ * pointer, what a function gives. `held := index` goes before the body, and
+ * the target reads `a[held]`. Where the body may give a dynamic array on the
+ * way another one, or another length, the element's address is held:
+ * `held := @a[i]`, and the target reads `held^`. */
 static PSCAL_THREAD_LOCAL int gWithHoldCounter = 0;
 
-static AST *withLookupDecl(AST *e) {
-    AST *root = gProgramRoot ? gProgramRoot : gDesugarRoot;
-    return findStaticDeclarationInAST(e->token->value, e, root);
-}
 static AST *forInScopeDecls(AST *node);
 
 static bool withIndexIsArithmetic(AST *e) {
@@ -728,11 +894,15 @@ static bool withIndexIsArithmetic(AST *e) {
     if (e->type == AST_NUMBER) return true;
     if (e->type == AST_VARIABLE) {
         if (!e->token || !e->token->value) return false;
-        AST *decl = withLookupDecl(e);
-        if (!decl) return false;
-        if (decl->type == AST_CONST_DECL) return true;
-        if (decl->type != AST_VAR_DECL) return false;
-        AST *t = resolveTypeAliasLocal(decl->right);
+        AST *type = typeAsField(e) ? e->type_def : NULL;
+        if (!type) {
+            AST *decl = withLookupDecl(e);
+            if (!decl) return false;
+            if (decl->type == AST_CONST_DECL) return true;
+            if (decl->type != AST_VAR_DECL) return false;
+            type = decl->right;
+        }
+        AST *t = resolveTypeAliasLocal(type);
         if (t && t->type == AST_TYPE_DECL && t->left) t = resolveTypeAliasLocal(t->left);
         VarType vt = t ? t->var_type : TYPE_UNKNOWN;
         return isIntegerFamilyType(vt);
@@ -750,124 +920,328 @@ static bool withIndexIsFixed(AST *e) {
     if (!e) return true;
     if (e->type == AST_NUMBER || e->type == AST_STRING) return true;
     if (e->type == AST_VARIABLE && e->token && e->token->value) {
+        if (typeAsField(e)) return false;
         AST *decl = withLookupDecl(e);
-        return !decl || decl->type != AST_VAR_DECL;
+        return !decl || (decl->type != AST_VAR_DECL && decl->type != AST_FUNCTION_DECL);
     }
     return false;
 }
 
-static void withHoldIndexes(AST *target, AST *decls, AST *pre, int line) {
-    if (!target || !decls || !pre) return;
-    if (target->type == AST_ARRAY_ACCESS) {
-        for (int i = 0; i < target->child_count; i++) {
-            AST *idx = target->children[i];
-            if (withIndexIsFixed(idx)) continue;
-            AST *heldType = NULL;
-            VarType vt = TYPE_INTEGER;
-            if (idx->type == AST_VARIABLE || idx->type == AST_FIELD_ACCESS ||
-                idx->type == AST_ARRAY_ACCESS) {
-                if (idx->type == AST_VARIABLE) {
-                    AST *decl = withLookupDecl(idx);
-                    if (!decl || decl->type != AST_VAR_DECL || !decl->right) continue;
-                    heldType = decl->right;
-                } else {
-                    heldType = withTargetDeclaredType(idx, 0);
-                    if (!heldType) continue;
-                }
-                AST *t = resolveTypeAliasLocal(heldType);
-                if (t && t->type == AST_TYPE_DECL && t->left) t = resolveTypeAliasLocal(t->left);
-                vt = t ? t->var_type : TYPE_UNKNOWN;
-                if (!isOrdinalType(vt) && vt != TYPE_BOOLEAN) continue;
-            } else if (!withIndexIsArithmetic(idx)) {
-                continue;
-            }
-            char name[48];
-            snprintf(name, sizeof(name), "__with_held_%d", ++gWithHoldCounter);
-            AST *decl = newASTNode(AST_VAR_DECL, NULL);
-            Token *tok = newToken(TOKEN_IDENTIFIER, name, line, 0);
-            AST *var = newASTNode(AST_VARIABLE, tok);
-            freeToken(tok);
-            setTypeAST(var, vt);
-            addChild(decl, var);
-            AST *typeNode = heldType ? copyAST(heldType) : cloneTypeForVar(TYPE_INTEGER, NULL, line);
-            if (!typeNode) { freeAST(decl); continue; }
-            setRight(decl, typeNode);
-            decl->type_def = typeNode;
-            setTypeAST(decl, vt);
-            addChild(decls, decl);
-            AST *ref = createVarRef(name, vt, heldType, line);
-            target->children[i] = ref;
-            ref->parent = target;
-            addChild(pre, createAssignment(createVarRef(name, vt, heldType, line), idx, line));
+typedef struct {
+    AST *with;   /* the statement */
+    AST *body;
+    AST *decls;  /* where the hidden variables are declared */
+    AST *pre;    /* what goes before the body */
+    AST *post;   /* and after it */
+    int line;
+    int level;   /* how many withs the body is in */
+    int count;   /* how many values this one holds */
+} WithHold;
+
+static bool withSameType(AST *a, AST *b, int depth) {
+    a = withResolvedType(a);
+    b = withResolvedType(b);
+    if (a == b) return a != NULL;
+    if (!a || !b || a->type != b->type || a->var_type != b->var_type || depth > 4) return false;
+    if (a->type == AST_POINTER_TYPE) return withSameType(a->right, b->right, depth + 1);
+    return (a->type == AST_VARIABLE || a->type == AST_TYPE_IDENTIFIER || a->type == AST_TYPE_REFERENCE) &&
+           !a->right && !b->right && a->token && b->token && a->token->value && b->token->value &&
+           strcasecmp(a->token->value, b->token->value) == 0;
+}
+
+/* Holds *at, whose declared type is `type`, and leaves the hidden variable in
+ * its place. A routine's withs of the same depth and type share one: it has
+ * room for 255 variables. */
+static bool withHold(AST **at, AST *type, WithHold *h) {
+    AST *resolved = withResolvedType(type);
+    VarType vt = resolved ? resolved->var_type : TYPE_VOID;
+    if (vt == TYPE_VOID || vt == TYPE_UNKNOWN) return false;
+    AST *value = *at, *parent = value->parent;
+    char prefix[48], name[64] = "";
+    snprintf(prefix, sizeof(prefix), "__with_held_%d_%d_", h->level, ++h->count);
+    for (int i = 0; i < h->decls->child_count; i++) {
+        AST *d = h->decls->children[i];
+        AST *v = (d && d->type == AST_VAR_DECL && d->child_count == 1) ? d->children[0] : NULL;
+        if (v && v->token && v->token->value && strncmp(v->token->value, prefix, strlen(prefix)) == 0 &&
+            withSameType(d->right, type, 0)) {
+            snprintf(name, sizeof(name), "%s", v->token->value);
+            break;
         }
-        withHoldIndexes(target->left, decls, pre, line);
+    }
+    if (!name[0]) {
+        snprintf(name, sizeof(name), "%s%d", prefix, ++gWithHoldCounter);
+        AST *typeNode = copyAST(type);
+        if (!typeNode) return false;
+        AST *decl = newASTNode(AST_VAR_DECL, NULL);
+        addChild(decl, createVarRef(name, vt, NULL, h->line));
+        setRight(decl, typeNode);
+        decl->type_def = typeNode;
+        setTypeAST(decl, vt);
+        addChild(h->decls, decl);
+    }
+    *at = createVarRef(name, vt, type, h->line);
+    (*at)->parent = parent;
+    addChild(h->pre, createAssignment(createVarRef(name, vt, type, h->line), value, h->line));
+    return true;
+}
+
+/* Pointer `name` is only followed, compared and copied in `node`. */
+static bool withOnlyReads(AST *node, const char *name) {
+    if (!node) return true;
+    if (astNoRoomFor(node) || withNameIs(node, name) ||
+        node->type == AST_PROCEDURE_DECL || node->type == AST_FUNCTION_DECL) return false;
+    bool reads = node->type == AST_DEREFERENCE || node->type == AST_BINARY_OP;
+    if (!(reads && withNameIs(node->left, name)) && !withOnlyReads(node->left, name)) return false;
+    if (!((reads || node->type == AST_ASSIGN) && withNameIs(node->right, name)) && !withOnlyReads(node->right, name)) return false;
+    if (!withOnlyReads(node->extra, name)) return false;
+    for (int i = 0; i < node->child_count; i++) {
+        if (!withOnlyReads(node->children[i], name)) return false;
+    }
+    return true;
+}
+
+static bool withTakesAddress(AST *node, const char *name) {
+    if (!node) return false;
+    if (astNoRoomFor(node) || (node->type == AST_ADDR_OF && withNameIs(node->left, name)) ||
+        withTakesAddress(node->left, name) || withTakesAddress(node->right, name) || withTakesAddress(node->extra, name)) return true;
+    for (int i = 0; i < node->child_count; i++) {
+        if (withTakesAddress(node->children[i], name)) return true;
+    }
+    return false;
+}
+
+/* The body can't make `pointer` point elsewhere: a variable of the routine's
+ * own, which it only reads, out of reach of any other routine. */
+static bool withPointerStays(AST *pointer, const WithHold *h) {
+    if (pointer->type != AST_VARIABLE || !pointer->token || !pointer->token->value || typeAsField(pointer)) return false;
+    AST *decl = withLookupDecl(pointer), *routine = h->with, *owner = decl;
+    while (routine && routine->type != AST_PROCEDURE_DECL && routine->type != AST_FUNCTION_DECL) routine = routine->parent;
+    while (owner && owner->type != AST_PROCEDURE_DECL && owner->type != AST_FUNCTION_DECL) owner = owner->parent;
+    if (!routine || owner != routine || decl->type != AST_VAR_DECL || decl->by_ref) return false;
+    AST *block = routine->type == AST_FUNCTION_DECL ? routine->extra : routine->right;
+    AST *decls = getDeclsCompound(block);
+    for (int i = 0; decls && i < decls->child_count; i++) {
+        AST *d = decls->children[i];
+        if (d && (d->type == AST_PROCEDURE_DECL || d->type == AST_FUNCTION_DECL)) return false;
+    }
+    return withOnlyReads(h->body, pointer->token->value) && !withTakesAddress(block, pointer->token->value) &&
+           !withTakesAddress(h->body, pointer->token->value);
+}
+
+/* `node` may give a variable another dynamic array, or the one it has another
+ * length: it assigns something that is an array or may hold one, or runs a
+ * routine of the program or of a unit, which can do either. */
+static bool withMayChangeArrays(AST *node) {
+    if (!node) return false;
+    if (astNoRoomFor(node)) return true;
+    const char *name = node->token ? node->token->value : NULL;
+    if (node->type == AST_ASSIGN) {
+        AST *type = withResolvedType(withTargetDeclaredType(node->left, 0));
+        VarType vt = type ? type->var_type : TYPE_UNKNOWN;
+        if (vt == TYPE_ARRAY || vt == TYPE_RECORD || vt == TYPE_VOID || vt == TYPE_UNKNOWN) return true;
+    } else if (node->type == AST_PROCEDURE_CALL) {
+        AST *root = gProgramRoot ? gProgramRoot : gDesugarRoot;
+        if (!name || node->left || withLookupDecl(node) || resolveProcedureSymbolInScope(name, node, root)) return true;
+        if (!isBuiltin(name) && !pascalIsStringCastName(name) && pascalCastTargetType(name) == TYPE_VOID && !lookupType(name)) return true;
+        if (strcasecmp(name, "setlength") == 0) {
+            AST *type = node->child_count > 0 ? withResolvedType(withTargetDeclaredType(node->children[0], 0)) : NULL;
+            if (!type || !isPascalStringType(type->var_type)) return true;
+        }
+    } else if (withCallResult(node) || (node->type == AST_ADDR_OF && node->left && node->left->type == AST_VARIABLE &&
+                                        node->left->token && !typeAsField(node->left) &&
+                                        (!withLookupDecl(node->left) || withLookupDecl(node->left)->type != AST_VAR_DECL))) {
+        return true; /* f, r.f; @f, which something else calls */
+    }
+    if (withMayChangeArrays(node->left) || withMayChangeArrays(node->right) || withMayChangeArrays(node->extra)) return true;
+    for (int i = 0; i < node->child_count; i++) {
+        if (withMayChangeArrays(node->children[i])) return true;
+    }
+    return false;
+}
+
+/* Holds the address of *at, an element of a dynamic array. SetLength takes an
+ * address along; the array it leads into lives on for it, so it is let go
+ * after the body. */
+static bool withHoldAddress(AST **at, WithHold *h) {
+    AST *element = *at, *parent = element->parent;
+    AST *base = copyAST(withTargetDeclaredType(element, 0));
+    if (!base) return false;
+    AST *type = newASTNode(AST_POINTER_TYPE, NULL);
+    setTypeAST(type, TYPE_POINTER);
+    setRight(type, base);
+    AST *address = newASTNode(AST_ADDR_OF, NULL);
+    setTypeAST(address, TYPE_POINTER);
+    setLeft(address, element);
+    AST *held = address;
+    bool done = withHold(&held, type, h);
+    if (done) {
+        AST *target = newASTNode(AST_DEREFERENCE, NULL);
+        setLeft(target, held);
+        target->parent = parent;
+        *at = target;
+        addChild(h->post, createAssignment(copyAST(held), createNilLiteral(TYPE_NIL, h->line), h->line));
+    } else {
+        address->left = NULL;
+        element->parent = parent;
+        freeAST(address);
+    }
+    freeAST(type);
+    return done;
+}
+
+/* A function's own name, which is its result when it is followed or assigned
+ * and a call of the function anywhere else. */
+static bool withNamesOwnResult(AST *e) {
+    if (e->type != AST_VARIABLE || !e->token || !e->token->value || typeAsField(e)) return false;
+    for (AST *up = e->parent; up; up = up->parent) {
+        if (up->type == AST_FUNCTION_DECL && up->token && up->token->value && withNameIs(e, routineOwnName(up))) {
+            AST *decl = withLookupDecl(e);
+            return !decl || decl->type == AST_FUNCTION_DECL;
+        }
+    }
+    return false;
+}
+
+static void withHoldTarget(AST **at, WithHold *h) {
+    AST *e = *at;
+    if (!e || astNoRoomFor(e)) return;
+    AST *given = withCallResult(e);
+    if (given) {
+        withHold(at, given, h);
         return;
     }
-    if (target->type == AST_FIELD_ACCESS || target->type == AST_DEREFERENCE) {
-        withHoldIndexes(target->left, decls, pre, line);
+    if (e->type == AST_FIELD_ACCESS) {
+        withHoldTarget(&e->left, h);
+        return;
     }
-}
-
-/* An index naming no declared variable may be a field of an enclosing with
- * target, which rewrites it before this target is desugared again. */
-static bool withTargetHasUndeclaredIndex(AST *target) {
-    if (!target) return false;
-    if (target->type == AST_ARRAY_ACCESS) {
-        for (int i = 0; i < target->child_count; i++) {
-            AST *idx = target->children[i];
-            if (idx && idx->type == AST_VARIABLE && idx->token && idx->token->value &&
-                !withLookupDecl(idx)) {
-                return true;
-            }
+    if (e->type == AST_DEREFERENCE) {
+        if (!e->left || withPointerStays(e->left, h)) return;
+        AST *type = withTargetDeclaredType(e->left, 0);
+        AST *pointer = withResolvedType(type);
+        if (withNamesOwnResult(e->left)) return;
+        if (pointer && pointer->type == AST_POINTER_TYPE && withHold(&e->left, type, h)) return;
+        withHoldTarget(&e->left, h);
+        return;
+    }
+    if (e->type != AST_ARRAY_ACCESS) return;
+    AST *array = withResolvedType(withTargetDeclaredType(e->left, 0));
+    if (array && array->type == AST_ARRAY_TYPE && array->child_count == 0 && withMayChangeArrays(h->body) &&
+        withHoldAddress(at, h)) return;
+    withHoldTarget(&e->left, h);
+    for (int i = 0; i < e->child_count; i++) {
+        AST *idx = e->children[i];
+        if (withIndexIsFixed(idx)) continue;
+        if (withIndexIsArithmetic(idx) && idx->type != AST_VARIABLE) {
+            AST *type = cloneTypeForVar(TYPE_INTEGER, NULL, h->line);
+            if (type) withHold(&e->children[i], type, h);
+            freeAST(type);
+            continue;
         }
+        typeAsField(idx);
+        AST *type = withTargetDeclaredType(idx, 0);
+        AST *resolved = withResolvedType(type);
+        VarType vt = resolved ? resolved->var_type : TYPE_UNKNOWN;
+        if (isOrdinalType(vt) || vt == TYPE_BOOLEAN) withHold(&e->children[i], type, h);
     }
-    if (target->type == AST_ARRAY_ACCESS || target->type == AST_FIELD_ACCESS ||
-        target->type == AST_DEREFERENCE) {
-        return withTargetHasUndeclaredIndex(target->left);
-    }
-    return false;
 }
 
-static AST *desugarWithNode(AST *node) {
-    if (!node || astNoRoomFor(node)) {
-        return NULL;
+/* Names in *at that the parser took for a procedure's but are a field's. */
+static void dropGuesses(AST **at) {
+    AST *e = *at;
+    if (!e || astNoRoomFor(e)) return;
+    if (e->type == AST_ADDR_OF && e->bare_name && e->left) {
+        AST *member = memberInScope(e->left);
+        if (member && member->type == AST_VAR_DECL) *at = withoutGuess(e);
+        return;
     }
+    dropGuesses(&e->left);
+    dropGuesses(&e->right);
+    for (int i = 0; i < e->child_count; i++) dropGuesses(&e->children[i]);
+}
 
-    AST *target = node->left;
-    AST *body = node->right;
-    node->left = NULL;
-    node->right = NULL;
-
+/* `with target do body` becomes the body, each field under its full name. */
+static AST *rewriteWith(AST *node) {
+    dropGuesses(&node->left);
+    AST *target = node->left, *body = node->right;
+    typeAsField(target);
     AST *recordType = resolveRecordTypeForWithTarget(target);
-    if (((!recordType || recordType->type != AST_RECORD_TYPE) ||
-         withTargetHasUndeclaredIndex(target)) && gWithDepth > 1) {
-        /* `with R` inside `with O^`: R may be a field of the outer target,
-         * which rewrites this target and desugars it again. */
-        node->left = target;
-        node->right = body;
-        return node;
+    if (!recordType || recordType->type != AST_RECORD_TYPE) {
+        /* what no declaration tells, the type pass may */
+        AST *routine = node->parent, *root = gProgramRoot ? gProgramRoot : gDesugarRoot;
+        while (routine && routine->type != AST_PROCEDURE_DECL && routine->type != AST_FUNCTION_DECL) routine = routine->parent;
+        annotateTypes(target, routine, root);
+        recordType = resolveRecordTypeForWithTarget(target);
     }
     if (!recordType || recordType->type != AST_RECORD_TYPE) {
-        fprintf(stderr, "Type error: WITH target must be a record expression.\n");
+        fprintf(stderr, "%s: Type error: WITH target must be a record expression.\n", pscalLineName(nodeLine(node)));
         pascal_semantic_error_count++;
-    } else if (body) {
-        AST *pre = newASTNode(AST_COMPOUND, NULL);
-        withHoldIndexes(target, forInScopeDecls(node), pre, nodeLine(node));
-        AST *rewritten = rewriteWithFieldReferences(body, target, recordType);
-        if (rewritten != body) {
-            body = rewritten;
-        }
-        if (pre->child_count > 0) {
-            addChild(pre, body);
-            body = pre;
-        } else {
-            freeAST(pre);
-        }
+        freeAST(node);
+        return newASTNode(AST_NOOP, NULL);
     }
+    AST *pre = newASTNode(AST_COMPOUND, NULL), *post = newASTNode(AST_COMPOUND, NULL);
+    WithHold h = { node, body, forInScopeDecls(node), pre, post, nodeLine(target), 1, 0 };
+    for (AST *up = node->parent; up; up = up->parent) h.level += up->type == AST_WITH;
+    if (h.decls) withHoldTarget(&node->left, &h);
+    target = node->left;
+    node->right = NULL;
+    body = rewriteWithFieldReferences(body, target, recordType);
+    freeAST(node);
+    if (pre->child_count == 0) {
+        freeAST(pre);
+        freeAST(post);
+        return body;
+    }
+    addChild(pre, body);
+    if (post->child_count > 0) addChild(pre, post);
+    else freeAST(post);
+    return pre;
+}
 
-    freeAST(target);
-    free(node);
-    return body ? body : newASTNode(AST_NOOP, NULL);
+/* name(x), where the variable `name` holds a routine but is called like a
+ * standard type or a built-in: a call without a name, as Ops[i](x) is, or it
+ * would be taken for the cast or the built-in. */
+static void callVariable(AST *node) {
+    const char *name = node->type == AST_PROCEDURE_CALL && !node->left && !node->bare_name && node->token ? node->token->value : NULL;
+    if (!name || (!isBuiltin(name) && !pascalIsStringCastName(name) && pascalCastTargetType(name) == TYPE_VOID)) return;
+    AST *decl = withLookupDecl(node);
+    AST *type = decl && decl->type == AST_VAR_DECL ? resolveTypeAliasLocal(decl->right) : NULL;
+    if (type && type->type == AST_TYPE_DECL && type->left) type = resolveTypeAliasLocal(type->left);
+    if (!type || type->type != AST_PROC_PTR_TYPE) return;
+    setLeft(node, newASTNode(AST_VARIABLE, node->token));
+    freeToken(node->token);
+    node->token = NULL;
+}
+
+static AST *nameFields(AST *node) {
+    if (!node || astNoRoomFor(node) || node->type == AST_TYPE_DECL || node->type == AST_TYPE_REFERENCE) return node;
+    AST *part = nameFields(node->left);
+    if (part != node->left) setLeft(node, part);
+    part = nameFields(node->right);
+    if (part != node->right) setRight(node, part);
+    part = nameFields(node->extra);
+    if (part != node->extra) setExtra(node, part);
+    for (int i = 0; i < node->child_count; i++) {
+        part = nameFields(node->children[i]);
+        if (part == node->children[i]) continue;
+        node->children[i] = part;
+        part->parent = node;
+    }
+    if (node->type == AST_FUNCTION_DECL || node->type == AST_PROCEDURE_DECL) {
+        pasRewriteMethodBody(node); /* what no with in it has taken */
+    }
+    callVariable(node);
+    return node->type == AST_WITH && node->left && node->right ? rewriteWith(node) : node;
+}
+
+/* Puts the full name of each field where a with, the inner ones first, or a
+ * method lets the program write the bare one. Until then a name in there may
+ * be the field or what has that name outside, so this comes before all else
+ * that looks at names. */
+void pascalNameFields(AST *root) {
+    AST *saved = gDesugarRoot;
+    gDesugarRoot = root;
+    nameFields(root);
+    gDesugarRoot = saved;
 }
 
 /* How try and raise are lowered.
@@ -953,7 +1327,7 @@ static AST *createRaiseCheck(int line) {
 }
 
 static AST *forInScopeDecls(AST *node);
-static bool forInDeclareHidden(AST *decls, const char *name, VarType type, int line);
+static bool forInDeclareHidden(AST *decls, const char *name, VarType type, AST *declared, int line);
 static PSCAL_THREAD_LOCAL int gFinallyCounter = 0;
 
 static AST *desugarTryNode(AST *node, VarType currentFunctionType, ThrowDesugarMode throwMode) {
@@ -996,7 +1370,7 @@ static AST *desugarTryNode(AST *node, VarType currentFunctionType, ThrowDesugarM
                 if (clauses[clauseCount].body) clauses[clauseCount].body->parent = node;
                 clauseCount++;
             } else {
-                fprintf(stderr, "L%d: Too many handlers in one except part.\n", nodeLine(handlerNode));
+                fprintf(stderr, "%s: Too many handlers in one except part.\n", pscalLineName(nodeLine(handlerNode)));
                 pascal_semantic_error_count++;
             }
             freeAST(handlerNode);
@@ -1039,8 +1413,8 @@ static AST *desugarTryNode(AST *node, VarType currentFunctionType, ThrowDesugarM
         int id = ++gFinallyCounter;
         snprintf(snapMessage, sizeof(snapMessage), "__handler_message_%d", id);
         snprintf(snapClass, sizeof(snapClass), "__handler_class_%d", id);
-        snapped = forInDeclareHidden(hiddenDecls, snapMessage, TYPE_STRING, labelLine) &&
-                  forInDeclareHidden(hiddenDecls, snapClass, TYPE_STRING, labelLine);
+        snapped = forInDeclareHidden(hiddenDecls, snapMessage, TYPE_STRING, NULL, labelLine) &&
+                  forInDeclareHidden(hiddenDecls, snapClass, TYPE_STRING, NULL, labelLine);
     }
     for (int c = 0; c < clauseCount; c++) {
         if (snapped) {
@@ -1095,9 +1469,9 @@ static AST *desugarTryNode(AST *node, VarType currentFunctionType, ThrowDesugarM
         snprintf(heldName, sizeof(heldName), "__finally_pending_%d", id);
         snprintf(heldMessage, sizeof(heldMessage), "__finally_message_%d", id);
         snprintf(heldClass, sizeof(heldClass), "__finally_class_%d", id);
-        bool held = forInDeclareHidden(hiddenDecls, heldName, TYPE_BOOLEAN, labelLine) &&
-                    forInDeclareHidden(hiddenDecls, heldMessage, TYPE_STRING, labelLine) &&
-                    forInDeclareHidden(hiddenDecls, heldClass, TYPE_STRING, labelLine);
+        bool held = forInDeclareHidden(hiddenDecls, heldName, TYPE_BOOLEAN, NULL, labelLine) &&
+                    forInDeclareHidden(hiddenDecls, heldMessage, TYPE_STRING, NULL, labelLine) &&
+                    forInDeclareHidden(hiddenDecls, heldClass, TYPE_STRING, NULL, labelLine);
         if (held) {
             AST *wasPending = newASTNode(AST_COMPOUND, NULL);
             addChild(wasPending, createAssignment(createVarRef("__pas_exc_pending", TYPE_BOOLEAN, NULL, labelLine),
@@ -1285,14 +1659,14 @@ static AST *desugarThrowNode(AST *node, VarType currentFunctionType, ThrowDesuga
             while (head->left) head = head->left;
             const char *name = (head->token && head->token->value) ? head->token->value : "?";
             if (name[0] == 'e' || name[0] == 'E') {
-                fprintf(stderr, "L%d: raise needs a string message or a standard exception name; '%s' is neither (PSCAL has no classes: write raise Exception.Create('...') or raise '...').\n",
-                        line, name);
+                fprintf(stderr, "%s: raise needs a string message or a standard exception name; '%s' is neither (PSCAL has no classes: write raise Exception.Create('...') or raise '...').\n",
+                        pscalLineName(line), pscalPlainName(name));
             } else {
-                fprintf(stderr, "L%d: raise needs a string message; '%s' is undeclared or has no value.\n",
-                        line, name);
+                fprintf(stderr, "%s: raise needs a string message; '%s' is undeclared or has no value.\n",
+                        pscalLineName(line), pscalPlainName(name));
             }
         } else {
-            fprintf(stderr, "L%d: raise needs a string message, not %s.\n", line,
+            fprintf(stderr, "%s: raise needs a string message, not %s.\n", pscalLineName(line),
                     varTypeToString(expr->var_type));
         }
         pascal_semantic_error_count++;
@@ -1570,7 +1944,7 @@ static AST *pasStringListCall(AST *receiver, const char *method, VarType type, i
 }
 
 static AST *pasStringListError(AST *node, const char *fmt, const char *name) {
-    fprintf(stderr, "L%d: Type error: ", nodeLine(node));
+    fprintf(stderr, "%s: Type error: ", pscalLineName(nodeLine(node)));
     fprintf(stderr, fmt, name ? name : "");
     fprintf(stderr, "\n");
     pascal_semantic_error_count++;
@@ -1786,10 +2160,7 @@ static AST *desugarNode(AST *node, VarType currentFunctionType, ThrowDesugarMode
     if (isLoop) {
         gTryNestingInLoop = 0;
     }
-    bool isWith = node->type == AST_WITH;
-    if (isWith) gWithDepth++;
     AST *result = desugarNodeInner(node, currentFunctionType, throwMode);
-    if (isWith) gWithDepth--;
     gTryNestingInLoop = savedInLoop;
     return result;
 }
@@ -1820,53 +2191,141 @@ static bool pasCallFitsMethod(AST *call, AST *method) {
     return call->child_count >= required && call->child_count <= total;
 }
 
-static AST *pasMyselfDeref(int line) {
+static AST *routineBody(AST *routine) {
+    return routine->type == AST_FUNCTION_DECL ? routine->extra : routine->right;
+}
+
+static void setRoutineBody(AST *routine, AST *body) {
+    if (routine->type == AST_FUNCTION_DECL) setExtra(routine, body);
+    else setRight(routine, body);
+}
+
+/* A routine inside a method takes the receiver from a variable of the
+ * method's, __self, and captures that as any other: it may be kept, and
+ * called when `myself` is another record. */
+static PSCAL_THREAD_LOCAL int gInsideMethod = 0;         /* routines around the place that is being rewritten */
+static PSCAL_THREAD_LOCAL const char *gMethodName = NULL; /* Record.Method */
+static PSCAL_THREAD_LOCAL AST *gReceiverDecl = NULL;     /* __self, once one needs it */
+
+static AST *pasReceiver(int line) {
+    if (!gInsideMethod) return createVarRef("myself", TYPE_POINTER, NULL, line);
+    if (!gReceiverDecl) {
+        const char *method = gMethodName;
+        char record[256];
+        snprintf(record, sizeof(record), "%.*s", (int)(strrchr(method, '.') - method), method);
+        AST *type = newASTNode(AST_POINTER_TYPE, NULL);
+        setTypeAST(type, TYPE_POINTER);
+        setRight(type, createVarRef(record, TYPE_RECORD, NULL, line));
+        gReceiverDecl = newASTNode(AST_VAR_DECL, NULL);
+        addChild(gReceiverDecl, createVarRef("__self", TYPE_POINTER, NULL, line));
+        setRight(gReceiverDecl, type);
+        gReceiverDecl->type_def = type;
+        setTypeAST(gReceiverDecl, TYPE_POINTER);
+    }
+    return createVarRef("__self", TYPE_POINTER, gReceiverDecl->right, line);
+}
+
+/* Puts __self := myself at the start of the method whose block is `body`. */
+static void declareReceiver(AST *body, int line) {
+    AST *decls = getDeclsCompound(body), *code = body->child_count > 1 ? body->children[1] : NULL;
+    if (!decls || !code) return;
+    addChild(decls, gReceiverDecl);
+    memmove(&decls->children[1], &decls->children[0], (size_t)(decls->child_count - 1) * sizeof(AST *));
+    decls->children[0] = gReceiverDecl; /* the routines behind it use it */
+    AST *start = newASTNode(AST_COMPOUND, NULL);
+    addChild(start, createAssignment(createVarRef("__self", TYPE_POINTER, gReceiverDecl->right, line),
+                                     createVarRef("myself", TYPE_POINTER, NULL, line), line));
+    addChild(start, code);
+    body->children[1] = start;
+    start->parent = body;
+}
+
+static AST *pasMyselfDeref(AST *recordType, int line) {
     AST *deref = newASTNode(AST_DEREFERENCE, NULL);
-    setLeft(deref, createVarRef("myself", TYPE_POINTER, NULL, line));
+    setLeft(deref, pasReceiver(line));
+    setTypeAST(deref, TYPE_RECORD);
+    deref->type_def = recordType;
     return deref;
+}
+
+/* The bare name `node` in the method `routine` is a field of its record: only
+ * what the routine declares itself hides one. */
+static bool isMethodsField(AST *node, AST *routine, AST *recordType) {
+    return node && node->token && findRecordFieldDecl(recordType, memberName(node)) &&
+           !pasDeclInside(withLookupDecl(node), routine);
 }
 
 static AST *pasRewriteBareMethodCalls(AST *node, AST *routine, AST *recordType, const char *selfName) {
     if (!node || astNoRoomFor(node)) return NULL;
-    if (node->type == AST_WITH) return node;   /* the with's own scope comes first */
+    /* Of a declaration only a variable's initial value and a nested routine's body are code. */
+    if (node->type == AST_TYPE_DECL || node->type == AST_CONST_DECL) return node;
+    if (node->type == AST_VAR_DECL) {
+        AST *value = node->left ? pasRewriteBareMethodCalls(node->left, routine, recordType, selfName) : NULL;
+        if (value != node->left) setLeft(node, value);
+        return node;
+    }
+    if (node->type == AST_FUNCTION_DECL || node->type == AST_PROCEDURE_DECL) {
+        for (int i = 0; i < node->child_count; i++) pasRewriteBareMethodCalls(node->children[i], routine, recordType, selfName);
+        AST *body = routineBody(node);
+        gInsideMethod++;
+        AST *now = body ? pasRewriteBareMethodCalls(body, routine, recordType, selfName) : NULL;
+        gInsideMethod--;
+        if (now != body) setRoutineBody(node, now);
+        return node;
+    }
+    if (node->type == AST_ADDR_OF && node->bare_name && isMethodsField(node->left, routine, recordType)) {
+        node = withoutGuess(node);
+    }
+    if (node->type == AST_RECORD_LITERAL) {
+        for (int i = 0; i < node->child_count; i++) {
+            AST *field = node->children[i];
+            if (!field || !field->right) continue;
+            AST *value = pasRewriteBareMethodCalls(field->right, routine, recordType, selfName);
+            if (value != field->right) setRight(field, value);
+        }
+        return node;
+    }
     if ((node->type == AST_PROCEDURE_CALL || node->type == AST_VARIABLE) && !node->left &&
         node->token && node->token->value) {
         const char *name = node->token->value;
         /* Self in a method is the receiver, as myself^ is (Free Pascal's
          * advanced records), unless the routine declares a Self. */
         if (node->type == AST_VARIABLE && strcasecmp(name, "self") == 0) {
-            AST *decl = findStaticDeclarationInAST(name, node, gProgramRoot ? gProgramRoot : gLoweringRoot);
+            AST *decl = withLookupDecl(node);
             if (!decl) {
-                AST *deref = pasMyselfDeref(nodeLine(node));
+                AST *deref = pasMyselfDeref(recordType, nodeLine(node));
                 deref->parent = node->parent;
-                deref->var_type = TYPE_RECORD;
-                deref->type_def = recordType;
                 freeAST(node);
                 return deref;
             }
         }
-        if (node->type == AST_PROCEDURE_CALL && node->child_count == 0 &&
-            findRecordFieldDecl(recordType, name) && !findRecordMethod(recordType, name)) {
-            /* Inc(floor) where floor is a field: the parser took the bare
-             * name for the built-in Floor. The field hides it. */
-            AST *decl = findStaticDeclarationInAST(name, node, gProgramRoot ? gProgramRoot : gLoweringRoot);
-            if (!(decl && pasDeclInside(decl, routine))) {
-                node->type = AST_VARIABLE;
-                node->var_type = TYPE_UNKNOWN;
-                node->type_def = NULL;
-                return node;
-            }
+        if (gInsideMethod && node->type == AST_VARIABLE && strcasecmp(name, "myself") == 0 && !withLookupDecl(node)) {
+            AST *receiver = pasReceiver(nodeLine(node));
+            receiver->parent = node->parent;
+            freeAST(node);
+            return receiver;
         }
-        bool isOwnResult = node->type == AST_VARIABLE && selfName && strcasecmp(name, selfName) == 0;
-        AST *method = isOwnResult ? NULL : findRecordMethod(recordType, name);
+        const char *member = memberName(node);
+        if (isMethodsField(node, routine, recordType)) {
+            node = asField(node, recordType, pasMyselfDeref(recordType, nodeLine(node)));
+            if (node->type == AST_FIELD_ACCESS) return node;
+            for (int i = 0; i < node->child_count; i++) {
+                AST *arg = pasRewriteBareMethodCalls(node->children[i], routine, recordType, selfName);
+                if (arg != node->children[i]) { node->children[i] = arg; arg->parent = node; }
+            }
+            return node;
+        }
+        bool isOwnResult = node->type == AST_VARIABLE && selfName && member && strcasecmp(member, selfName) == 0;
+        AST *method = isOwnResult ? NULL : findRecordMethod(recordType, member);
         if (method && node->type == AST_PROCEDURE_CALL && !pasCallFitsMethod(node, method)) {
             method = NULL;   /* Assign(f, name) in a method named Assign(src): the routine */
         }
-        if (method && !findRecordFieldDecl(recordType, name)) {
-            AST *decl = findStaticDeclarationInAST(name, node, gProgramRoot ? gProgramRoot : gLoweringRoot);
+        if (method && !findRecordFieldDecl(recordType, member)) {
+            AST *decl = withLookupDecl(node);
             if (!(decl && pasDeclInside(decl, routine))) {
+                becomeMember(node);
                 if (node->type == AST_PROCEDURE_CALL) {
-                    setLeft(node, pasMyselfDeref(nodeLine(node)));
+                    setLeft(node, pasMyselfDeref(recordType, nodeLine(node)));
                     /* Intersect(o).IsEmpty: typed as the method's result. */
                     if (method->type == AST_FUNCTION_DECL && method->right &&
                         (node->var_type == TYPE_UNKNOWN || node->var_type == TYPE_VOID || !node->type_def)) {
@@ -1875,7 +2334,7 @@ static AST *pasRewriteBareMethodCalls(AST *node, AST *routine, AST *recordType, 
                     }
                 } else {
                     AST *call = newASTNode(AST_PROCEDURE_CALL, node->token);
-                    setLeft(call, pasMyselfDeref(nodeLine(node)));
+                    setLeft(call, pasMyselfDeref(recordType, nodeLine(node)));
                     call->parent = node->parent;
                     /* Typed as the method's result, so Twice.Eval(5) and
                      * Twice.k find the record's method and field. */
@@ -1901,7 +2360,9 @@ static AST *pasRewriteBareMethodCalls(AST *node, AST *routine, AST *recordType, 
         AST *n = pasRewriteBareMethodCalls(node->extra, routine, recordType, selfName);
         if (n != node->extra) setExtra(node, n);
     }
-    for (int i = 0; i < node->child_count; i++) {
+    /* A loop counts in a variable, here in the field itself. */
+    bool counts = node->type == AST_FOR_TO || node->type == AST_FOR_DOWNTO || node->type == AST_FOR_IN;
+    for (int i = counts; i < node->child_count; i++) {
         if (!node->children[i]) continue;
         AST *n = pasRewriteBareMethodCalls(node->children[i], routine, recordType, selfName);
         if (n != node->children[i]) { node->children[i] = n; n->parent = node; }
@@ -1911,7 +2372,8 @@ static AST *pasRewriteBareMethodCalls(AST *node, AST *routine, AST *recordType, 
     if (node->type == AST_FIELD_ACCESS && node->token && node->token->value && node->left &&
         node->left->type == AST_DEREFERENCE && node->left->left &&
         node->left->left->type == AST_VARIABLE && node->left->left->token &&
-        node->left->left->token->value && strcasecmp(node->left->left->token->value, "myself") == 0 &&
+        node->left->left->token->value && (strcasecmp(node->left->left->token->value, "myself") == 0 ||
+                                           strcmp(node->left->left->token->value, "__self") == 0) &&
         !findRecordFieldDecl(recordType, node->token->value)) {
         AST *method = findRecordMethod(recordType, node->token->value);
         if (method && pasCallFitsMethod(node, method)) {
@@ -1930,25 +2392,15 @@ static AST *pasRewriteBareMethodCalls(AST *node, AST *routine, AST *recordType, 
 
 static void pasRewriteMethodBody(AST *routine) {
     if (!routine || !routine->token || !routine->token->value) return;
-    const char *fullName = routine->token->value;
-    const char *dot = strrchr(fullName, '.');
-    if (!dot || dot == fullName || !dot[1]) return;
-    char typeName[256];
-    size_t len = (size_t)(dot - fullName);
-    if (len >= sizeof(typeName)) return;
-    memcpy(typeName, fullName, len);
-    typeName[len] = '\0';
-    AST *recordType = resolveTypeAliasLocal(lookupType(typeName));
-    if (recordType && recordType->type == AST_TYPE_DECL && recordType->left) {
-        recordType = resolveTypeAliasLocal(recordType->left);
-    }
-    if (!recordType || recordType->type != AST_RECORD_TYPE) return;
-    AST *body = routine->type == AST_FUNCTION_DECL ? routine->extra : routine->right;
+    AST *recordType = methodRecordType(routine);
+    if (!recordType) return;
+    AST *body = routineBody(routine);
     if (!body) return;
-    AST *n = pasRewriteBareMethodCalls(body, routine, recordType, dot + 1);
-    if (n != body) {
-        if (routine->type == AST_FUNCTION_DECL) setExtra(routine, n); else setRight(routine, n);
-    }
+    gMethodName = routine->token->value;
+    AST *now = pasRewriteBareMethodCalls(body, routine, recordType, routineOwnName(routine));
+    if (now != body) setRoutineBody(routine, now);
+    if (gReceiverDecl) declareReceiver(now, nodeLine(routine));
+    gReceiverDecl = NULL;
 }
 
 /* A variable or parameter of an enclosing routine named `name`: it hides
@@ -2003,30 +2455,29 @@ static AST *desugarNodeInner(AST *node, VarType currentFunctionType, ThrowDesuga
     /* A constant cannot be assigned. A write used to compile and change
      * nothing (reads kept the declared value). A typed constant outside a
      * routine is a variable by now (Free Pascal's {$J+}). */
-    if (node->type == AST_ASSIGN && node->left) {
+    if (node->type == AST_ASSIGN && node->left && !(node->parent && node->parent->type == AST_RECORD_LITERAL)) {
         AST *base = node->left;
         while (base && (base->type == AST_ARRAY_ACCESS || base->type == AST_FIELD_ACCESS) && base->left) {
             base = base->left;
         }
         if (base && base->type == AST_VARIABLE && base->token && base->token->value) {
-            AST *decl = findStaticDeclarationInAST(base->token->value, node,
-                                                   gProgramRoot ? gProgramRoot : gLoweringRoot);
+            AST *decl = withLookupDecl(base);
             if (decl && decl->type == AST_CONST_DECL &&
                 !pasRoutineDeclaresVar(base->token->value, node)) {
                 if (decl->right) {
                     fprintf(stderr,
-                            "L%d: Cannot assign to typed constant '%s' declared in a routine: Free Pascal "
+                            "%s: Cannot assign to typed constant '%s' declared in a routine: Free Pascal "
                             "keeps such a constant between calls, which PSCAL does not. Use a global variable.\n",
-                            nodeLine(node), base->token->display ? base->token->display : base->token->value);
+                            pscalLineName(nodeLine(node)), base->token->display ? base->token->display : base->token->value);
                 } else if (pasDeclsAlsoHoldVar(decl, base->token->value)) {
                     /* const N = 7; var n: Integer; -- one name twice, as
                      * Free Pascal's "Duplicate identifier" says. */
-                    fprintf(stderr, "L%d: Duplicate identifier '%s': it is declared both as a constant and as a "
+                    fprintf(stderr, "%s: Duplicate identifier '%s': it is declared both as a constant and as a "
                                     "variable (names do not differ by case).\n",
-                            nodeLine(decl), base->token->display ? base->token->display : base->token->value);
+                            pscalLineName(nodeLine(decl)), base->token->display ? base->token->display : base->token->value);
                 } else {
-                    fprintf(stderr, "L%d: Cannot assign to constant '%s'.\n",
-                            nodeLine(node), base->token->display ? base->token->display : base->token->value);
+                    fprintf(stderr, "%s: Cannot assign to constant '%s'.\n",
+                            pscalLineName(nodeLine(node)), base->token->display ? base->token->display : base->token->value);
                 }
                 pascal_semantic_error_count++;
                 return node;
@@ -2043,10 +2494,10 @@ static AST *desugarNodeInner(AST *node, VarType currentFunctionType, ThrowDesuga
          (strcasecmp(node->token->value, "findclose") == 0 && node->child_count == 1)) &&
         !findStaticDeclarationInAST(node->token->value, node, gProgramRoot)) {
         fprintf(stderr,
-                "L%d: %s with a search record is Free Pascal's, which PSCAL does not have. "
+                "%s: %s with a search record is Free Pascal's, which PSCAL does not have. "
                 "PSCAL's FindFirst(Dir) gives the first name in a directory and FindNext "
                 "the next ('' at the end).\n",
-                nodeLine(node),
+                pscalLineName(nodeLine(node)),
                 strcasecmp(node->token->value, "findfirst") == 0 ? "FindFirst"
                 : strcasecmp(node->token->value, "findnext") == 0 ? "FindNext" : "FindClose");
         pascal_semantic_error_count++;
@@ -2195,9 +2646,6 @@ static AST *desugarNodeInner(AST *node, VarType currentFunctionType, ThrowDesuga
         addChild(node, createVarRef("exitcode", TYPE_INTEGER, NULL, nodeLine(node)));
     }
 
-    if (node->type == AST_FUNCTION_DECL || node->type == AST_PROCEDURE_DECL) {
-        pasRewriteMethodBody(node);
-    }
     if (node->type == AST_FUNCTION_DECL) {
         if (node->left) {
             AST *newLeft = desugarNode(node->left, currentFunctionType, THROW_MODE_RETURN);
@@ -2271,10 +2719,6 @@ static AST *desugarNodeInner(AST *node, VarType currentFunctionType, ThrowDesuga
         }
     }
 
-    if (node->type == AST_WITH) {
-        return desugarWithNode(node);
-    }
-
     if (node->type == AST_FOR_IN) {
         return desugarForInNode(node);
     }
@@ -2323,9 +2767,9 @@ static AST *desugarNodeInner(AST *node, VarType currentFunctionType, ThrowDesuga
  *   string  for i := 1 to Length(c) do begin x := c[i]; body end
  *   set     for x := <first> to <last> of x's type do if x in c then body
  * i is a hidden variable of the enclosing routine (or of the program). An
- * array is read in place, so it must be something that can be indexed; a
- * string that is not a plain variable is evaluated once into a hidden
- * variable. */
+ * array is read in place, so it must be something that can be indexed. A
+ * string or a set is taken once, into a hidden variable, as in Free Pascal:
+ * what the body does to it later changes nothing for the loop. */
 static PSCAL_THREAD_LOCAL int gForInCounter = 0;
 
 static AST *createCall(const char *name, AST *arg, VarType type, int line) {
@@ -2349,8 +2793,8 @@ static AST *forInScopeDecls(AST *node) {
     return getDeclsCompound(gDesugarRoot);
 }
 
-static bool forInDeclareHidden(AST *decls, const char *name, VarType type, int line) {
-    AST *typeNode = cloneTypeForVar(type, NULL, line);
+static bool forInDeclareHidden(AST *decls, const char *name, VarType type, AST *declared, int line) {
+    AST *typeNode = cloneTypeForVar(type, declared, line);
     if (!decls || !typeNode) {
         if (typeNode) freeAST(typeNode);
         return false;
@@ -2369,7 +2813,7 @@ static bool forInDeclareHidden(AST *decls, const char *name, VarType type, int l
 }
 
 static AST *forInError(AST *node, const char *msg) {
-    fprintf(stderr, "L%d: Type error: %s\n", nodeLine(node), msg);
+    fprintf(stderr, "%s: Type error: %s\n", pscalLineName(nodeLine(node)), msg);
     pascal_semantic_error_count++;
     freeAST(node);
     return newASTNode(AST_NOOP, NULL);
@@ -2449,10 +2893,10 @@ static bool forInSetBounds(AST *loopVar, AST *collection, int line, AST **first,
         }
         if (hi - lo > 65535) {
             fprintf(stderr,
-                    "L%d: Type error: FOR ... IN over a set constructor whose members span %lld..%lld; "
+                    "%s: Type error: FOR ... IN over a set constructor whose members span %lld..%lld; "
                     "PSCAL walks a set constructor's range and takes at most 65536 values. "
                     "Use an array constant for numbers this far apart.\n",
-                    line, lo, hi);
+                    pscalLineName(line), lo, hi);
             pascal_semantic_error_count++;
         }
         *first = createNumberLiteral(lo, TYPE_INTEGER, line);
@@ -2460,6 +2904,19 @@ static bool forInSetBounds(AST *loopVar, AST *collection, int line, AST **first,
         return true;
     }
     return false;
+}
+
+/* `x := element`, with which the body of `for x in ...` begins: under the
+ * switches of the statement, for `{$R+}`. `type` is the element's own, NULL
+ * where it is the variable's. */
+static AST *forInTake(AST *node, AST *loopVar, AST *element, AST *type, int line) {
+    AST *resolved = withResolvedType(type);
+    bool known = resolved && resolved->var_type != TYPE_VOID && resolved->var_type != TYPE_UNKNOWN;
+    setTypeAST(element, known ? resolved->var_type : loopVar->var_type);
+    if (known) element->type_def = type;
+    AST *take = createAssignment(loopVar, element, line);
+    take->pas_checks = node->pas_checks;
+    return take;
 }
 
 static AST *desugarForInNode(AST *node) {
@@ -2478,7 +2935,7 @@ static AST *desugarForInNode(AST *node) {
         AST *decls = forInScopeDecls(node);
         char indexName[48];
         snprintf(indexName, sizeof(indexName), "__forin_index_%d", ++gForInCounter);
-        if (!forInDeclareHidden(decls, indexName, TYPE_INTEGER, line)) {
+        if (!forInDeclareHidden(decls, indexName, TYPE_INTEGER, NULL, line)) {
             return forInError(node, "FOR ... IN is not supported here.");
         }
         node->left = NULL;
@@ -2505,11 +2962,25 @@ static AST *desugarForInNode(AST *node) {
     }
 
     VarType ct = collection->var_type;
+    if (ct != TYPE_ARRAY && ct != TYPE_SET && ct != TYPE_STRING && ct != TYPE_UNICODE_STRING) {
+        /* What an `absolute` variable stands for: it has a declared type and
+         * nothing more yet. */
+        AST *declared = withTargetDeclaredType(collection, 0);
+        AST *resolved = resolveTypeAliasLocal(declared);
+        if (resolved && resolved->type == AST_TYPE_DECL && resolved->left) resolved = resolveTypeAliasLocal(resolved->left);
+        VarType dt = resolved ? resolved->var_type : TYPE_VOID;
+        if (resolved && resolved->type == AST_ARRAY_TYPE && dt != TYPE_SET) dt = TYPE_ARRAY; /* a set's node is one too */
+        if (dt == TYPE_ARRAY || dt == TYPE_SET || dt == TYPE_STRING || dt == TYPE_UNICODE_STRING) {
+            collection->type_def = declared;
+            setTypeAST(collection, dt);
+            ct = dt;
+        }
+    }
     bool isString = (ct == TYPE_STRING || ct == TYPE_UNICODE_STRING);
     /* for x in T do, T a subrange or enumerated type (Free Pascal): every
      * value of T in order, for x := Low(T) to High(T) do. */
     if (ct != TYPE_ARRAY && ct != TYPE_SET && !isString && collection->type == AST_VARIABLE &&
-        collection->token && collection->token->value) {
+        collection->token && collection->token->value && !withLookupDecl(collection)) {
         AST *t = lookupType(collection->token->value);
         t = resolveTypeAliasLocal(t);
         if (t && t->type == AST_TYPE_DECL && t->left) t = resolveTypeAliasLocal(t->left);
@@ -2549,15 +3020,14 @@ static AST *desugarForInNode(AST *node) {
             AST *decls = forInScopeDecls(node);
             char indexName[48];
             snprintf(indexName, sizeof(indexName), "__forin_index_%d", ++gForInCounter);
-            if (!forInDeclareHidden(decls, indexName, TYPE_INTEGER, line)) {
+            if (!forInDeclareHidden(decls, indexName, TYPE_INTEGER, NULL, line)) {
                 return forInError(node, "FOR ... IN is not supported here.");
             }
             node->left = NULL;
             AST *element = collection;
             addChild(element, createVarRef(indexName, TYPE_INTEGER, NULL, line));
-            setTypeAST(element, loopVar->var_type);
             AST *loopBody = newASTNode(AST_COMPOUND, NULL);
-            addChild(loopBody, createAssignment(loopVar, element, line));
+            addChild(loopBody, forInTake(node, loopVar, element, at->child_count == used + 1 ? at->right : NULL, line));
             addChild(loopBody, body);
             AST *loop = newASTNode(AST_FOR_TO, NULL);
             setLeft(loop, copyAST(range->left));
@@ -2578,6 +3048,16 @@ static AST *desugarForInNode(AST *node) {
         if (!forInSetBounds(loopVar, collection, line, &first, &last)) {
             return forInError(node, "FOR ... IN over a set needs a loop variable of an enumerated type, Char, Boolean or an integer type.");
         }
+        char holdName[48];
+        snprintf(holdName, sizeof(holdName), "__forin_set_%d", ++gForInCounter);
+        AST *setType = withResolvedType(collection->type_def);
+        setType = setType && setType->var_type == TYPE_SET ? collection->type_def : NULL;
+        if (!forInDeclareHidden(forInScopeDecls(node), holdName, TYPE_SET, setType, line)) {
+            return forInError(node, "FOR ... IN is not supported here.");
+        }
+        AST *both = newASTNode(AST_COMPOUND, NULL);
+        addChild(both, createAssignment(createVarRef(holdName, TYPE_SET, setType, line), collection, line));
+        collection = createVarRef(holdName, TYPE_SET, setType, line);
         Token *inTok = newToken(TOKEN_IN, "in", line, 0);
         AST *test = newASTNode(AST_BINARY_OP, inTok);
         freeToken(inTok);
@@ -2594,7 +3074,8 @@ static AST *desugarForInNode(AST *node) {
         addChild(loop, loopVar);
         node->left = NULL; node->extra = NULL; node->children[0] = NULL; node->child_count = 0;
         freeAST(node);
-        return loop;
+        addChild(both, loop);
+        return both;
     }
 
     bool indexable = (collection->type == AST_VARIABLE || collection->type == AST_FIELD_ACCESS ||
@@ -2622,7 +3103,7 @@ static AST *desugarForInNode(AST *node) {
             AST *decls = forInScopeDecls(node);
             char indexName[48];
             snprintf(indexName, sizeof(indexName), "__forin_index_%d", ++gForInCounter);
-            if (!forInDeclareHidden(decls, indexName, TYPE_INTEGER, line)) {
+            if (!forInDeclareHidden(decls, indexName, TYPE_INTEGER, NULL, line)) {
                 return forInError(node, "FOR ... IN is not supported here.");
             }
             node->left = NULL;
@@ -2632,6 +3113,7 @@ static AST *desugarForInNode(AST *node) {
             setTypeAST(row, TYPE_ARRAY);
             row->type_def = arrType->right;
             AST *inner = newASTNode(AST_FOR_IN, NULL);
+            inner->pas_checks = node->pas_checks;
             addChild(inner, loopVar);
             setLeft(inner, row);
             setExtra(inner, body);
@@ -2651,15 +3133,15 @@ static AST *desugarForInNode(AST *node) {
     char indexName[48];
     int id = ++gForInCounter;
     snprintf(indexName, sizeof(indexName), "__forin_index_%d", id);
-    if (!forInDeclareHidden(decls, indexName, TYPE_INTEGER, line)) {
+    if (!forInDeclareHidden(decls, indexName, TYPE_INTEGER, NULL, line)) {
         return forInError(node, "FOR ... IN is not supported here.");
     }
 
     AST *prelude = NULL;
-    if (isString && !indexable) {
+    if (isString) {
         char holdName[48];
         snprintf(holdName, sizeof(holdName), "__forin_string_%d", id);
-        if (!forInDeclareHidden(decls, holdName, ct, line)) {
+        if (!forInDeclareHidden(decls, holdName, ct, NULL, line)) {
             return forInError(node, "FOR ... IN is not supported here.");
         }
         prelude = createAssignment(createVarRef(holdName, ct, NULL, line), collection, line);
@@ -2679,10 +3161,10 @@ static AST *desugarForInNode(AST *node) {
     AST *element = newASTNode(AST_ARRAY_ACCESS, NULL);
     setLeft(element, collection);
     addChild(element, createVarRef(indexName, TYPE_INTEGER, NULL, line));
-    setTypeAST(element, loopVar->var_type);
+    AST *array = isString ? NULL : withResolvedType(collection->type_def);
 
     AST *loopBody = newASTNode(AST_COMPOUND, NULL);
-    addChild(loopBody, createAssignment(loopVar, element, line));
+    addChild(loopBody, forInTake(node, loopVar, element, array && array->type == AST_ARRAY_TYPE ? array->right : NULL, line));
     addChild(loopBody, body);
 
     AST *loop = newASTNode(AST_FOR_TO, NULL);
@@ -2891,7 +3373,7 @@ static void validateEmbeddedRecordBases(void) {
         AST *baseNode = resolveTypeAliasLocal(recordNode->extra);
         if (!baseNode || baseNode->type != AST_RECORD_TYPE) {
             const char *recordName = (recordEntry->name && *recordEntry->name) ? recordEntry->name : "<anonymous>";
-            fprintf(stderr, "Type error: record '%s' inherit target must resolve to a record type.\n", recordName);
+            fprintf(stderr, "Type error: record '%s' inherit target must resolve to a record type.\n", pscalPlainName(recordName));
             pascal_semantic_error_count++;
         }
     }
@@ -3258,7 +3740,7 @@ static int pasUntypedIndex(const PasUntypedScope *sc, AST *n) {
 }
 
 static void pasUntypedError(AST *at, const char *fmt, const char *name) {
-    fprintf(stderr, "L%d: Type error: ", nodeLine(at));
+    fprintf(stderr, "%s: Type error: ", pscalLineName(nodeLine(at)));
     fprintf(stderr, fmt, name ? name : "");
     fprintf(stderr, "\n");
     pascal_semantic_error_count++;
@@ -3576,10 +4058,10 @@ static void pasLowerUntypedAt(AST **slot, PasUntypedScope *sc) {
     if (ui >= 0) {
         const char *x = sc->names[ui];
         fprintf(stderr,
-                "L%d: Type error: '%s' is an untyped parameter: use it through a typecast such as "
+                "%s: Type error: '%s' is an untyped parameter: use it through a typecast such as "
                 "LongInt(%s) or TMyRecord(%s), take @%s, or pass it to Move, FillChar, BlockRead, "
                 "BlockWrite or another untyped parameter.\n",
-                nodeLine(n), x, x, x, x);
+                pscalLineName(nodeLine(n)), pscalPlainName(x), pscalPlainName(x), pscalPlainName(x), pscalPlainName(x));
         pascal_semantic_error_count++;
         return;
     }
@@ -3745,8 +4227,8 @@ static AST *pasAbsoluteReplacement(AST *decl, AST **wtarget, const char **wcast)
     bool isParam = false;
     AST *tdecl = pasFindVarDecl(tname, decl, &isParam);
     if (tdecl && tdecl->is_absolute) {
-        fprintf(stderr, "L%d: Type error: '%s' is absolute over '%s', which is itself absolute; name the variable it "
-                        "is absolute over.\n", line, vname, tname);
+        fprintf(stderr, "%s: Type error: '%s' is absolute over '%s', which is itself absolute; name the variable it "
+                        "is absolute over.\n", pscalLineName(line), pscalPlainName(vname), pscalPlainName(tname));
         pascal_semantic_error_count++;
         return NULL;
     }
@@ -3792,9 +4274,9 @@ static AST *pasAbsoluteReplacement(AST *decl, AST **wtarget, const char **wcast)
             return pasMakeCast(vt, copyAST(where), line);
         }
         if (same == 0) {
-            fprintf(stderr, "L%d: Type error: '%s' is absolute over '%s', a variable of another type: PSCAL keeps "
+            fprintf(stderr, "%s: Type error: '%s' is absolute over '%s', a variable of another type: PSCAL keeps "
                             "values as values, so a variable can share storage only with one of the same type, "
-                            "an ordinal of the same size, or an untyped parameter.\n", line, vname, tname);
+                            "an ordinal of the same size, or an untyped parameter.\n", pscalLineName(line), pscalPlainName(vname), pscalPlainName(tname));
             pascal_semantic_error_count++;
             return NULL;
         }
@@ -3843,6 +4325,16 @@ static void pasAbsoluteCollect(AST *decls, PasAbsScope *sc) {
     decls->child_count = kept;
 }
 
+static void pasAbsoluteFree(PasAbsScope *sc, int from) {
+    for (int i = from; i < sc->count; i++) {
+        free((char *)sc->names[i]);
+        freeAST(sc->repl[i]);
+        if (sc->wtarget[i]) freeAST(sc->wtarget[i]);
+        free((char *)sc->wcast[i]);
+    }
+    if (sc->count > from) sc->count = from;
+}
+
 static void pasLowerAbsoluteAt(AST **slot, PasAbsScope *sc);
 
 static void pasLowerAbsoluteKids(AST *n, PasAbsScope *sc) {
@@ -3879,7 +4371,6 @@ static void pasLowerAbsoluteAt(AST **slot, PasAbsScope *sc) {
         PasAbsScope inner = *sc;
         int before = inner.count;
         if (n->type == AST_UNIT) {
-            pasAbsoluteCollect(n->left, &inner);
             pasAbsoluteCollect(n->extra, &inner);
             if (n->left) pasLowerAbsoluteAt(&n->left, &inner);
             if (n->extra) pasLowerAbsoluteAt(&n->extra, &inner);
@@ -3890,12 +4381,7 @@ static void pasLowerAbsoluteAt(AST **slot, PasAbsScope *sc) {
         for (int i = 0; n->type == AST_BLOCK && i < n->child_count; i++) {
             if (n->children[i]) pasLowerAbsoluteAt(&n->children[i], &inner);
         }
-        for (int i = before; i < inner.count; i++) {
-            free((char *)inner.names[i]);
-            freeAST(inner.repl[i]);
-            if (inner.wtarget[i]) freeAST(inner.wtarget[i]);
-            free((char *)inner.wcast[i]);
-        }
+        pasAbsoluteFree(&inner, before);
         return;
     }
     /* a write to an ordinal over another: v := e is target := U(e), and
@@ -3937,6 +4423,17 @@ static void pasLowerAbsoluteAt(AST **slot, PasAbsScope *sc) {
             return;
         }
     }
+    /* a call through a variable of a routine type: v(x) */
+    if (n->type == AST_PROCEDURE_CALL && !n->left && n->token && n->token->value) {
+        for (int i = sc->count - 1; i >= 0; i--) {
+            if (strcasecmp(sc->names[i], n->token->value) != 0) continue;
+            if (sc->repl[i]->type != AST_VARIABLE) break;
+            Token *named = newToken(TOKEN_IDENTIFIER, sc->repl[i]->token->value, n->token->line, n->token->column);
+            freeToken(n->token);
+            n->token = named;
+            break;
+        }
+    }
     int ai = pasAbsIndex(sc, n);
     if (ai >= 0) {
         AST *r = copyAST(sc->repl[ai]);
@@ -3958,10 +4455,25 @@ static bool pasTreeHasAbsolute(AST *n) {
     return false;
 }
 
+/* Those of the units' interfaces; NULL when there are none. */
+static PSCAL_THREAD_LOCAL PasAbsScope *gUnitAbsolutes = NULL;
+
+void pascalShareAbsoluteVariables(AST *interface_declarations) {
+    if (!interface_declarations || !pasTreeHasAbsolute(interface_declarations)) return;
+    if (!gUnitAbsolutes) gUnitAbsolutes = calloc(1, sizeof(*gUnitAbsolutes));
+    if (gUnitAbsolutes) pasAbsoluteCollect(interface_declarations, gUnitAbsolutes);
+}
+
+void pascalForgetAbsoluteVariables(void) {
+    if (gUnitAbsolutes) pasAbsoluteFree(gUnitAbsolutes, 0);
+    free(gUnitAbsolutes);
+    gUnitAbsolutes = NULL;
+}
+
 static void pasLowerAbsolute(AST *root) {
-    if (!root || !pasTreeHasAbsolute(root)) return;
-    PasAbsScope sc;
-    memset(&sc, 0, sizeof(sc));
+    if (!root || (!gUnitAbsolutes && !pasTreeHasAbsolute(root))) return;
+    PasAbsScope sc = {0};
+    if (gUnitAbsolutes) sc = *gUnitAbsolutes;
     pasLowerAbsoluteAt(&root, &sc);
 }
 
@@ -4047,7 +4559,7 @@ void pascalPerformSemanticAnalysis(AST *root) {
                 }
             }
         }
-        if (!declared && forInDeclareHidden(decls, "exitcode", TYPE_INTEGER, 0)) {
+        if (!declared && forInDeclareHidden(decls, "exitcode", TYPE_INTEGER, NULL, 0)) {
             gExitCodeDeclared = true;
         }
     }
@@ -4061,9 +4573,7 @@ void pascalPerformSemanticAnalysis(AST *root) {
     pasLowerAbsolute(root);
     pasLowerUntypedParams(root);
     gPasUntypedSeen = false;
-    gLoweringRoot = root;
     gProgramRoot = desugarNode(root, TYPE_VOID, THROW_MODE_RETURN);
-    gLoweringRoot = NULL;
     if (gExitCodeDeclared && mainBody) {
         int line = nodeLine(mainBody);
         AST *halt = createCallStatement("halt", createVarRef("exitcode", TYPE_INTEGER, NULL, line), line);

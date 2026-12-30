@@ -25,7 +25,7 @@
     function NextBrightness: integer;
     begin
       phase := (phase + 17) mod 360;  { arbitrary step }
-      NextBrightness := base + Trunc(swing * sin(phase * MathLibPiConst / 180));
+      NextBrightness := base + Trunc(swing * sin(phase * PiValue / 180));
     end;
   begin
     New(light);

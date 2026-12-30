@@ -39,6 +39,12 @@ begin
   writeln('peer gone ', sent);
   writeln('says why ', socketlasterror <> 0);
   socketclose(accepted);
+  { Nobody has accepted this one: closing the listener breaks it off before anything was sent. }
+  client := socketcreate(0);
+  writeln('connect ', socketconnect(client, '127.0.0.1', port));
   socketclose(listener);
+  delay(100);
+  writeln('broken off ', socketsend(client, 'hello'), ' ', socketsend(client, 'hello'));
+  socketclose(client);
   writeln('goes on');
 end.

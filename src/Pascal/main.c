@@ -15,6 +15,7 @@
 #include "core/utils.h"
 #include "core/list.h"
 #include "core/preproc.h"
+#include "common/cli_help.h"
 #include "core/build_info.h"
 #include "common/frontend_kind.h"
 #include "common/pascal_state.h"
@@ -106,30 +107,26 @@ static char* canonicalizePath(const char* path) {
     return strdup(path);
 }
 
-const char *PASCAL_USAGE =
-    "Usage: pascal <options> <source_file> [program_parameters...]\n"
-    "   Options:\n"
-    "     -v                          Display version.\n"
-    "     --dump-ast-json             Dump AST to JSON and exit.\n"
-    "     --dump-bytecode             Dump compiled bytecode before execution.\n"
-    "     --dump-bytecode-only        Dump compiled bytecode and exit (no execution).\n"
-    "     --explore=FILE              Write every step of the compile to FILE as JSON (tokens, trees,\n"
-    "                                 bytecode; \"-\" for standard output) and exit (no execution).\n"
-    "     --step=FILE                 Write the VM's state to FILE as JSON before each instruction it stops at.\n"
-    "     --step-from=FILE            Take how far to go next from FILE: step, line, over, out, run, ...\n"
-    "     --dump-ext-builtins         List extended builtin inventory and exit.\n"
-    "     --no-cache                  Compile fresh; neither read nor write cached bytecode.\n"
-    "     --native                    Translate the program to C, compile it with the system C compiler\n"
-    "                                 (cached in ~/.pscal/native_cache) and run that; the VM if it fails.\n"
-    "     -O0                         Turn off compiler and VM optimizations (debugging, A/B timing); implies --no-cache.\n"
-    "     --prune-cache               Remove cached bytecode whose source file is gone, then exit.\n"
-    "     --verbose                 Print compilation/cache status messages.\n"
-    "     --vm-trace-head=N           Trace first N VM instructions (also enabled by '{trace on}' in source).\n"
-    "     --bundle [-o <out>]         Write the program as one executable (this frontend plus its bytecode)\n"
-    "                                 instead of running it; <out> defaults to the source name without extension.\n"
-    "     --build [-o <out>]          As --bundle, and the program translated to C and compiled with the system\n"
-    "                                 C compiler goes in too; the executable runs that, with no compiler needed.\n"
-    "   or: pascal (with no arguments to display version and usage)";
+static const char PASCAL_USAGE[] =
+    "Usage: pascal [options] program.pas [arguments...]\n"
+    "Compile a Pascal program and run it.\n"
+    "\n"
+    "Options:\n"
+    PSCAL_HELP_ABOUT
+    PSCAL_HELP_CACHE
+    PSCAL_HELP_OPTIMIZATIONS
+    PSCAL_HELP_NATIVE
+    "\n"
+    "Programs to hand out:\n"
+    PSCAL_HELP_BUNDLE
+    "\n"
+    "What the program may do:\n"
+    PSCAL_HELP_EFFECTS
+    PSCAL_HELP_EXT_BUILTINS
+    "\n"
+    "Looking inside:\n"
+    PSCAL_HELP_DUMPS
+    PSCAL_HELP_STEPS;
 
 static const char *const kPascalCompilerId = "pascal";
 
@@ -165,13 +162,6 @@ void initSymbolSystem(void) {
     insertStandardStreamSymbols();
     insertPascalTextStreamSymbols();
     DEBUG_PRINT("[DEBUG MAIN] Created global symbol table %p.\n", (void*)globalSymbols);
-
-    insertGlobalSymbol("TextAttr", TYPE_BYTE, NULL);
-    Symbol *textAttrSym = lookupGlobalSymbol("TextAttr");
-    if (textAttrSym) {
-        insertGlobalAlias("CRT.TextAttr", textAttrSym);
-    }
-    syncTextAttrSymbol();
 
     constGlobalSymbols = createHashTable();
     if (!constGlobalSymbols) {
@@ -259,33 +249,23 @@ int runProgram(const char *source, const char *programName, const char *displayN
     // Note: stderr capture is handled at the top-level in main() only.
     // Avoid nested capture here to ensure early exits flush through main's handler.
 
-    Lexer lexer;
-    initLexer(&lexer, source);
     /* Nodes the parse makes take the {$Q}/{$R} switches around them. */
     pscalLexerSetNodeChecksActive(true);
+    Lexer lexer;
     Parser parser;
-    parser.lexer = &lexer;
-    parser.current_token = getNextToken(&lexer);
-    parser.current_unit_name_context = NULL;
-    parser.dependency_paths = createList();
+    startParser(&parser, &lexer, source, createList());
     if (s_included_files && parser.dependency_paths) {
         for (ListNode *node = s_included_files->head; node; node = node->next) {
             listAppend(parser.dependency_paths, node->value);
         }
     }
-    parser.routine_depth = 0;
-    parser.current_routine = NULL;
-    parser.open_scope_count = 0;
-    parser.top_declarations[0] = parser.top_declarations[1] = NULL;
-    parser.prev_token_type = TOKEN_UNKNOWN;
-    parser.prev_token_line = 0;
-    parser.prev_token_column = 0;
     GlobalAST = buildProgramAST(&parser, chunk);
     pscalLexerSetNodeChecksActive(false);
     if (parser.current_token) { freeToken(parser.current_token); parser.current_token = NULL; }
 
     if (GlobalAST && GlobalAST->type == AST_PROGRAM) {
         pscalExploreTree("parsed", GlobalAST);
+        pascalNameFields(GlobalAST);
         annotateTypes(GlobalAST, NULL, GlobalAST);
         bool initial_annotation_had_errors = pascal_semantic_error_count > 0;
         // Reset semantic error count so we don't double-count the same errors from the initial annotation pass
@@ -426,7 +406,6 @@ int runProgram(const char *source, const char *programName, const char *displayN
                         overall_success_status = false;
                     } else {
                         vmInitTerminalState(chunk);
-                        vmSetVerboseErrors(true);
                         if (s_vm_trace_head > 0) {
                             vm->trace_head_instructions = s_vm_trace_head;
                         } else if (source && strstr(source, "trace on")) {
@@ -452,11 +431,9 @@ int runProgram(const char *source, const char *programName, const char *displayN
                             overall_success_status = false;
                             runerror_status = vmPascalExitStatus(vm);
                         } else {
-                            fprintf(stderr, "--- VM execution Failed (%s) ---\n",
-                                    result_vm == INTERPRET_RUNTIME_ERROR ? "Runtime Error" : "Compile Error (VM stage)");
                             overall_success_status = false;
                             runerror_status = vmPascalExitStatus(vm);
-                            vmDumpStackInfo(vm);
+                            if (vmDumpsStateOnError()) vmDumpStackInfo(vm);
                         }
                         vmDelete(vm);
                     }
@@ -561,9 +538,8 @@ int PSCAL_PASCAL_ENTRY_SYMBOL(int argc, char *argv[]) {
     int pscal_params_start_index = 0; // Will be set after source file is identified
 
     if (argc == 1) {
-        printf("Pascal Version: %s (latest tag: %s)\n",
-               pscal_program_version_string(), pscal_git_tag_string());
-        printf("%s\n", PASCAL_USAGE);
+        printf("Pascal Version: %s (latest tag: %s)\n%s",
+               pscal_program_version_string(), pscal_git_tag_string(), PASCAL_USAGE);
         PAS_RETURN(EXIT_SUCCESS);
     }
 
@@ -571,9 +547,9 @@ int PSCAL_PASCAL_ENTRY_SYMBOL(int argc, char *argv[]) {
     int i = 1;
     for (; i < argc; ++i) {
         if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
-            printf("%s\n", PASCAL_USAGE);
+            printf("%s", PASCAL_USAGE);
             PAS_RETURN(EXIT_SUCCESS);
-        } else if (strcmp(argv[i], "-v") == 0) {
+        } else if (strcmp(argv[i], "-v") == 0 || strcmp(argv[i], "--version") == 0) {
             printf("Pascal Version: %s (latest tag: %s)\n",
                    pscal_program_version_string(), pscal_git_tag_string());
             PAS_RETURN(EXIT_SUCCESS);
@@ -606,8 +582,9 @@ int PSCAL_PASCAL_ENTRY_SYMBOL(int argc, char *argv[]) {
             verbose_flag = 1;
         } else if (strcmp(argv[i], "--bundle") == 0) {
             bundle_flag = 1;
-        } else if (strcmp(argv[i], "-o") == 0 && i + 1 < argc) {
-            bundle_out = argv[++i];
+        } else if (strcmp(argv[i], "-o") == 0) {
+            bundle_out = pscalOptionValue("pascal", argc, argv, &i);
+            if (!bundle_out) PAS_RETURN(EXIT_FAILURE);
         } else if (strcmp(argv[i], "--native") == 0) {
             s_native_flag = 1;
         } else if (strcmp(argv[i], "--build") == 0) {
@@ -628,8 +605,7 @@ int PSCAL_PASCAL_ENTRY_SYMBOL(int argc, char *argv[]) {
             }
             i++;
         } else if (argv[i][0] == '-') {
-            fprintf(stderr, "Unknown option: %s\n", argv[i]);
-            fprintf(stderr, "%s\n", PASCAL_USAGE);
+            pscalUnknownOption("pascal", argv[i]);
             PAS_RETURN(EXIT_FAILURE);
         } else {
             // First non-option argument is the source file
@@ -666,7 +642,7 @@ int PSCAL_PASCAL_ENTRY_SYMBOL(int argc, char *argv[]) {
 
     if (!sourceFile) {
         fprintf(stderr, "Error: No source file specified.\n");
-        fprintf(stderr, "%s\n", PASCAL_USAGE);
+        fprintf(stderr, "%s", PASCAL_USAGE);
         PAS_RETURN(EXIT_FAILURE);
     }
 
@@ -718,7 +694,13 @@ int PSCAL_PASCAL_ENTRY_SYMBOL(int argc, char *argv[]) {
     defines[define_count++] = "SDL_ENABLED";
 #endif
     astForgetTooDeep();
-    char *preprocessed_source = preprocessConditionals(source_buffer, defines, define_count);
+    bytecodeSetEmitFile(NULL);
+    PreprocFault fault;
+    char *preprocessed_source = preprocessConditionals(source_buffer, defines, define_count, &fault);
+    if (fault.line > 0) {
+        fprintf(stderr, "Parser error at line %d: %s.\n", fault.line, fault.text);
+        pascal_parser_error_count++;
+    }
     {
         /* The program's own units and {$I file} includes are found beside it. */
         char program_dir[PATH_MAX];
@@ -737,6 +719,8 @@ int PSCAL_PASCAL_ENTRY_SYMBOL(int argc, char *argv[]) {
         char *included = expandPascalIncludes(preprocessed_source ? preprocessed_source : source_buffer,
                                               program_dir, noteProgramInclude, NULL);
         if (included) {
+            // The Code Explorer shows this text, so there a line is one of it and not of the files it is made of
+            if (s_explore_out || pscalStepWanted()) pscalDropPlaceMarks(included);
             free(preprocessed_source);
             preprocessed_source = included;
         }
@@ -790,6 +774,7 @@ static int pascalRunBundle(PscalBundle *bundle, int argc, char *argv[]) {
     initSymbolSystem();
     gParamCount = argc > 1 ? argc - 1 : 0;
     gParamValues = argc > 1 ? &argv[1] : NULL;
+    gProgramPath = argv[0];
     gSuppressWriteSpacing = 1;
     gUppercaseBooleans = 1;
     registerAllBuiltins();
@@ -807,13 +792,9 @@ static int pascalRunBundle(PscalBundle *bundle, int argc, char *argv[]) {
         VM *vm = vmNew();
         if (vm) {
             vmInitTerminalState(chunk);
-            vmSetVerboseErrors(true);
             InterpretResult result = interpretBytecode(vm, chunk, globalSymbols, constGlobalSymbols, procedure_table, 0);
             status = vmRunExitStatus(vm, result);
-            /* A --deny refusal is no crash: its one line is the report. */
-            if (result != INTERPRET_OK && !vmRunWasInterrupted(vm) && !vmRunWasDenied(vm)) {
-                fprintf(stderr, "--- VM execution Failed (%s) ---\n",
-                        result == INTERPRET_RUNTIME_ERROR ? "Runtime Error" : "Compile Error (VM stage)");
+            if (result != INTERPRET_OK && !vmRunWasInterrupted(vm) && !vmRunWasDenied(vm) && vmDumpsStateOnError()) {
                 vmDumpStackInfo(vm);
             }
             vmDelete(vm);

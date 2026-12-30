@@ -1,3 +1,2 @@
 Runtime Error: a string cannot hold #0 in PSCAL (the text would end there); use an array of Char or a byte array for data with zero bytes.
 [Error Location] Offset: 54, Line: 7
-

@@ -83,10 +83,6 @@ normalise_pascal_stderr() {
     mv "$path.clean" "$path"
     perl -ne 'print unless /Warning: user-defined .* overrides builtin/' "$path" > "$path.clean"
     mv "$path.clean" "$path"
-    perl -0 -pe 's/--- VM Crash Context ---.*?--------------------------\n//s' "$path" > "$path.clean"
-    mv "$path.clean" "$path"
-    perl -0 -pe 's/^--- VM execution Failed.*\z//ms' "$path" > "$path.clean"
-    mv "$path.clean" "$path"
     perl -ne 'print unless /Compiler warning: assigning .* may lose precision/' "$path" > "$path.clean"
     mv "$path.clean" "$path"
     perl -ne 'print unless /Compiler warning: range check error while evaluating constants/' "$path" > "$path.clean"
@@ -626,11 +622,9 @@ export HOME="$TEST_HOME"
 trap 'rm -rf "$TEST_HOME"' EXIT
 
 # Runtime units are at ../lib, a copy of the umbrella's lib/pascal. The
-# harness copies them into a writable scratch root because the binary expects a
-# crt.pl unit (sourced from crtvt.pl) and because an installed lib could be
+# harness copies them into a scratch root, because an installed lib could be
 # read-only. Default the scratch root to a temp dir; honour PASCAL_LIB_DIR.
 VENDOR_LIB="$TESTS_DIR/../lib"
-CRT_UNIT="$VENDOR_LIB/pascal/crtvt.pl"
 if [ -n "${PASCAL_LIB_DIR:-}" ]; then
     PASCAL_LIB_ROOT="$PASCAL_LIB_DIR"
 else
@@ -642,9 +636,6 @@ export PASCAL_LIB_DIR
 export PSCAL_LIB_DIR="$PASCAL_LIB_DIR"
 mkdir -p "$PASCAL_LIB_ROOT"
 cp -R "$VENDOR_LIB/." "$PASCAL_LIB_ROOT/"
-if [ -f "$CRT_UNIT" ]; then
-    cp "$CRT_UNIT" "$PASCAL_LIB_DIR/crt.pl"
-fi
 
 if grep -q '^SDL:BOOL=ON$' "$SCRIPT_DIR/../build/CMakeCache.txt" 2>/dev/null; then
     SDL_ENABLED=1
@@ -748,6 +739,29 @@ if details=$(run_time_limit_test); then
     harness_report PASS "pascal_time_limit" "A program that never ends is ended"
 else
     harness_report FAIL "pascal_time_limit" "A program that never ends is ended" "$details"
+fi
+
+# A run-time error is told in a line or two; PSCAL_VM_DUMP=1 adds the state of the VM.
+run_vm_dump_test() {
+    local work rc=0
+    work=$(mktemp -d)
+    printf 'program Fails;\nbegin\n  writeln(1 div (ParamCount * 0))\nend.\n' > "$work/Fails"
+    PSCAL_VM_DUMP= "$PASCAL_BIN" --no-cache "$work/Fails" > "$work/plain" 2>&1 || true
+    PSCAL_VM_DUMP=0 "$PASCAL_BIN" --no-cache "$work/Fails" > "$work/off" 2>&1 || true
+    PSCAL_VM_DUMP=1 "$PASCAL_BIN" --no-cache "$work/Fails" > "$work/dump" 2>&1 || true
+    if [ "$(wc -l < "$work/plain")" -ne 2 ] || ! grep -q '^\[Error Location\].* Line: 3$' "$work/plain" ||
+       ! cmp -s "$work/plain" "$work/off" || ! grep -q -- '--- VM Crash Context ---' "$work/dump"; then
+        printf 'plain:\n%s\nwith 0:\n%s\nwith 1:\n%s\n' "$(cat "$work/plain")" "$(cat "$work/off")" "$(cat "$work/dump")"
+        rc=1
+    fi
+    rm -rf "$work"
+    return "$rc"
+}
+
+if details=$(run_vm_dump_test); then
+    harness_report PASS "pascal_vm_dump" "A run-time error prints the VM's state only for PSCAL_VM_DUMP=1"
+else
+    harness_report FAIL "pascal_vm_dump" "A run-time error prints the VM's state only for PSCAL_VM_DUMP=1" "$details"
 fi
 
 if details=$(python3 "$SCRIPT_DIR/compiler/pascal/run_compiler_tests.py"); then
@@ -918,6 +932,40 @@ if details=$(run_cache_record_local_test); then
     harness_report PASS "pascal_cache_record_local" "Record and interface locals load from the cache"
 else
     harness_report FAIL "pascal_cache_record_local" "Record and interface locals load from the cache" "$details"
+fi
+
+if details=$(python3 "$TESTS_DIR/tools/programs.py" "$PASCAL_BIN" "$TESTS_DIR/programs.txt" 2>&1); then
+    harness_report PASS "pascal_programs" "Programs of several files print what programs.txt says, from the cache too ($details)"
+else
+    harness_report FAIL "pascal_programs" "Programs of several files print what programs.txt says, from the cache too" "$details"
+fi
+
+# Without PSCAL's own units every program that uses them fails, so the first line has to say what is missing.
+run_missing_library_test() {
+    local work out
+    work=$(cd "$(mktemp -d)" && pwd -P)
+    mkdir "$work/bin"
+    # Beside itself, in ../lib, a copy finds no units.
+    cp "$PASCAL_BIN" "$work/bin/pascal"
+    printf 'program m;\nuses sysutils, classes;\nbegin\n  writeln(QuotedStr(%s));\nend.\n' "'text'" > "$work/m.pas"
+    out=$(cd "$work" && env -u PSCAL_LIB_DIR HOME="$work" PASCAL_LIB_DIR="$work/nowhere" "$work/bin/pascal" --no-cache m.pas 2>&1) || true
+    rm -rf "$work"
+    if [ "$out" = "'text'" ]; then
+        echo "SKIP"
+    elif [ "$(printf '%s\n' "$out" | head -n 2)" != "Warning: unit 'SysUtils' not found, nor any other of PSCAL's own units. Looked in:
+  - $work/nowhere (directory not found)" ] ||
+        [ "$(printf '%s\n' "$out" | grep -c "Set PASCAL_LIB_DIR to the folder that has them")" -ne 1 ]; then
+        printf '%s\n' "$out"
+        return 1
+    fi
+}
+
+if ! details=$(run_missing_library_test); then
+    harness_report FAIL "pascal_missing_library" "Without PSCAL's units the first message says so, and where they were looked for" "$details"
+elif [ "$details" = "SKIP" ]; then
+    harness_report SKIP "pascal_missing_library" "Without PSCAL's units the first message says so, and where they were looked for" "the units are installed on this machine"
+else
+    harness_report PASS "pascal_missing_library" "Without PSCAL's units the first message says so, and where they were looked for"
 fi
 
 harness_summary "Pascal"

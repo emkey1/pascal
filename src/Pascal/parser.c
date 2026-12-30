@@ -29,6 +29,8 @@
  * start of the program). SysUtils loaded only because the program calls one
  * of its routines does not count. */
 static PSCAL_THREAD_LOCAL bool gPascalUsesSysUtils = false;
+/* The warning that PSCAL's own units aren't where they should be is out. */
+static PSCAL_THREAD_LOCAL bool gToldOfMissingUnits = false;
 
 
 // Define the helper function *only* when DEBUG is enabled
@@ -147,9 +149,8 @@ static char *readUnitFile(const char *path) {
     return text;
 }
 
-/* A unit's {$I file} includes, found beside the unit; each file read joins the
- * dependency list so the bytecode cache sees a change to it. Returns the text
- * to parse (buf itself when there was nothing to include). */
+/* The unit's text, `buf`, ready to be parsed: marked as this file's, with its {$I file} includes in it. They are found
+ * beside the unit, and each joins the dependency list, so that the bytecode cache sees a change to it. */
 static char *expandUnitIncludes(char *buf, const char *unit_path, Parser *deps) {
     char dir[PATH_MAX];
     const char *slash = unit_path ? strrchr(unit_path, '/') : NULL;
@@ -159,9 +160,15 @@ static char *expandUnitIncludes(char *buf, const char *unit_path, Parser *deps) 
     } else {
         snprintf(dir, sizeof(dir), ".");
     }
-    char *expanded = expandPascalIncludes(buf, dir, noteIncludedFile, deps);
-    if (!expanded) return buf;
+    size_t length = strlen(buf);
+    char *marked = malloc(PSCAL_PLACE_MARK_SIZE + length + 1);
+    if (!marked) pascalParseStop();
+    pscalPlaceMark(marked, pscalLineIn(unit_path, 1), 1);
+    strcat(marked, buf);
     free(buf);
+    char *expanded = expandPascalIncludes(marked, dir, noteIncludedFile, deps);
+    if (!expanded) return marked;
+    free(marked);
     return expanded;
 }
 
@@ -326,6 +333,9 @@ static AST *parseSubrangeType(Parser *parser) {
     Value upperValue = evaluateCompileTimeValue(upper);
     VarType resolvedType = TYPE_UNKNOWN;
     bool ok = validateSubrangeBounds(parser, &lowerValue, &upperValue, &resolvedType);
+    /* A part of an enumeration names it: a new variable must belong to it before anything is assigned. */
+    const char *enumeration = ok && resolvedType == TYPE_ENUM ? AS_ENUM(lowerValue).enum_name : NULL;
+    Token *name = enumeration ? newToken(TOKEN_IDENTIFIER, enumeration, 0, 0) : NULL;
     freeValue(&lowerValue);
     freeValue(&upperValue);
     if (!ok) {
@@ -334,7 +344,8 @@ static AST *parseSubrangeType(Parser *parser) {
         return NULL;
     }
 
-    AST *range = newASTNode(AST_SUBRANGE, NULL);
+    AST *range = newASTNode(AST_SUBRANGE, name);
+    if (name) freeToken(name);
     setLeft(range, lower);
     setRight(range, upper);
     setTypeAST(range, resolvedType);
@@ -669,7 +680,7 @@ static bool currentTokenIsIdentifierLike(Parser *parser) {
 }
 
 static bool tokenMatchesKeyword(const Token *token, const char *keyword) {
-    return token && token->value && keyword && strcasecmp(token->value, keyword) == 0;
+    return token && token->value && keyword && strcasecmp(pscalPlainName(token->value), keyword) == 0;
 }
 
 /* Default parameter values: a call to a declared routine that leaves trailing
@@ -862,6 +873,7 @@ AST *declarations(Parser *parser, bool in_interface) {
             fflush(stderr);
 #endif
             // Loop for multiple type alias lines within a single TYPE block
+            parser->in_type_section = true;
             while (currentTokenIsIdentifierLike(parser)) {
                 AST *typeDecl = typeDeclaration(parser); // Parses "TypeName = TypeSpecifier;"
                 if (!typeDecl || typeDecl->type == AST_NOOP) {
@@ -871,6 +883,7 @@ AST *declarations(Parser *parser, bool in_interface) {
                 addChild(node, typeDecl);
                 // insertType() is called within typeDeclaration to register the type.
             }
+            parser->in_type_section = false;
         } else if (parser->current_token->type == TOKEN_VAR) {
             eat(parser, TOKEN_VAR);
             // Loop for multiple variable declaration lines within a single VAR block
@@ -959,125 +972,473 @@ AST *declarations(Parser *parser, bool in_interface) {
     return node;
 }
 
-/* A type declared inside a routine with the name of a type already known
- * (type TVal = Byte hiding a global TVal = Integer) is registered under a
- * name of its own, and inside that routine the parser reads the name as that
- * one; the type table is a single list, so registering it under the plain
- * name replaced the outer type for the rest of the program. A local type with
- * a new name keeps it (so a local PNode = ^TNode still finds TNode). */
+/* What a name means.
+ *
+ * The compiler's tables are keyed by one name each, and what a unit declares would share them with the program and every
+ * other unit. So the parser gives a name that would meet another file's one of its own, `total$ua`, where it is declared,
+ * and turns every identifier into the name it stands for as the token is read (nameCurrentToken): first the routine's own
+ * names, then this file's, then those in the interfaces of the units it uses, the last in the uses clause first. `ua.total`
+ * becomes that one identifier, too. A `$` can't stand in a name in the source; pscalPlainName() takes it off again. */
+typedef struct Name {
+    const char *plain;     /* as in the source, in small letters; both are interned */
+    const char *internal;
+    bool exported;         /* a unit's interface declares it */
+    bool is_enum;          /* an enumeration: TColor.Green is its Green */
+    struct Name *next;
+} Name;
+
+enum { NAME_BUCKETS = 128 };
+
+/* A unit is read in three steps. Between them it waits when a unit it uses isn't far enough. */
+typedef enum { UNIT_STARTS, UNIT_HAS_USES, UNIT_HAS_INTERFACE, UNIT_IS_DONE } UnitStage; /* what it has by now */
+
+/* The program, or a unit it uses. */
+typedef struct PascalFile {
+    const char *name;                /* in its first line */
+    const char *used_as;             /* in the uses clause: a file unit.pas may hold another unit */
+    const char *path;                /* of a unit's file, for messages */
+    const char *text;                /* while it is being read */
+    bool is_unit;
+    Name *names[NAME_BUCKETS];
+    struct PascalFile **uses;        /* the first counts least */
+    int use_count, use_capacity;
+    /* A unit only: */
+    UnitStage stage;
+    unsigned waits;                  /* its place among those that do, from 1 */
+    bool linked;                     /* the interface, ahead of the rest */
+    int depth;
+    char *source;
+    Lexer lexer;
+    Parser parser;
+    PascalSwitches switches;
+    AST *unit;
+    struct PascalFile *next;
+} PascalFile;
+
+static PSCAL_THREAD_LOCAL PascalFile *gFiles = NULL;        /* of this compilation, newest first */
+static PSCAL_THREAD_LOCAL PascalFile *gFileBeingRead = NULL;
+
+/* A name that counts in one routine only, and has one of its own in the tables. */
 typedef struct {
     Parser *parser;
     int depth;
-    char *from;
-    char *to;
-    const char *display;
-} LocalTypeRename;
-static PSCAL_THREAD_LOCAL LocalTypeRename gLocalTypeRenames[64];
-static PSCAL_THREAD_LOCAL int gLocalTypeRenameCount = 0;
-static PSCAL_THREAD_LOCAL unsigned gLocalTypeRenameSerial = 0;
+    Name name;
+} LocalName;
+static PSCAL_THREAD_LOCAL LocalName *gLocalNames = NULL;
+static PSCAL_THREAD_LOCAL int gLocalNameCount = 0;
+static PSCAL_THREAD_LOCAL int gLocalNameCapacity = 0;
+static PSCAL_THREAD_LOCAL unsigned gLocalNameSerial = 0;
 
-/* ^TName written in a routine's type section before TName is declared there
- * (PPair = ^TPair; TPair = record ...): if the local TPair then hides an outer
- * one, the pointer is pointed at the local one too. */
-typedef struct {
-    Parser *parser;
-    int depth;
-    AST *base;        /* the TName node under the pointer type */
-    char *owner;      /* the type the pointer is part of, as registered */
-    AST *ownerDef;
-} LocalPointerTarget;
-static PSCAL_THREAD_LOCAL LocalPointerTarget gLocalPointerTargets[64];
-static PSCAL_THREAD_LOCAL int gLocalPointerTargetCount = 0;
+static unsigned nameBucket(const char *plain) {
+    unsigned hash = 5381;
+    for (const char *p = plain; *p; p++) hash = hash * 33 + (unsigned char)*p;
+    return hash % NAME_BUCKETS;
+}
 
-static void popLocalPointerTargets(Parser *parser) {
-    while (gLocalPointerTargetCount > 0) {
-        LocalPointerTarget *t = &gLocalPointerTargets[gLocalPointerTargetCount - 1];
-        if (t->parser != parser || t->depth <= parser->routine_depth) break;
-        free(t->owner);
-        gLocalPointerTargetCount--;
+static void *roomFor(size_t size) {
+    void *room = calloc(1, size);
+    if (!room) {
+        fprintf(stderr, "Pascal parser: out of memory.\n");
+        pascalParseStop();
     }
+    return room;
 }
 
-static void noteLocalPointerTarget(Parser *parser, AST *base) {
-    if (!parser || parser->routine_depth <= 0 || !base) return;
-    popLocalPointerTargets(parser);
-    if (gLocalPointerTargetCount >= (int)(sizeof(gLocalPointerTargets) / sizeof(gLocalPointerTargets[0]))) return;
-    LocalPointerTarget *t = &gLocalPointerTargets[gLocalPointerTargetCount++];
-    t->parser = parser;
-    t->depth = parser->routine_depth;
-    t->base = base;
-    t->owner = NULL;
-    t->ownerDef = NULL;
-}
-
-/* typeDeclaration, after registering `owner`: the pointers just parsed are
- * part of it. */
-static void ownLocalPointerTargets(Parser *parser, const char *owner, AST *ownerDef) {
-    for (int i = gLocalPointerTargetCount - 1; i >= 0; i--) {
-        LocalPointerTarget *t = &gLocalPointerTargets[i];
-        if (t->parser != parser || t->owner) continue;
-        t->owner = owner ? strdup(owner) : NULL;
-        t->ownerDef = ownerDef;
+static Name *findName(const PascalFile *file, const char *plain) {
+    for (Name *name = file->names[nameBucket(plain)]; name; name = name->next) {
+        if (strcmp(name->plain, plain) == 0) return name;
     }
+    return NULL;
 }
 
-static void retargetLocalPointers(Parser *parser, const char *from, const char *to) {
-    for (int i = 0; i < gLocalPointerTargetCount; i++) {
-        LocalPointerTarget *t = &gLocalPointerTargets[i];
-        if (t->parser != parser || t->depth != parser->routine_depth || !t->owner || !t->ownerDef) continue;
-        if (!t->base || !t->base->token || !t->base->token->value || strcasecmp(t->base->token->value, from) != 0) continue;
-        free(t->base->token->value);
-        t->base->token->value = strdup(to);
-        t->base->token->length = strlen(to);
-        insertType(t->owner, t->ownerDef);   /* the table keeps a copy */
+static Name *findLocalName(const Parser *parser, const char *plain) {
+    for (int i = gLocalNameCount - 1; i >= 0; i--) {
+        if (gLocalNames[i].parser == parser && strcmp(gLocalNames[i].name.plain, plain) == 0) return &gLocalNames[i].name;
     }
+    return NULL;
 }
 
-static void popLocalTypeRenames(Parser *parser) {
-    while (gLocalTypeRenameCount > 0) {
-        LocalTypeRename *r = &gLocalTypeRenames[gLocalTypeRenameCount - 1];
-        if (r->parser != parser || r->depth <= parser->routine_depth) break;
-        free(r->from);
-        free(r->to);
-        gLocalTypeRenameCount--;
+/* What `plain` means at this place; NULL for a name nobody declares, such as a built-in routine's. */
+static Name *nameHere(const Parser *parser, const char *plain) {
+    Name *name = findLocalName(parser, plain);
+    if (!name) name = findName(parser->file, plain);
+    for (int i = parser->file->use_count - 1; !name && i >= 0; i--) {
+        name = findName(parser->file->uses[i], plain);
+        if (name && !name->exported) name = NULL;
     }
+    return name;
 }
 
-static void applyLocalTypeRename(Parser *parser, Token *tok, TokenType prev) {
-    if (gLocalTypeRenameCount == 0 || !tok || tok->type != TOKEN_IDENTIFIER || !tok->value) return;
-    if (prev == TOKEN_PERIOD) return; /* r.TVal is a field */
-    popLocalTypeRenames(parser);
-    for (int i = gLocalTypeRenameCount - 1; i >= 0; i--) {
-        LocalTypeRename *r = &gLocalTypeRenames[i];
-        if (r->parser != parser || strcasecmp(r->from, tok->value) != 0) continue;
-        if (!tok->display) tok->display = r->display;
-        free(tok->value);
-        tok->value = strdup(r->to);
-        tok->length = strlen(tok->value);
+static bool isFileCalled(const PascalFile *file, const char *plain) {
+    return (file->name && strcmp(file->name, plain) == 0) || (file->used_as && strcmp(file->used_as, plain) == 0);
+}
+
+/* The unit that `plain` names in this file, which may be this file itself. */
+static PascalFile *unitHere(PascalFile *file, const char *plain) {
+    if (isFileCalled(file, plain)) return file;
+    for (int i = file->use_count - 1; i >= 0; i--) {
+        if (isFileCalled(file->uses[i], plain)) return file->uses[i];
+    }
+    return NULL;
+}
+
+/* Gives a token the name it goes by, and keeps the source's spelling. */
+static void nameToken(Token *token, const char *internal) {
+    if (strcmp(token->value, internal) == 0) return;
+    if (!token->display) token->display = pscalPlainName(pscalInternName(token->value));
+    char *value = strdup(internal);
+    if (!value) pascalParseStop();
+    free(token->value);
+    token->value = value;
+    token->length = strlen(value);
+}
+
+/* A field, a method and a directive go by the name in the source, whatever else has it. */
+static void usePlainName(Token *token) {
+    if (token && token->value && strchr(token->value, '$')) nameToken(token, pscalPlainName(token->value));
+}
+
+/* A name with nothing but blanks between it and a period. */
+static bool periodFollows(const Lexer *lexer) {
+    const char *p = lexer->text + lexer->pos;
+    while (*p && isspace((unsigned char)*p)) p++;
+    return *p == '.' && p[1] != '.' && p[1] != ')';
+}
+
+/* A routine around this place has a parameter, variable, constant or routine of this name. */
+static bool isLocalHere(Parser *parser, const char *name) {
+    AST *routine = parser->current_routine;
+    if (routine) {
+        AST *body = (routine->type == AST_PROCEDURE_DECL) ? routine->right : routine->extra;
+        AST *decls = (body && body->type == AST_BLOCK && body->child_count > 0) ? body->children[0] : NULL;
+        if (bindingInRoutine(routine, decls, name) != NAME_NOT_HERE) return true;
+    }
+    for (int i = parser->open_scope_count - 1; i >= 0; --i) {
+        if (i >= (int)(sizeof(parser->open_scopes) / sizeof(parser->open_scopes[0]))) continue;
+        if (bindingInRoutine(parser->open_scopes[i].routine, parser->open_scopes[i].decls, name) != NAME_NOT_HERE) return true;
+    }
+    return false;
+}
+
+/* Inside a function `Result`, and inside a method `Self`, is what Pascal says, whatever else is called that. */
+static bool isRoutinesOwnWord(Parser *parser, const char *plain) {
+    bool result = strcmp(plain, "result") == 0;
+    if (!result && strcmp(plain, "self") != 0) return false;
+    for (int i = parser->open_scope_count; i >= 0; --i) {
+        if (i > (int)(sizeof(parser->open_scopes) / sizeof(parser->open_scopes[0]))) continue;
+        AST *routine = i == 0 ? parser->current_routine : parser->open_scopes[i - 1].routine;
+        if (!routine || !routine->token) continue;
+        if (result ? routine->type == AST_FUNCTION_DECL : strchr(routine->token->value, '.') != NULL) return true;
+    }
+    return false;
+}
+
+/* The token becomes the name `spelled` with a period in it, as the source writes it. */
+static void nameTokenQualified(Token *token, const Token *member, const char *internal) {
+    char spelled[MAX_SYMBOL_LENGTH * 2 + 2];
+    snprintf(spelled, sizeof(spelled), "%s.%s", token->display ? token->display : token->value,
+             member->display ? member->display : member->value);
+    token->display = pscalInternName(spelled);
+    nameToken(token, internal);
+}
+
+/* `ua.total`: the current token is `ua`, and takes in the rest when that unit, or this file, has a `total`. Anything
+ * else stays as it is, such as the name of a built-in routine. */
+static Name *readQualifiedName(Parser *parser, Token *token) {
+    PascalFile *unit = unitHere(parser->file, token->value);
+    if (!unit || isLocalHere(parser, token->value)) return NULL;
+    Lexer before = *parser->lexer;
+    Token *period = getNextToken(parser->lexer);
+    Token *member = period && period->type == TOKEN_PERIOD ? getNextToken(parser->lexer) : NULL;
+    Name *name = NULL;
+    if (member && member->value && (tokenIsIdentifierLike(member) || member->type == TOKEN_JOIN || member->type == TOKEN_SPAWN ||
+                                    member->type == TOKEN_FORWARD)) {
+        name = findName(unit, member->value);
+    }
+    if (name && !name->exported && unit != parser->file) name = NULL;
+    if (name) nameTokenQualified(token, member, name->internal);
+    else *parser->lexer = before;
+    if (period) freeToken(period);
+    if (member) freeToken(member);
+    return name;
+}
+
+static AST *enumTypeOf(AST *type) {
+    for (int guard = 0; type && guard < 16; guard++) {
+        if (type->type == AST_ENUM_TYPE) return type;
+        AST *next = type->type == AST_TYPE_DECL ? type->left : type->right;
+        if (type->type != AST_TYPE_DECL && type->type != AST_TYPE_REFERENCE) return NULL;
+        if (!next && type->token && type->token->value) next = lookupType(type->token->value);
+        if (next == type) return NULL;
+        type = next;
+    }
+    return NULL;
+}
+
+/* `TColor.Green`, the current token being an enumeration's name. */
+static void readEnumMember(Parser *parser, Token *token) {
+    AST *type = enumTypeOf(lookupType(token->value));
+    if (!type || isLocalHere(parser, token->value)) return;
+    Lexer before = *parser->lexer;
+    Token *period = getNextToken(parser->lexer);
+    Token *member = period && period->type == TOKEN_PERIOD ? getNextToken(parser->lexer) : NULL;
+    const char *internal = NULL;
+    for (int i = 0; member && member->value && i < type->child_count && !internal; i++) {
+        const AST *value = type->children[i];
+        if (value && value->token && strcmp(pscalPlainName(value->token->value), member->value) == 0) internal = value->token->value;
+    }
+    if (internal) nameTokenQualified(token, member, internal);
+    else *parser->lexer = before;
+    if (period) freeToken(period);
+    if (member) freeToken(member);
+}
+
+/* The current token has just been read, behind one of type `before`. */
+static void nameCurrentToken(Parser *parser, TokenType before) {
+    Token *token = parser->current_token;
+    if (!parser->file || !token || token->type != TOKEN_IDENTIFIER || !token->value) return;
+    if (before == TOKEN_PERIOD) return; /* r.Total is a field */
+    const char *plain = token->value;
+    Name *name = findLocalName(parser, plain);
+    if (!name && isRoutinesOwnWord(parser, plain)) return;
+    if (!name) name = findName(parser->file, plain);
+    if (!name && periodFollows(parser->lexer)) name = readQualifiedName(parser, token);
+    if (!name) name = nameHere(parser, plain);
+    if (!name) return;
+    if (!token->display || !strchr(token->display, '.')) nameToken(token, name->internal);
+    if (name->is_enum && periodFollows(parser->lexer)) readEnumMember(parser, token);
+}
+
+typedef enum { NAMES_VALUE, NAMES_TYPE } NameKind; /* a routine is a value here, an enumeration's member a type's part */
+
+/* `token` declares a name in a routine. */
+static void declareLocalName(Parser *parser, Token *token, NameKind kind) {
+    const char *plain = pscalInternName(pscalPlainName(token->value));
+    for (int i = gLocalNameCount - 1; i >= 0 && gLocalNames[i].parser == parser && gLocalNames[i].depth == parser->routine_depth; i--) {
+        if (gLocalNames[i].name.plain == plain) { /* a forward routine's body, a type `^T` has announced */
+            nameToken(token, gLocalNames[i].name.internal);
+            return;
+        }
+    }
+    /* A type is in a table that knows no routines, and what has the same name outside must not be taken for this one,
+     * nor this one for `ua.name`. Any other keeps its name. */
+    if (kind == NAMES_VALUE && !nameHere(parser, plain) && !lookupGlobalSymbol(plain)) return;
+    if (gLocalNameCount == gLocalNameCapacity) {
+        int capacity = gLocalNameCapacity ? gLocalNameCapacity * 2 : 64;
+        LocalName *grown = realloc(gLocalNames, sizeof(LocalName) * (size_t)capacity);
+        if (!grown) pascalParseStop();
+        gLocalNames = grown;
+        gLocalNameCapacity = capacity;
+    }
+    char internal[MAX_SYMBOL_LENGTH + 16];
+    snprintf(internal, sizeof(internal), "%s$%u", plain, ++gLocalNameSerial);
+    LocalName *local = &gLocalNames[gLocalNameCount++];
+    memset(local, 0, sizeof(*local));
+    local->parser = parser;
+    local->depth = parser->routine_depth;
+    local->name.plain = plain;
+    local->name.internal = pscalInternName(internal);
+    nameToken(token, local->name.internal);
+}
+
+static bool isNameTaken(const PascalFile *by, const char *plain) {
+    /* What every program has from the start, as Output. And the VM knows crt's TextAttr by its name. */
+    if (lookupGlobalSymbol(plain) || (strcmp(plain, "textattr") == 0 && !isFileCalled(by, "crt"))) return true;
+    for (const PascalFile *file = gFiles; file; file = file->next) {
+        const Name *name = file == by ? NULL : findName(file, plain);
+        if (name && name->internal == name->plain) return true;
+    }
+    return false;
+}
+
+/* `token` declares a name: of the routine being read, or else of the file. */
+static void declareName(Parser *parser, Token *token, NameKind kind) {
+    if (!parser->file || !token || token->type != TOKEN_IDENTIFIER || !token->value) return;
+    if (parser->routine_depth > 0) {
+        declareLocalName(parser, token, kind);
         return;
     }
+    PascalFile *file = parser->file;
+    const char *plain = pscalInternName(pscalPlainName(token->value));
+    Name *name = findName(file, plain);
+    if (!name) {
+        name = roomFor(sizeof(*name));
+        name->plain = plain;
+        name->internal = plain;
+        name->exported = parser->in_interface;
+        /* What a unit keeps to itself has a name of its own at once, so that no other file finds it. */
+        if (isNameTaken(file, plain) || (file->is_unit && !name->exported)) {
+            char internal[MAX_SYMBOL_LENGTH * 2 + 2];
+            snprintf(internal, sizeof(internal), "%s$%s", plain, file->is_unit ? file->name : "program");
+            name->internal = pscalInternName(internal);
+        }
+        unsigned bucket = nameBucket(plain);
+        name->next = file->names[bucket];
+        file->names[bucket] = name;
+    }
+    nameToken(token, name->internal);
 }
 
-/* typeDeclaration: give a local type that hides a known type its own name. */
-static void renameLocalTypeIfHiding(Parser *parser, Token *nameTok) {
-    if (!parser || parser->routine_depth <= 0 || !nameTok || !nameTok->value) return;
-    if (!lookupType(nameTok->value)) return;
-    popLocalTypeRenames(parser);
-    popLocalPointerTargets(parser);
-    if (gLocalTypeRenameCount >= (int)(sizeof(gLocalTypeRenames) / sizeof(gLocalTypeRenames[0]))) return;
-    char buf[MAX_SYMBOL_LENGTH + 16];
-    snprintf(buf, sizeof(buf), "%s$%u", nameTok->value, ++gLocalTypeRenameSerial);
-    LocalTypeRename *r = &gLocalTypeRenames[gLocalTypeRenameCount++];
-    r->parser = parser;
-    r->depth = parser->routine_depth;
-    r->from = strdup(nameTok->value);
-    r->to = strdup(buf);
-    r->display = nameTok->display ? nameTok->display : strdup(nameTok->value); /* kept for messages */
-    if (!nameTok->display) nameTok->display = r->display;
-    retargetLocalPointers(parser, r->from, buf);
-    free(nameTok->value);
-    nameTok->value = strdup(buf);
-    nameTok->length = strlen(nameTok->value);
+/* The names a declaration gives its variables or parameters. */
+static void declareNames(Parser *parser, AST *group) {
+    for (int i = 0; group && i < group->child_count; i++) {
+        if (group->children[i] && group->children[i]->type == AST_VARIABLE) declareName(parser, group->children[i]->token, NAMES_VALUE);
+    }
+}
+
+/* A routine's header and body: what is declared in it ends with it. */
+static void enterRoutine(Parser *parser) {
+    parser->routine_depth++;
+}
+
+static void leaveRoutine(Parser *parser) {
+    parser->routine_depth--;
+    while (gLocalNameCount > 0 && gLocalNames[gLocalNameCount - 1].parser == parser &&
+           gLocalNames[gLocalNameCount - 1].depth > parser->routine_depth) {
+        gLocalNameCount--;
+    }
+}
+
+/* Behind a blank, a comment or a string of the source. */
+static const char *skipToWord(const char *p) {
+    for (;;) {
+        if (isspace((unsigned char)*p)) {
+            p++;
+        } else if (*p == '{') {
+            while (*p && *p != '}') p++;
+            if (*p) p++;
+        } else if (*p == '(' && p[1] == '*') {
+            p += 2;
+            while (*p && !(*p == '*' && p[1] == ')')) p++;
+            if (*p) p += 2;
+        } else if (*p == '/' && p[1] == '/') {
+            while (*p && *p != '\n') p++;
+        } else if (*p == '\'') {
+            p++;
+            while (*p && *p != '\'' && *p != '\n') p++;
+            if (*p) p++;
+        } else {
+            return p;
+        }
+    }
+}
+
+/* `PNode = ^TNode;`: whether the declarations from here on have a `TNode = ...`, up to the next routine or statement. */
+static bool typeIsDeclaredLater(const Parser *parser, const char *plain) {
+    const char *p = parser->lexer->text + parser->lexer->pos;
+    int depth = parser->record_depth;
+    int parens = 0;
+    bool in_types = true;
+    bool starts = false; /* a declaration may begin here */
+    while (*(p = skipToWord(p))) {
+        if (!isalpha((unsigned char)*p) && *p != '_') {
+            if (*p == '(') parens++;
+            else if (*p == ')' && parens > 0) parens--;
+            else if (*p == ';' && depth == 0 && parens == 0) starts = true;
+            p++;
+            continue;
+        }
+        char word[MAX_SYMBOL_LENGTH];
+        size_t length = 0;
+        for (; isalnum((unsigned char)*p) || *p == '_'; p++) {
+            if (length + 1 < sizeof(word)) word[length++] = (char)tolower((unsigned char)*p);
+        }
+        word[length] = '\0';
+        if (strcmp(word, "end") == 0) {
+            if (depth-- <= 0) return false;
+        } else if (starts && (strcmp(word, "procedure") == 0 || strcmp(word, "function") == 0 || strcmp(word, "begin") == 0 ||
+                              strcmp(word, "implementation") == 0)) {
+            return false;
+        } else if (starts && (strcmp(word, "var") == 0 || strcmp(word, "const") == 0 || strcmp(word, "label") == 0 ||
+                              strcmp(word, "type") == 0)) {
+            in_types = strcmp(word, "type") == 0;
+            continue;
+        } else if (strcmp(word, "record") == 0 || (!starts && strcmp(word, "interface") == 0)) {
+            depth++;
+        } else if (starts && in_types && strcmp(word, plain) == 0 && *skipToWord(p) == '=') {
+            return true;
+        }
+        starts = false;
+    }
+    return false;
+}
+
+/* The T of `^T`, which may be declared after it. */
+static void announceType(Parser *parser, Token *token) {
+    if (!parser->file || !parser->in_type_section || !token || token->type != TOKEN_IDENTIFIER) return;
+    if (token->display && strchr(token->display, '.')) return;
+    const char *plain = pscalPlainName(token->value);
+    const Name *known = parser->routine_depth > 0 ? NULL : findName(parser->file, plain);
+    for (int i = gLocalNameCount - 1; !known && i >= 0 && gLocalNames[i].parser == parser &&
+                                      gLocalNames[i].depth == parser->routine_depth; i--) {
+        if (strcmp(gLocalNames[i].name.plain, plain) == 0) known = &gLocalNames[i].name;
+    }
+    if (!known && typeIsDeclaredLater(parser, plain)) declareName(parser, token, NAMES_TYPE);
+}
+
+static void noteEnumType(Parser *parser, const char *internal, AST *type) {
+    Name *name = enumTypeOf(type) ? nameHere(parser, pscalPlainName(internal)) : NULL;
+    if (name && strcmp(name->internal, internal) == 0) name->is_enum = true;
+}
+
+/* `unit` counts most among those this file uses. */
+static void addUse(PascalFile *file, PascalFile *unit) {
+    for (int i = 0; i < file->use_count; i++) {
+        if (file->uses[i] != unit) continue;
+        memmove(&file->uses[i], &file->uses[i + 1], sizeof(*file->uses) * (size_t)(file->use_count - i - 1));
+        file->uses[file->use_count - 1] = unit;
+        return;
+    }
+    if (file->use_count == file->use_capacity) {
+        int capacity = file->use_capacity ? file->use_capacity * 2 : 8;
+        PascalFile **grown = realloc(file->uses, sizeof(*grown) * (size_t)capacity);
+        if (!grown) pascalParseStop();
+        file->uses = grown;
+        file->use_capacity = capacity;
+    }
+    file->uses[file->use_count++] = unit;
+}
+
+static PascalFile *newFile(const char *used_as) {
+    PascalFile *file = roomFor(sizeof(*file));
+    file->used_as = used_as ? pscalInternName(used_as) : NULL;
+    file->next = gFiles;
+    gFiles = file;
+    return file;
+}
+
+/* The units' trees stay until the program is done with: what the compiler pools from a unit points into it, as an array
+ * constant's element type or a typed nil pointer's base type. */
+void pascalFreeUnitAsts(void) {
+    while (gFiles) {
+        PascalFile *file = gFiles;
+        gFiles = file->next;
+        for (int i = 0; i < NAME_BUCKETS; i++) {
+            while (file->names[i]) {
+                Name *name = file->names[i];
+                file->names[i] = name->next;
+                free(name);
+            }
+        }
+        if (file->unit) freeAST(file->unit);
+        free(file->uses);
+        free(file->source);
+        free(file);
+    }
+    gFileBeingRead = NULL;
+    free(gLocalNames);
+    gLocalNames = NULL;
+    gLocalNameCount = gLocalNameCapacity = 0;
+    gLocalNameSerial = 0;
+}
+
+void startParser(Parser *parser, Lexer *lexer, const char *text, List *dependency_paths) {
+    memset(parser, 0, sizeof(*parser));
+    initLexer(lexer, text);
+    parser->lexer = lexer;
+    parser->dependency_paths = dependency_paths;
+    parser->prev_token_type = TOKEN_UNKNOWN;
+    parser->current_token = getNextToken(lexer);
 }
 
 void eatInternal(Parser *parser, TokenType type) {
@@ -1109,7 +1470,7 @@ void eatInternal(Parser *parser, TokenType type) {
             tokenToFree->type != TOKEN_SEMICOLON) {
             parser->current_token->type = TOKEN_IDENTIFIER;
         }
-        applyLocalTypeRename(parser, parser->current_token, tokenToFree->type);
+        nameCurrentToken(parser, tokenToFree->type);
         if (tokenToFree) {
             freeToken(tokenToFree);
         }
@@ -1591,6 +1952,7 @@ static Token *parseQualifiedRoutineName(Parser *parser, const char *missingNameE
         eat(parser, partType);
     }
 
+    if (!strchr(qualified->value, '.')) declareName(parser, qualified, NAMES_VALUE);
     return qualified;
 }
 
@@ -1615,8 +1977,10 @@ static AST *parseInterfaceMethod(Parser *parser, bool isFunction) {
 
     AST *routine = newASTNode(isFunction ? AST_FUNCTION_DECL : AST_PROCEDURE_DECL, copiedName);
     routine->is_forward_decl = true;
+    usePlainName(routine->token);
     freeToken(copiedName);
 
+    enterRoutine(parser);
     AST *params = NULL;
     if (parser->current_token && parser->current_token->type == TOKEN_LPAREN) {
         eat(parser, TOKEN_LPAREN);
@@ -1656,6 +2020,7 @@ static AST *parseInterfaceMethod(Parser *parser, bool isFunction) {
     } else {
         setTypeAST(routine, TYPE_VOID);
     }
+    leaveRoutine(parser);
 
     if (!parser->current_token || parser->current_token->type != TOKEN_SEMICOLON) {
         errorParser(parser, "Expected ';' after routine declaration");
@@ -1667,8 +2032,7 @@ static AST *parseInterfaceMethod(Parser *parser, bool isFunction) {
     while (parser->current_token) {
         TokenType t = parser->current_token->type;
         if (t == TOKEN_IDENTIFIER) {
-            if (parser->current_token->value &&
-                strcasecmp(parser->current_token->value, "virtual") == 0) {
+            if (tokenMatchesKeyword(parser->current_token, "virtual")) {
                 routine->is_virtual = true;
             } else {
                 break;
@@ -1705,6 +2069,7 @@ static AST *parseRecordFieldDecl(Parser *parser) {
         }
 
         AST *varNode = newASTNode(AST_VARIABLE, parser->current_token);
+        usePlainName(varNode->token);
         eat(parser, parser->current_token->type);
         addChild(fieldDecl, varNode);
 
@@ -1739,7 +2104,7 @@ static AST *parseRecordEmbeddedBase(Parser *parser, AST *recordNode) {
         return NULL;
     }
 
-    if (strcasecmp(parser->current_token->value, "inherit") != 0) {
+    if (!tokenMatchesKeyword(parser->current_token, "inherit")) {
         return NULL;
     }
 
@@ -1927,9 +2292,9 @@ static void recordDuplicateMembers(AST *rec) {
             const char *name = v->token->value;
             for (int k = 0; k < count; k++) {
                 if (strcasecmp(names[k], name) == 0) {
-                    fprintf(stderr, "L%d: Duplicate identifier '%s' in a record: L%d already declares a field or "
+                    fprintf(stderr, "%s: Duplicate identifier '%s' in a record: L%d already declares a field or "
                                     "method of that name (names do not differ by case).\n",
-                            v->token->line, name, lines[k]);
+                            pscalLineName(v->token->line), pscalPlainName(name), lines[k]);
                     pascal_parser_error_count++;
                     return;
                 }
@@ -1965,8 +2330,7 @@ static bool parseRecordMembers(Parser *parser, AST *recordNode, TokenType termin
             continue;
         }
 
-        if (parser->current_token->value &&
-            strcasecmp(parser->current_token->value, "inherit") == 0) {
+        if (tokenMatchesKeyword(parser->current_token, "inherit")) {
             Token *lookahead = peekToken(parser);
             bool hasEmbeddedBase = lookahead &&
                                    lookahead->type != TOKEN_COLON &&
@@ -2157,259 +2521,306 @@ static AST *parseInterfaceType(Parser *parser) {
 
     return node;
 }
-/* The units this compilation has already loaded, by lower-case name. A unit
- * the program and one of its units both use (SysUtils, typically) is loaded
- * once: loading it again declared each of its routines a second time. */
-static PSCAL_THREAD_LOCAL List *gPascalLoadedUnits = NULL;
-
-/* Each loaded unit's AST, kept until the program is done with
- * (pascalFreeUnitAsts). What the compiler pools from a unit points into it: an
- * array constant's element type (`const S: array[0..1] of string = (...)` in
- * SysUtils), a typed nil pointer's base type. Freed right after the unit was
- * compiled, those pointers dangled, and saving the bytecode with an array's
- * element type read freed memory (2026-12-14). */
-static PSCAL_THREAD_LOCAL AST **gPascalUnitAsts = NULL;
-static PSCAL_THREAD_LOCAL int gPascalUnitAstCount = 0;
-static PSCAL_THREAD_LOCAL int gPascalUnitAstCapacity = 0;
-
-static void pascalKeepUnitAst(AST *unit) {
-    if (gPascalUnitAstCount == gPascalUnitAstCapacity) {
-        int cap = gPascalUnitAstCapacity ? gPascalUnitAstCapacity * 2 : 8;
-        AST **grown = (AST **)realloc(gPascalUnitAsts, sizeof(AST *) * (size_t)cap);
-        if (!grown) {
-            /* Leak it rather than free it under the pointers into it. */
-            return;
-        }
-        gPascalUnitAsts = grown;
-        gPascalUnitAstCapacity = cap;
-    }
-    gPascalUnitAsts[gPascalUnitAstCount++] = unit;
-}
-
-void pascalFreeUnitAsts(void) {
-    for (int i = 0; i < gPascalUnitAstCount; i++) {
-        freeAST(gPascalUnitAsts[i]);
-    }
-    free(gPascalUnitAsts);
-    gPascalUnitAsts = NULL;
-    gPascalUnitAstCount = 0;
-    gPascalUnitAstCapacity = 0;
-}
-
-static void pascalResetLoadedUnits(void) {
-    if (gPascalLoadedUnits) {
-        freeList(gPascalLoadedUnits);
-        gPascalLoadedUnits = NULL;
-    }
-    /* A previous compilation on this thread that ended early (an error) left
-     * its units here; nothing points into them now. */
+/* Before a program is read. An earlier one on this thread that ended with an error left its files; nothing points into
+ * them now. */
+static void startCompilation(Parser *program) {
     pascalFreeUnitAsts();
+    pascalForgetAbsoluteVariables();
+    gToldOfMissingUnits = false;
+    gPascalUsesSysUtils = false;
+    program->file = newFile(NULL);
+    program->file->text = program->lexer->text;
+    gFileBeingRead = program->file;
 }
 
-/* True if the unit was loaded already; otherwise records it as loaded. */
-static bool pascalUnitAlreadyLoaded(const char *lower_name) {
-    if (!gPascalLoadedUnits) {
-        gPascalLoadedUnits = createList();
+/* The unit `unit` can't be read before the interface of `other` has been: it uses it there, or uses a unit there that does. */
+static bool interfaceNeeds(PascalFile *unit, const PascalFile *other, int steps) {
+    if (unit == other) return true;
+    if (unit->stage >= UNIT_HAS_INTERFACE || steps > MAX_UNIT_DEPTH) return false;
+    for (int i = 0; i < unit->use_count; i++) {
+        if (interfaceNeeds(unit->uses[i], other, steps + 1)) return true;
     }
-    for (int i = 0; i < listSize(gPascalLoadedUnits); i++) {
-        if (strcmp(listGet(gPascalLoadedUnits, i), lower_name) == 0) {
-            return true;
-        }
-    }
-    listAppend(gPascalLoadedUnits, (char *)lower_name);
     return false;
 }
 
-/* A unit's uses clause: before its interface (PSCAL's own units), or right
- * after `interface` or `implementation` (Free Pascal's). Each unit named is
- * parsed, compiled and linked; the clause joins the unit's children. */
-static void parseUnitUsesClause(Parser *parser_for_this_unit, int recursion_depth,
-                                BytecodeChunk *chunk, AST *unit_node) {
-    AST *uses_clause = NULL;
-    List *unit_list_for_this_unit = NULL;
-    if (parser_for_this_unit->current_token && parser_for_this_unit->current_token->type == TOKEN_USES) {
-        eat(parser_for_this_unit, TOKEN_USES);
-        uses_clause = newASTNode(AST_USES_CLAUSE, NULL);
-        unit_list_for_this_unit = createList();
-        while (parser_for_this_unit->current_token &&
-               parser_for_this_unit->current_token->type == TOKEN_IDENTIFIER) {
-            // ... (logic to parse unit names into list) ...
-            char* temp_unit_name = parseUsesUnitName(parser_for_this_unit);
-            listAppend(unit_list_for_this_unit, temp_unit_name);
-            free(temp_unit_name);
-            if (parser_for_this_unit->current_token &&
-                parser_for_this_unit->current_token->type == TOKEN_COMMA) {
-                eat(parser_for_this_unit, TOKEN_COMMA);
-            } else if (parser_for_this_unit->current_token &&
-                       parser_for_this_unit->current_token->type == TOKEN_SEMICOLON) {
-                Token *lookahead = peekToken(parser_for_this_unit);
-                bool continue_after_semicolon = lookahead &&
-                                                lookahead->type == TOKEN_IDENTIFIER;
-                if (lookahead) {
-                    freeToken(lookahead);
-                }
-                if (continue_after_semicolon) {
-                    eat(parser_for_this_unit, TOKEN_SEMICOLON);
-                    continue;
-                }
-                break;
-            } else {
-                break;
-            }
-        }
-        if (listSize(unit_list_for_this_unit) == 0) {
-            if (parser_for_this_unit->current_token &&
-                parser_for_this_unit->current_token->type == TOKEN_SEMICOLON) {
-                eat(parser_for_this_unit, TOKEN_SEMICOLON);
-            } else if (!(parser_for_this_unit->current_token &&
-                         (parser_for_this_unit->current_token->type == TOKEN_CONST ||
-                          parser_for_this_unit->current_token->type == TOKEN_TYPE ||
-                          parser_for_this_unit->current_token->type == TOKEN_VAR ||
-                          parser_for_this_unit->current_token->type == TOKEN_BEGIN ||
-                          parser_for_this_unit->current_token->type == TOKEN_PROCEDURE ||
-                          parser_for_this_unit->current_token->type == TOKEN_FUNCTION ||
-                          parser_for_this_unit->current_token->type == TOKEN_IMPLEMENTATION))) {
-                eat(parser_for_this_unit, TOKEN_SEMICOLON);
-            }
-            freeAST(uses_clause);
-            uses_clause = NULL;
-            freeList(unit_list_for_this_unit);
-            unit_list_for_this_unit = NULL;
-        } else {
-            eat(parser_for_this_unit, TOKEN_SEMICOLON);
-            uses_clause->unit_list = unit_list_for_this_unit;
-        
-            for (int i = 0; i < listSize(unit_list_for_this_unit); i++) {
-            char *nested_unit_name = listGet(unit_list_for_this_unit, i);
-            if (nested_unit_name && strcasecmp(nested_unit_name, "sysutils") == 0) gPascalUsesSysUtils = true;
-
-            char lower_nested_name[MAX_SYMBOL_LENGTH];
-            strncpy(lower_nested_name, nested_unit_name, MAX_SYMBOL_LENGTH - 1);
-            lower_nested_name[MAX_SYMBOL_LENGTH - 1] = '\0';
-            for (int k = 0; lower_nested_name[k]; k++) {
-                lower_nested_name[k] = tolower((unsigned char)lower_nested_name[k]);
-            }
-
-            char *nested_unit_path = findUnitFile(lower_nested_name);
-            if (nested_unit_path && pascalUnitAlreadyLoaded(lower_nested_name)) {
-                free(nested_unit_path);
-                continue;
-            }
-            if (!nested_unit_path) {
-                if (!isUnitDocumented(lower_nested_name)) {
-                    fprintf(stderr, "Warning: unit '%s' not found. Skipping.\n", nested_unit_name);
-                }
-                continue; // skip missing unit regardless
-            }
-
-            appendDependencyPath(parser_for_this_unit, nested_unit_path);
-
-            char *unit_source_buffer = readUnitFile(nested_unit_path);
-            unit_source_buffer = expandUnitIncludes(unit_source_buffer, nested_unit_path, parser_for_this_unit);
-            free(nested_unit_path);
-
-            {
-                char *conditioned = preprocessPascalDirectives(unit_source_buffer);
-                if (conditioned) {
-                    free(unit_source_buffer);
-                    unit_source_buffer = conditioned;
-                }
-            }
-            Lexer nested_lexer;
-            initLexer(&nested_lexer, unit_source_buffer);
-            Parser nested_parser_instance;
-            nested_parser_instance.lexer = &nested_lexer;
-            nested_parser_instance.current_token = getNextToken(&nested_lexer);
-            nested_parser_instance.dependency_paths = parser_for_this_unit->dependency_paths;
-            nested_parser_instance.current_unit_name_context = NULL;
-            nested_parser_instance.routine_depth = 0;
-            nested_parser_instance.current_routine = NULL;
-            nested_parser_instance.open_scope_count = 0;
-            nested_parser_instance.top_declarations[0] = nested_parser_instance.top_declarations[1] = NULL;
-            nested_parser_instance.prev_token_type = TOKEN_UNKNOWN;
-            nested_parser_instance.prev_token_line = 0;
-            nested_parser_instance.prev_token_column = 0;
-            
-            // --- MODIFICATION: Pass the chunk recursively ---
-            AST *parsed_nested_unit_ast = unitParser(&nested_parser_instance, recursion_depth + 1, nested_unit_name, chunk);
-
-            if (nested_parser_instance.current_token) freeToken(nested_parser_instance.current_token);
-            if (unit_source_buffer) free(unit_source_buffer);
-
-            if (parsed_nested_unit_ast) {
-                // Annotate first so the compiler has accurate type info
-                annotateTypes(parsed_nested_unit_ast, NULL, parsed_nested_unit_ast);
-                pascalLowerUnit(parsed_nested_unit_ast);
-                annotateTypes(parsed_nested_unit_ast, NULL, parsed_nested_unit_ast);
-                // Compile the unit's implementation before linking so routines
-                // receive bytecode addresses that aliases can reference.
-                compileUnitImplementation(parsed_nested_unit_ast, chunk);
-                // Now link the unit which will insert globals and create
-                // unqualified aliases to the compiled routines.
-                linkUnit(parsed_nested_unit_ast, recursion_depth + 1);
-                // Kept until the program ends: its constants point into it.
-                pascalKeepUnitAst(parsed_nested_unit_ast);
-            }
-        }
-        }
+/* `unit` can't be read on: one it uses has no interface yet or, once its own interface is there, waits for one that
+ * hasn't. */
+static bool isUnitBlocked(const PascalFile *unit, int steps) {
+    for (int i = 0; i < unit->use_count; i++) {
+        const PascalFile *used = unit->uses[i];
+        if (used->stage < UNIT_HAS_INTERFACE) return true;
+        if (unit->stage >= UNIT_HAS_INTERFACE && used->waits && steps < MAX_UNIT_DEPTH && isUnitBlocked(used, steps + 1)) return true;
     }
-    if(uses_clause) addChild(unit_node, uses_clause);
+    return false;
 }
 
-AST *unitParser(Parser *parser_for_this_unit, int recursion_depth, const char* unit_name_being_parsed, BytecodeChunk* chunk) {
-    if (recursion_depth > MAX_UNIT_DEPTH) {
+static bool usesWaitingUnit(const PascalFile *unit) {
+    for (int i = 0; unit->stage >= UNIT_HAS_INTERFACE && i < unit->use_count; i++) {
+        if (unit->uses[i]->waits) return true;
+    }
+    return false;
+}
+
+static void readUnit(PascalFile *unit, BytecodeChunk *chunk);
+
+/* An interface is there: the units that waited for it go on, in the order in which they began to wait. One that uses
+ * another of them comes after it, so that the variables and statements of both run in that order. */
+static void continueWaitingUnits(BytecodeChunk *chunk) {
+    for (;;) {
+        PascalFile *next = NULL;
+        bool next_uses_waiting = false;
+        for (PascalFile *file = gFiles; file; file = file->next) {
+            if (!file->waits || isUnitBlocked(file, 0)) continue;
+            bool uses_waiting = usesWaitingUnit(file);
+            if (next && (uses_waiting != next_uses_waiting ? uses_waiting : file->waits > next->waits)) continue;
+            next = file;
+            next_uses_waiting = uses_waiting;
+        }
+        if (!next) return;
+        next->waits = 0;
+        readUnit(next, chunk);
+    }
+}
+
+static void unitWaits(PascalFile *unit) {
+    unsigned last = 0;
+    for (const PascalFile *file = gFiles; file; file = file->next) {
+        if (file->waits > last) last = file->waits;
+    }
+    unit->waits = last + 1;
+}
+
+/* PSCAL's units with something the compiler itself calls: they come first, so that no other unit has their names. */
+static bool isCompilersUnit(const char *name) {
+    return strcasecmp(name, "sysutils") == 0 || strcasecmp(name, "classes") == 0 || strcasecmp(name, "typinfo") == 0;
+}
+
+/* A unit without a file. Much of what a Free Pascal program takes from its units is built in, so this is no error. */
+static void reportMissingUnit(const char *unit_name) {
+    /* What every program has, Free Pascal's choices of thread, memory and string manager, and Crt's name on a Mac. */
+    static const char *const kBuiltIn[] = { "system", "cthreads", "cmem", "cwstring", "crtmac" };
+    char *own_units = findUnitFile("sysutils");
+    if (!own_units) {
+        if (gToldOfMissingUnits) return;
+        gToldOfMissingUnits = true;
+        char *folders = pascalUnitFolders(unit_name);
+        fprintf(stderr, "Warning: unit '%s' not found, nor any other of PSCAL's own units. Looked in:\n%s"
+                        "  Set PASCAL_LIB_DIR to the folder that has them.\n", unit_name, folders ? folders : "");
+        free(folders);
+        return;
+    }
+    free(own_units);
+    for (size_t i = 0; i < sizeof(kBuiltIn) / sizeof(kBuiltIn[0]); i++) {
+        if (strcasecmp(unit_name, kBuiltIn[i]) == 0) return;
+    }
+    fprintf(stderr, "Warning: unit '%s' not found; skipped (its routines may be built in).\n", unit_name);
+}
+
+/* Reads, compiles and links a unit that this file uses, or as much of it as can be now. */
+static void loadUnit(Parser *user, const char *unit_name, bool implicit, BytecodeChunk *chunk) {
+    PascalFile *file = user->file;
+    char name[MAX_SYMBOL_LENGTH];
+    snprintf(name, sizeof(name), "%s", unit_name);
+    toLowerString(name);
+    if (!implicit && strcmp(name, "sysutils") == 0) gPascalUsesSysUtils = true;
+
+    PascalFile *unit = NULL;
+    for (PascalFile *known = gFiles; known && !unit; known = known->next) {
+        if (known->is_unit && strcmp(known->used_as, name) == 0) unit = known;
+    }
+    if (unit == file) return;
+    if (unit) {
+        if (file->is_unit && file->stage < UNIT_HAS_INTERFACE && interfaceNeeds(unit, file, 0)) {
+            char message[MAX_SYMBOL_LENGTH * 2 + 160];
+            snprintf(message, sizeof(message),
+                     "the interfaces of '%s' and '%s' need each other; one of the units has to use the other behind IMPLEMENTATION",
+                     unit->name ? unit->name : name, file->name);
+            errorParserHere(user, message);
+        }
+        addUse(file, unit);
+        return;
+    }
+
+    char *path = findUnitFile(name);
+    if (!path) {
+        reportMissingUnit(unit_name);
+        return;
+    }
+    if (file->depth >= MAX_UNIT_DEPTH) {
         char message[96];
         snprintf(message, sizeof(message), "units use one another more than %d deep", MAX_UNIT_DEPTH);
-        errorParserHere(parser_for_this_unit, message);
+        errorParserHere(user, message);
     }
-    refuseDeepNesting(parser_for_this_unit);
-    parser_for_this_unit->current_routine = NULL;
+    refuseDeepNesting(user);
+    appendDependencyPath(user, path);
+    unit = newFile(name);
+    unit->is_unit = true;
+    unit->path = pscalInternName(path);
+    unit->depth = file->depth + 1;
+    unit->source = expandUnitIncludes(readUnitFile(path), path, user);
+    free(path);
+    char *conditioned = preprocessPascalDirectives(unit->source);
+    if (conditioned) {
+        free(unit->source);
+        unit->source = conditioned;
+    }
+    unit->text = unit->source;
+    addUse(file, unit);
+    PascalSwitches outer = pscalLexerExchangeSwitches(pscalLexerDefaultSwitches());
+    startParser(&unit->parser, &unit->lexer, unit->source, user->dependency_paths);
+    unit->parser.file = unit;
+    unit->switches = pscalLexerExchangeSwitches(outer);
+    readUnit(unit, chunk);
+}
 
-    Token* unit_keyword_token_copy = copyToken(parser_for_this_unit->current_token);
-    eat(parser_for_this_unit, TOKEN_UNIT);
-    
-    Token *unit_name_token_original = parser_for_this_unit->current_token;
-    if (!tokenIsIdentifierLike(unit_name_token_original)) { /* error */ }
-    
-    Token *unit_name_token_copy_for_ast = copyToken(unit_name_token_original);
-    AST *unit_node = newASTNode(AST_UNIT, unit_name_token_copy_for_ast);
-    freeToken(unit_name_token_copy_for_ast);
-    freeToken(unit_keyword_token_copy);
+/* `uses a, b;`, and the units it names; NULL when there is none. */
+static AST *usesClause(Parser *parser, BytecodeChunk *chunk) {
+    if (!parser->current_token || parser->current_token->type != TOKEN_USES) return NULL;
+    eat(parser, TOKEN_USES);
+    List *names = createList();
+    while (parser->current_token && parser->current_token->type == TOKEN_IDENTIFIER) {
+        char *name = parseUsesUnitName(parser);
+        listAppend(names, name);
+        free(name);
+        if (parser->current_token && parser->current_token->type == TOKEN_COMMA) {
+            eat(parser, TOKEN_COMMA);
+        } else if (parser->current_token && parser->current_token->type == TOKEN_SEMICOLON) {
+            /* `uses a; b;` */
+            Token *next = peekToken(parser);
+            bool another = next && next->type == TOKEN_IDENTIFIER;
+            if (next) freeToken(next);
+            if (!another) break;
+            eat(parser, TOKEN_SEMICOLON);
+        } else {
+            break;
+        }
+    }
+    int count = listSize(names);
+    if (count == 0) {
+        TokenType next = parser->current_token ? parser->current_token->type : TOKEN_EOF;
+        if (next != TOKEN_CONST && next != TOKEN_TYPE && next != TOKEN_VAR && next != TOKEN_BEGIN && next != TOKEN_PROCEDURE &&
+            next != TOKEN_FUNCTION && next != TOKEN_IMPLEMENTATION) {
+            eat(parser, TOKEN_SEMICOLON);
+        }
+        freeList(names);
+        return NULL;
+    }
+    eat(parser, TOKEN_SEMICOLON);
+    AST *clause = newASTNode(AST_USES_CLAUSE, NULL);
+    clause->unit_list = names;
 
-    char *lower_unit_name_ctx = strdup(unit_name_token_original->value);
-    toLowerString(lower_unit_name_ctx);
-    parser_for_this_unit->current_unit_name_context = lower_unit_name_ctx;
+    PascalFile *file = parser->file;
+    for (int i = 0; i < count; i++) {
+        if (isCompilersUnit(listGet(names, i))) loadUnit(parser, listGet(names, i), false, chunk);
+    }
+    for (int i = 0; i < count; i++) {
+        if (!isCompilersUnit(listGet(names, i))) loadUnit(parser, listGet(names, i), false, chunk);
+    }
+    /* What a name means goes by the order in the clause. */
+    for (int i = 0; i < count; i++) {
+        for (int k = 0; k < file->use_count; k++) {
+            if (strcasecmp(file->uses[k]->used_as, listGet(names, i)) != 0) continue;
+            addUse(file, file->uses[k]);
+            break;
+        }
+    }
+    return clause;
+}
 
-    eat(parser_for_this_unit, TOKEN_IDENTIFIER);
-    eat(parser_for_this_unit, TOKEN_SEMICOLON);
+static void readUnitStart(PascalFile *unit, BytecodeChunk *chunk) {
+    Parser *parser = &unit->parser;
+    eat(parser, TOKEN_UNIT);
+    if (!currentTokenIsIdentifierLike(parser)) errorParser(parser, "Expected the unit's name after UNIT");
+    unit->unit = newASTNode(AST_UNIT, parser->current_token);
+    char name[MAX_SYMBOL_LENGTH];
+    snprintf(name, sizeof(name), "%s", parser->current_token->value);
+    toLowerString(name);
+    unit->name = pscalInternName(name);
+    parser->current_unit_name_context = unit->name;
+    compilerSetCurrentUnitName(unit->name);
+    eat(parser, TOKEN_IDENTIFIER);
+    eat(parser, TOKEN_SEMICOLON);
+    /* PSCAL's own units have theirs in front of the interface, Free Pascal's in it. */
+    AST *uses = usesClause(parser, chunk);
+    if (uses) addChild(unit->unit, uses);
+    eat(parser, TOKEN_INTERFACE);
+    uses = usesClause(parser, chunk);
+    if (uses) addChild(unit->unit, uses);
+    unit->stage = UNIT_HAS_USES;
+}
 
-    parseUnitUsesClause(parser_for_this_unit, recursion_depth, chunk, unit_node);
+/* What the interface declares, ready for units whose code comes before this one's. */
+static void linkInterface(PascalFile *unit, BytecodeChunk *chunk) {
+    annotateTypes(unit->unit, NULL, unit->unit);
+    compileUnitInterface(unit->unit, chunk);
+    linkUnit(unit->unit, unit->depth);
+    unit->linked = true;
+}
 
-    eat(parser_for_this_unit, TOKEN_INTERFACE);
-    parseUnitUsesClause(parser_for_this_unit, recursion_depth, chunk, unit_node);
-    AST *interface_decls = declarations(parser_for_this_unit, true);
-    setLeft(unit_node, interface_decls);
-    
-    Symbol *unitSymTable = buildUnitSymbolTable(interface_decls);
-    unit_node->symbol_table = unitSymTable;
+static void readUnitInterface(PascalFile *unit, BytecodeChunk *chunk) {
+    Parser *parser = &unit->parser;
+    parser->in_interface = true;
+    setLeft(unit->unit, declarations(parser, true));
+    parser->in_interface = false;
+    unit->unit->symbol_table = buildUnitSymbolTable(unit->unit->left);
+    pascalShareAbsoluteVariables(unit->unit->left);
+    unit->stage = UNIT_HAS_INTERFACE;
+    eat(parser, TOKEN_IMPLEMENTATION);
+    bool needed = parser->current_token && parser->current_token->type == TOKEN_USES;
+    for (const PascalFile *file = gFiles; file && !needed; file = file->next) needed = file->waits != 0;
+    if (needed) linkInterface(unit, chunk);
+    continueWaitingUnits(chunk);
+    AST *uses = usesClause(parser, chunk);
+    if (uses) addChild(unit->unit, uses);
+}
 
-    eat(parser_for_this_unit, TOKEN_IMPLEMENTATION);
-    parseUnitUsesClause(parser_for_this_unit, recursion_depth, chunk, unit_node);
-    AST *impl_decls = declarations(parser_for_this_unit, false);
-    setExtra(unit_node, impl_decls);
-    
-    if (parser_for_this_unit->current_token && parser_for_this_unit->current_token->type == TOKEN_BEGIN) {
-        AST *init_block = compoundStatement(parser_for_this_unit);
-        setRight(unit_node, init_block);
-        eat(parser_for_this_unit, TOKEN_PERIOD);
+static void readUnitImplementation(PascalFile *unit, BytecodeChunk *chunk) {
+    Parser *parser = &unit->parser;
+    setExtra(unit->unit, declarations(parser, false));
+    if (parser->current_token && parser->current_token->type == TOKEN_BEGIN) {
+        setRight(unit->unit, compoundStatement(parser));
     } else {
-        eat(parser_for_this_unit, TOKEN_END);
-        eat(parser_for_this_unit, TOKEN_PERIOD);
+        eat(parser, TOKEN_END);
     }
+    eat(parser, TOKEN_PERIOD);
+    if (parser->current_token) freeToken(parser->current_token);
+    parser->current_token = NULL;
+    parser->current_unit_name_context = NULL;
+    unit->text = NULL;
+    free(unit->source);
+    unit->source = NULL;
 
-    parser_for_this_unit->current_unit_name_context = NULL;
-    free(lower_unit_name_ctx);
-    return unit_node;
+    // Annotate first so the compiler has accurate type info
+    pascalNameFields(unit->unit);
+    annotateTypes(unit->unit, NULL, unit->unit);
+    pascalLowerUnit(unit->unit);
+    annotateTypes(unit->unit, NULL, unit->unit);
+    // The routines get their addresses here, which the names linkUnit enters refer to.
+    if (!unit->linked) compileUnitInterface(unit->unit, chunk);
+    compileUnitImplementation(unit->unit, chunk);
+    linkUnit(unit->unit, unit->depth);
+    unit->stage = UNIT_IS_DONE;
+}
+
+/* Reads on from where the unit stopped, to its end or to where it has to wait. */
+static void readUnit(PascalFile *unit, BytecodeChunk *chunk) {
+    PascalFile *outer = gFileBeingRead;
+    PascalSwitches outer_switches = pscalLexerExchangeSwitches(unit->switches);
+    const char *outer_name = compilerCurrentUnitName();
+    gFileBeingRead = unit;
+    compilerSetCurrentUnitName(unit->name);
+    if (unit->stage == UNIT_STARTS) {
+        readUnitStart(unit, chunk);
+        if (isUnitBlocked(unit, 0)) unitWaits(unit);
+    }
+    if (!unit->waits && unit->stage == UNIT_HAS_USES) {
+        readUnitInterface(unit, chunk);
+        if (isUnitBlocked(unit, 0) || usesWaitingUnit(unit)) unitWaits(unit);
+    }
+    if (!unit->waits && unit->stage == UNIT_HAS_INTERFACE) readUnitImplementation(unit, chunk);
+    unit->switches = pscalLexerExchangeSwitches(outer_switches);
+    compilerSetCurrentUnitName(outer_name);
+    gFileBeingRead = outer;
 }
 
 // Where the current token starts. The lexer has already scanned past it, so its
@@ -2427,14 +2838,18 @@ static void currentTokenPosition(Parser *parser, int *line, int *column) {
     }
 }
 
+static void beginErrorMessage(int line, int column) {
+    fprintf(stderr, "Parser error at %s: ", pscalPlaceName(line, column));
+}
+
 void errorParser(Parser *parser, const char *msg) {
     if (astTooDeepLine(NULL)) {
         errorParserHere(parser, PSCAL_NESTED_TOO_DEEPLY);
     }
     int line, column;
     currentTokenPosition(parser, &line, &column);
-    fprintf(stderr, "Parser error at line %d, column %d: %s (found token: %s)\n",
-            line, column, msg,
+    beginErrorMessage(line, column);
+    fprintf(stderr, "%s (found token: %s)\n", msg,
             parser->current_token ? tokenTypeToString(parser->current_token->type) : "EOF");
     pascal_parser_error_count++;
     pascalParseStop();
@@ -2447,7 +2862,8 @@ static void errorParserAt(int line, int column, const char *msg) {
         // What else seems wrong comes from what there was no room to look into.
         msg = PSCAL_NESTED_TOO_DEEPLY;
     }
-    fprintf(stderr, "Parser error at line %d, column %d: %s\n", line, column, msg);
+    beginErrorMessage(line, column);
+    fprintf(stderr, "%s\n", msg);
     pascal_parser_error_count++;
     pascalParseStop();
 }
@@ -2478,7 +2894,7 @@ static void errorOrphanElse(Parser *parser) {
                  "';' before 'else' is not allowed. hint: in Pascal ';' separates "
                  "statements, so this one ends the 'if' and leaves the 'else' on "
                  "line %d with nothing to attach to -- remove the ';'.",
-                 parser->current_token->line);
+                 pscalPlainLine(parser->current_token->line));
         errorParserAt(parser->prev_token_line, parser->prev_token_column, error_msg);
     } else {
         errorParserHere(parser, "'else' without a matching 'if ... then'.");
@@ -2516,19 +2932,20 @@ void addProcedure(Parser *parser, AST *proc_decl_ast_original, const char* unit_
     // and unit qualification is handled by lookup.
     // You will need to implement proper name construction here.
 
-    char *proc_name_original = proc_decl_ast_original->token->value;
+    const char *proc_name_original = proc_decl_ast_original->token->value;
+    const char *plain_name = pscalPlainName(proc_name_original);
 
-    if (isBuiltin(proc_name_original) && pascalIsStandardRoutineName(proc_name_original)) {
+    if (isBuiltin(plain_name) && pascalIsStandardRoutineName(plain_name)) {
         bool suppress_override_warning = false;
         if (parser && parser->lexer) {
-            suppress_override_warning = lexerConsumeOverrideBuiltinDirective(parser->lexer, proc_name_original);
+            suppress_override_warning = lexerConsumeOverrideBuiltinDirective(parser->lexer, plain_name);
         }
         if (!suppress_override_warning) {
         const char* kind = (proc_decl_ast_original->type == AST_FUNCTION_DECL) ?
                            "function" : "procedure";
         fprintf(stderr,
                 "Warning: user-defined %s '%s' overrides builtin of the same name.\n",
-                kind, proc_name_original);
+                kind, plain_name);
         }
     }
 
@@ -2596,8 +3013,8 @@ void addProcedure(Parser *parser, AST *proc_decl_ast_original, const char* unit_
         int firstLine = (existing_sym->type_def && existing_sym->type_def->token)
                             ? existing_sym->type_def->token->line : 0;
         const char *kind = (proc_decl_ast_original->type == AST_FUNCTION_DECL) ? "function" : "procedure";
-        fprintf(stderr, "L%d: Duplicate %s '%s', already declared at L%d.\n",
-                line, kind, proc_name_original, firstLine);
+        fprintf(stderr, "%s: Duplicate %s '%s', already declared at L%d.\n",
+                pscalLineName(line), kind, plain_name, firstLine);
         pascal_parser_error_count++;
         free(name_for_table);
         return;
@@ -2662,7 +3079,7 @@ void addProcedure(Parser *parser, AST *proc_decl_ast_original, const char* unit_
     // Store a DEEP COPY of the AST declaration node
     sym->type_def = copyAST(proc_decl_ast_original);
     if (!sym->type_def && proc_decl_ast_original) { // If copyAST failed but original AST existed
-        fprintf(stderr, "Critical Error: copyAST failed for procedure '%s'. Heap corruption likely.\n", sym->name);
+        fprintf(stderr, "Critical Error: copyAST failed for procedure '%s'. Heap corruption likely.\n", pscalPlainName(sym->name));
         if (sym->name) free(sym->name);
         free(sym);
         pascalParseStop();
@@ -2691,11 +3108,12 @@ void addProcedure(Parser *parser, AST *proc_decl_ast_original, const char* unit_
         }
     }
 
-    // Perform a local type annotation pass on the copied AST so that
-    // downstream compiler stages can rely on accurate var_type
-    // information.  This is especially important for nested routines
-    // that capture variables from outer scopes (upvalues).
-    annotateTypes(sym->type_def, NULL, sym->type_def);
+    // The types of what a call needs. What the body's names mean is known
+    // when the whole program is read, and nothing takes the copy's body.
+    for (int i = 0; i < sym->type_def->child_count; i++) {
+        annotateTypes(sym->type_def->children[i], sym->type_def, sym->type_def);
+    }
+    if (sym->type_def->type == AST_FUNCTION_DECL) annotateTypes(sym->type_def->right, sym->type_def, sym->type_def);
 
     // Determine the symbol's type based on the original AST declaration node's var_type
     if (proc_decl_ast_original->type == AST_FUNCTION_DECL) {
@@ -2707,7 +3125,7 @@ void addProcedure(Parser *parser, AST *proc_decl_ast_original, const char* unit_
             // This case means registerBuiltinFunction set dummy->var_type to VOID for an AST_FUNCTION_DECL,
             // or it was corrupted. This implies an issue in registerBuiltinFunction's setup or heap corruption.
             fprintf(stderr, "Warning: Function '%s' (AST type: %s) has an effective VOID return type based on its declaration's var_type. Check registerBuiltinFunction setup.\n",
-                    sym->name, astTypeToString(proc_decl_ast_original->type));
+                    pscalPlainName(sym->name), astTypeToString(proc_decl_ast_original->type));
             sym->type = TYPE_VOID; // Fallback, but this indicates a setup problem.
         }
     } else { // AST_PROCEDURE_DECL
@@ -2771,7 +3189,8 @@ static bool pascalWordInSource(const char *text, const char *word) {
     return false;
 }
 
-static bool pascalSourceNeedsSysUtils(Parser *parser, List *unit_list) {
+/* The program names a routine of SysUtils, and may not say that it uses the unit. */
+static bool pascalSourceNeedsSysUtils(Parser *parser) {
     static const char *const names[] = {
         "strtoint", "strtoint64", "strtointdef", "strtoint64def", "strtofloat", "strtofloatdef",
         "trystrtoint", "trystrtoint64", "trystrtofloat", "floattostr",
@@ -2787,12 +3206,6 @@ static bool pascalSourceNeedsSysUtils(Parser *parser, List *unit_list) {
         "lastdelimiter", "isnan", "isinfinity", "ispositiveinfinity", "isnegativeinfinity"
     };
     if (!parser || !parser->lexer || !parser->lexer->text) return false;
-    if (unit_list) {
-        for (int i = 0; i < listSize(unit_list); i++) {
-            const char *used = listGet(unit_list, i);
-            if (used && strcasecmp(used, "sysutils") == 0) return false;
-        }
-    }
     for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
         if (pascalWordInSource(parser->lexer->text, names[i])) return true;
     }
@@ -2808,9 +3221,6 @@ static bool pascalSourceNeedsSysUtils(Parser *parser, List *unit_list) {
     return false;
 }
 
-/* Loads one unit a program uses: finds its file, parses it, compiles it and
- * links its names in. `implicit` is for SysUtils loaded because the program
- * names one of its routines without a uses clause. */
 /* A unit name in a uses clause: an identifier, or Free Pascal's dotted
  * form (Generics.Collections, System.SysUtils). Returns a malloc'd name.
  * Units built on classes and generics, which PSCAL Pascal does not have,
@@ -2819,7 +3229,7 @@ static char *parseUsesUnitName(Parser *parser) {
     int line = 0, column = 0;
     currentTokenPosition(parser, &line, &column);
     char name[MAX_SYMBOL_LENGTH * 2];
-    snprintf(name, sizeof(name), "%s", parser->current_token->value);
+    snprintf(name, sizeof(name), "%s", pscalPlainName(parser->current_token->value));
     eat(parser, TOKEN_IDENTIFIER);
     while (parser->current_token && parser->current_token->type == TOKEN_PERIOD) {
         Token *next = peekToken(parser);
@@ -2839,7 +3249,7 @@ static char *parseUsesUnitName(Parser *parser) {
             char msg[MAX_SYMBOL_LENGTH * 2 + 128];
             snprintf(msg, sizeof(msg),
                      "unit '%s' is not available: it is built on classes and generics, which PSCAL Pascal does not have",
-                     name);
+                     pscalPlainName(name));
             errorParserAt(line, column, msg);
         }
     }
@@ -2849,87 +3259,6 @@ static char *parseUsesUnitName(Parser *parser) {
         return strdup(name + 7);
     }
     return strdup(name);
-}
-
-static void pascalLoadProgramUnit(Parser *main_parser, const char *unit_name, BytecodeChunk *chunk, bool implicit) {
-    if (!implicit && unit_name && strcasecmp(unit_name, "sysutils") == 0) gPascalUsesSysUtils = true;
-    
-    char lower_used_unit_name[MAX_SYMBOL_LENGTH];
-    strncpy(lower_used_unit_name, unit_name, MAX_SYMBOL_LENGTH - 1);
-    lower_used_unit_name[MAX_SYMBOL_LENGTH - 1] = '\0';
-    for(int k=0; lower_used_unit_name[k]; k++) {
-        lower_used_unit_name[k] = tolower((unsigned char)lower_used_unit_name[k]);
-    }
-
-    char *unit_file_path = findUnitFile(lower_used_unit_name);
-    if (unit_file_path && pascalUnitAlreadyLoaded(lower_used_unit_name)) {
-        free(unit_file_path);
-        return;
-    }
-    if (!unit_file_path) {
-        /* A unit there is no file for is not an error: most of what a
-         * Free Pascal program takes from SysUtils, StrUtils or Math is built
-         * in. Say so once, unless the unit is one known to be built in. */
-        static const char *const builtInUnits[] = { "strutils", "math", "dateutils", "types", "system", "classes",
-                                                     /* Free Pascal's choices of thread, memory and string manager. */
-                                                     "cthreads", "cmem", "cwstring" };
-        bool builtIn = isUnitDocumented(lower_used_unit_name);
-        for (size_t b = 0; !builtIn && b < sizeof(builtInUnits) / sizeof(builtInUnits[0]); b++) {
-            builtIn = strcmp(lower_used_unit_name, builtInUnits[b]) == 0;
-        }
-        if (!implicit && !builtIn) {
-            fprintf(stderr, "Warning: unit '%s' not found; skipped (its routines may be built in).\n", unit_name);
-        }
-        return;
-    }
-
-    appendDependencyPath(main_parser, unit_file_path);
-
-    char* unit_source_buffer = readUnitFile(unit_file_path);
-    unit_source_buffer = expandUnitIncludes(unit_source_buffer, unit_file_path, main_parser);
-    free(unit_file_path);
-
-    {
-        char *conditioned = preprocessPascalDirectives(unit_source_buffer);
-        if (conditioned) {
-            free(unit_source_buffer);
-            unit_source_buffer = conditioned;
-        }
-    }
-    Lexer nested_lexer;
-    initLexer(&nested_lexer, unit_source_buffer);
-    Parser nested_parser_instance;
-    nested_parser_instance.lexer = &nested_lexer;
-    nested_parser_instance.current_token = getNextToken(&nested_lexer);
-    nested_parser_instance.dependency_paths = main_parser->dependency_paths;
-    nested_parser_instance.current_unit_name_context = NULL;
-    nested_parser_instance.routine_depth = 0;
-    nested_parser_instance.current_routine = NULL;
-    nested_parser_instance.open_scope_count = 0;
-    nested_parser_instance.top_declarations[0] = nested_parser_instance.top_declarations[1] = NULL;
-    nested_parser_instance.prev_token_type = TOKEN_UNKNOWN;
-    nested_parser_instance.prev_token_line = 0;
-    nested_parser_instance.prev_token_column = 0;
-
-    // --- MODIFICATION: Pass the chunk recursively ---
-    AST *parsed_unit_ast = unitParser(&nested_parser_instance, 1, lower_used_unit_name, chunk);
-    
-    if (nested_parser_instance.current_token) freeToken(nested_parser_instance.current_token);
-    if (unit_source_buffer) free(unit_source_buffer);
-
-    if (parsed_unit_ast) {
-        // Perform type annotation so the compiler knows symbol types
-        annotateTypes(parsed_unit_ast, NULL, parsed_unit_ast);
-        pascalLowerUnit(parsed_unit_ast);
-        annotateTypes(parsed_unit_ast, NULL, parsed_unit_ast);
-        // Compile the unit's implementation to assign bytecode addresses
-        // to its routines before we create aliases via linkUnit.
-        compileUnitImplementation(parsed_unit_ast, chunk);
-        // Link afterwards to pull in globals and set up aliases.
-        linkUnit(parsed_unit_ast, 1);
-        // Kept until the program ends: its constants point into it.
-        pascalKeepUnitAst(parsed_unit_ast);
-    }
 }
 
 static AST *buildProgramASTAfterHeader(Parser *main_parser, BytecodeChunk* chunk,
@@ -2956,9 +3285,7 @@ AST *buildProgramAST(Parser *main_parser, BytecodeChunk* chunk) {
 static AST *buildProgram(Parser *main_parser, BytecodeChunk* chunk) {
     gJoinIsName = false;
     gSpawnIsName = false;
-    pascalResetLoadedUnits();
-    main_parser->current_unit_name_context = NULL;
-    main_parser->current_routine = NULL;
+    startCompilation(main_parser);
     resetCompilerConstants();
     /* The `program Name;` header is optional, as in Free Pascal and Turbo
      * Pascal: a file may start with uses, declarations or begin. */
@@ -2982,6 +3309,7 @@ static AST *buildProgram(Parser *main_parser, BytecodeChunk* chunk) {
     eat(main_parser, TOKEN_IDENTIFIER);
 
     AST *prog_name_node = newASTNode(AST_VARIABLE, progNameCopied);
+    main_parser->file->name = pscalInternName(progNameCopied->value);
     freeToken(progNameCopied); // newASTNode makes its own copy
 
     if (main_parser->current_token && main_parser->current_token->type == TOKEN_LPAREN) {
@@ -3022,80 +3350,16 @@ static AST *buildProgram(Parser *main_parser, BytecodeChunk* chunk) {
  * of copiedProgToken and prog_name_node. */
 static AST *buildProgramASTAfterHeader(Parser *main_parser, BytecodeChunk* chunk,
                                       Token *copiedProgToken, AST *prog_name_node) {
-    AST *uses_clause = NULL;
-    List *unit_list = NULL;
-    gPascalUsesSysUtils = false;
-
-    if (main_parser->current_token && main_parser->current_token->type == TOKEN_USES) {
-        eat(main_parser, TOKEN_USES);
-        uses_clause = newASTNode(AST_USES_CLAUSE, NULL);
-        unit_list = createList();
-
-        while (main_parser->current_token &&
-               main_parser->current_token->type == TOKEN_IDENTIFIER) {
-            char* temp_unit_name_original_case = parseUsesUnitName(main_parser);
-            if (!temp_unit_name_original_case) { /* Malloc error */ }
-
-            listAppend(unit_list, temp_unit_name_original_case);
-            free(temp_unit_name_original_case);
-
-            if (main_parser->current_token &&
-                main_parser->current_token->type == TOKEN_COMMA) {
-                eat(main_parser, TOKEN_COMMA);
-            } else if (main_parser->current_token &&
-                       main_parser->current_token->type == TOKEN_SEMICOLON) {
-                Token *lookahead = peekToken(main_parser);
-                bool continue_after_semicolon = lookahead &&
-                                                lookahead->type == TOKEN_IDENTIFIER;
-                if (lookahead) {
-                    freeToken(lookahead);
-                }
-                if (continue_after_semicolon) {
-                    eat(main_parser, TOKEN_SEMICOLON);
-                    continue;
-                }
-                break;
-            } else {
-                break;
-            }
-        }
-        if (listSize(unit_list) == 0) {
-            if (main_parser->current_token &&
-                main_parser->current_token->type == TOKEN_SEMICOLON) {
-                eat(main_parser, TOKEN_SEMICOLON);
-            } else if (!(main_parser->current_token &&
-                         (main_parser->current_token->type == TOKEN_CONST ||
-                          main_parser->current_token->type == TOKEN_TYPE ||
-                          main_parser->current_token->type == TOKEN_VAR ||
-                          main_parser->current_token->type == TOKEN_BEGIN ||
-                          main_parser->current_token->type == TOKEN_PROCEDURE ||
-                          main_parser->current_token->type == TOKEN_FUNCTION))) {
-                eat(main_parser, TOKEN_SEMICOLON);
-            }
-            freeAST(uses_clause);
-            uses_clause = NULL;
-            freeList(unit_list);
-            unit_list = NULL;
-        } else {
-            eat(main_parser, TOKEN_SEMICOLON);
-
-            if (uses_clause) {
-                uses_clause->unit_list = unit_list;
-            }
-
-            if (unit_list) {
-                for (int i = 0; i < listSize(unit_list); i++) {
-                pascalLoadProgramUnit(main_parser, listGet(unit_list, i), chunk, false);
-            }
-            }
-        }
-    }
-
     /* PSCAL has most of SysUtils built in, so programs leave the uses clause
      * out. The conversions that raise are written in Pascal, in the unit:
-     * load it when the program names one and did not ask for it. */
-    if (pascalSourceNeedsSysUtils(main_parser, unit_list)) {
-        pascalLoadProgramUnit(main_parser, "SysUtils", chunk, true);
+     * load it when the program names one, whether or not it asks for it. */
+    if (pascalSourceNeedsSysUtils(main_parser)) loadUnit(main_parser, "SysUtils", true, chunk);
+    AST *uses_clause = usesClause(main_parser, chunk);
+    for (const PascalFile *file = gFiles; file; file = file->next) {
+        if (!file->waits) continue;
+        char message[MAX_SYMBOL_LENGTH + 64];
+        snprintf(message, sizeof(message), "unit '%s' waits for a unit that waits for it", file->used_as);
+        errorParserHere(main_parser, message);
     }
 
     AST *block_node = block(main_parser);
@@ -3354,6 +3618,53 @@ static bool tokenTerminatesStatement(TokenType type) {
     }
 }
 
+/* How a forward or interface declaration, or its record, has the routine `name`; NULL for one that is new. */
+static AST *earlierHeader(Parser *parser, const char *name) {
+    char key[MAX_SYMBOL_LENGTH * 2 + 2];
+    Symbol *symbol = NULL;
+    if (parser->current_unit_name_context) {
+        snprintf(key, sizeof(key), "%s.%s", parser->current_unit_name_context, name);
+        toLowerString(key);
+        symbol = hashTableLookup(current_procedure_table, key);
+    }
+    if (!symbol) {
+        snprintf(key, sizeof(key), "%s", name);
+        toLowerString(key);
+        symbol = hashTableLookup(current_procedure_table, key);
+    }
+    if (!symbol || symbol->is_alias || symbol->is_defined || !symbol->type_def || symbol->type_def == (AST *)0x1) return NULL;
+    return symbol->type_def;
+}
+
+/* `function Area;` may head the body of a routine whose parameters and result an earlier declaration names. */
+static bool takeEarlierHeader(Parser *parser, AST *routine) {
+    AST *header = earlierHeader(parser, routine->token->value);
+    if (!header || header->type != routine->type) return false;
+    for (int i = 0; i < header->child_count; i++) {
+        AST *parameter = copyAST(header->children[i]);
+        if (!parameter) pascalParseStop();
+        if (parameter->left) { /* its default value stays with the header */
+            freeAST(parameter->left);
+            parameter->left = NULL;
+        }
+        for (int k = 0; parser->file && k < parameter->child_count; k++) {
+            Token *token = parameter->children[k] ? parameter->children[k]->token : NULL;
+            if (!token || !token->value) continue;
+            /* As if it stood here. */
+            usePlainName(token);
+            const Name *name = nameHere(parser, token->value);
+            if (name) nameToken(token, name->internal);
+            declareName(parser, token, NAMES_VALUE);
+        }
+        addChild(routine, parameter);
+    }
+    if (routine->type == AST_FUNCTION_DECL && header->right) {
+        setRight(routine, copyAST(header->right));
+        routine->var_type = header->var_type;
+    }
+    return true;
+}
+
 AST *procedureDeclaration(Parser *parser, bool in_interface) {
     eat(parser, TOKEN_PROCEDURE);
     Token *copiedProcNameToken = parseQualifiedRoutineName(parser, "Expected procedure name after PROCEDURE");
@@ -3362,6 +3673,7 @@ AST *procedureDeclaration(Parser *parser, bool in_interface) {
     }
     AST *node = newASTNode(AST_PROCEDURE_DECL, copiedProcNameToken);
     node->is_forward_decl = in_interface;
+    enterRoutine(parser);
     // freeToken(copiedProcNameToken); // Already handled if newASTNode copies
 
     // *** ADD DIAGNOSTIC PRINT HERE ***
@@ -3394,7 +3706,7 @@ AST *procedureDeclaration(Parser *parser, bool in_interface) {
              eat(parser, TOKEN_RPAREN);
         } else {
              char err_msg[128];
-             snprintf(err_msg, sizeof(err_msg), "Expected ')' to close parameter list for procedure '%s', got %s", node->token->value, parser->current_token ? tokenTypeToString(parser->current_token->type) : "EOF");
+             snprintf(err_msg, sizeof(err_msg), "Expected ')' to close parameter list for procedure '%s', got %s", pscalPlainName(node->token->value), parser->current_token ? tokenTypeToString(parser->current_token->type) : "EOF");
              errorParserHere(parser, err_msg);
              // If errorParser() could return (e.g., if EXIT_FAILURE_HANDLER is suppressed),
              // the following cleanup would be executed.
@@ -3429,6 +3741,8 @@ AST *procedureDeclaration(Parser *parser, bool in_interface) {
         freeAST(params);
     }
 
+    if (!in_interface && node->child_count == 0) takeEarlierHeader(parser, node);
+
     HashTable *outer_table = current_procedure_table;
     HashTable *my_table = NULL;
 
@@ -3459,7 +3773,6 @@ AST *procedureDeclaration(Parser *parser, bool in_interface) {
         my_table = pushProcedureTable();
         AST *saved_routine = parser->current_routine;
         parser->current_routine = node;
-        parser->routine_depth++;
         int outer_constants = compilerConstantsEnterRoutine();
         AST *local_declarations = declarations(parser, false);
         AST *blockNode = newASTNode(AST_BLOCK, NULL);
@@ -3469,11 +3782,11 @@ AST *procedureDeclaration(Parser *parser, bool in_interface) {
         AST *compound_body = compoundStatement(parser);
         addChild(blockNode, compound_body);
         compilerConstantsLeaveRoutine(outer_constants);
-        parser->routine_depth--;
         parser->current_routine = saved_routine;
         node->symbol_table = (Symbol*)my_table;
         popProcedureTable(false);
     }
+    leaveRoutine(parser);
     addProcedure(parser, node, parser->current_unit_name_context, outer_table);
     if (copiedProcNameToken)
         freeToken(copiedProcNameToken);
@@ -3627,6 +3940,16 @@ static bool pascalNameWrittenInSource(const char *text, const char *name) {
     return false;
 }
 
+/* A typed constant that the program changes; a unit's may be changed by a file that uses it. */
+static bool constantIsWritten(Parser *parser, const char *name) {
+    const char *plain = pscalPlainName(name);
+    if (!parser->in_interface) return parser->lexer && pascalNameWrittenInSource(parser->lexer->text, plain);
+    for (const PascalFile *file = gFiles; file; file = file->next) {
+        if (pascalNameWrittenInSource(file->text, plain)) return true;
+    }
+    return false;
+}
+
 AST *constDeclaration(Parser *parser) {
 #ifdef DEBUG
     if (parser && parser->current_token) {
@@ -3686,13 +4009,15 @@ AST *constDeclaration(Parser *parser) {
         return NULL;
     }
 
+    /* Not before its value has been read: `const Max = Max - 1` has the outer one in it. */
+    declareName(parser, cn, NAMES_VALUE);
+
     if (type_node && (pascalInitHoldsRecord(val_node) || val_node->type == AST_SET ||
                       type_node->var_type == TYPE_SET ||
                       /* const P: PChar = 'text' points at its text: storage,
                        * as a pointer constant is in Free Pascal. */
                       type_node->var_type == TYPE_POINTER ||
-                      (!parser->current_routine && parser->lexer &&
-                       pascalNameWrittenInSource(parser->lexer->text, cn->value)))) {
+                      (!parser->current_routine && constantIsWritten(parser, cn->value)))) {
         /* A typed constant of a record type (or an array of records) or of a
          * set type is, as in Free Pascal, a variable with an initial value.
          * So is a typed constant outside a routine that the program writes:
@@ -3716,7 +4041,7 @@ AST *constDeclaration(Parser *parser) {
         return var_decl;
     }
 
-    Value const_eval_result = evaluateConstantDeclaration(val_node, type_node ? type_node->var_type : TYPE_UNKNOWN);
+    Value const_eval_result = evaluateTypedConstant(val_node, type_node);
 
     // BUG WAS HERE: Do NOT freeToken(cn) here. It is used below.
 
@@ -3737,9 +4062,15 @@ AST *constDeclaration(Parser *parser) {
         }
     }
 
-    if (VALUE_TYPE(const_eval_result) != TYPE_VOID && VALUE_TYPE(const_eval_result) != TYPE_UNKNOWN) {
+    if (type_node && type_node->var_type == TYPE_ARRAY && isPascalStringType(VALUE_TYPE(const_eval_result))) {
+        /* `K: array[1..4] of Char = 'wxyz'` is no string: the compiler makes the array. */
+    } else if (VALUE_TYPE(const_eval_result) != TYPE_VOID && VALUE_TYPE(const_eval_result) != TYPE_UNKNOWN) {
         // Use cn->value and cn->line, as 'cn' is still valid.
         addCompilerConstant(cn->value, &const_eval_result, cn->line);
+        /* An Extended takes more digits from it. A routine's own constant is found in the routine. */
+        if (!type_node && !parser->current_routine && isRealType(VALUE_TYPE(const_eval_result))) {
+            setCompilerConstantText(cn->value, val_node);
+        }
 #ifdef DEBUG
         Value* check_val = findCompilerConstant(cn->value);
         if (check_val) {
@@ -3821,8 +4152,7 @@ AST *typeSpecifier(Parser *parser, int allowAnonymous) {
      * array, set or file out in memory, never a value: the type is the one
      * that follows. */
     if (tokenTypeIsIdentifierLike(initialTokenType) && initialToken->value &&
-        (strcasecmp(initialToken->value, "packed") == 0 ||
-         strcasecmp(initialToken->value, "bitpacked") == 0) &&
+        (tokenMatchesKeyword(initialToken, "packed") || tokenMatchesKeyword(initialToken, "bitpacked")) &&
         !lookupType(initialToken->value)) {
         Token *nextTok = peekToken(parser);
         bool layoutOnly = nextTok && (nextTok->type == TOKEN_RECORD || nextTok->type == TOKEN_ARRAY ||
@@ -3831,7 +4161,7 @@ AST *typeSpecifier(Parser *parser, int allowAnonymous) {
                                        strcasecmp(nextTok->value, "file") == 0));
         if (nextTok) freeToken(nextTok);
         if (layoutOnly) {
-            bool bitpacked = strcasecmp(initialToken->value, "bitpacked") == 0;
+            bool bitpacked = tokenMatchesKeyword(initialToken, "bitpacked");
             int packedLine = initialToken->line;   /* eat frees the token */
             eat(parser, initialTokenType);
             AST *packedType = typeSpecifier(parser, allowAnonymous);
@@ -4017,7 +4347,10 @@ AST *typeSpecifier(Parser *parser, int allowAnonymous) {
         eat(parser, TOKEN_RECORD); // Consume the RECORD keyword itself
         int recordSlotCursor = 0;
 
-        if (!parseRecordMembers(parser, node, TOKEN_END, &recordSlotCursor)) {
+        parser->record_depth++;
+        bool members_read = parseRecordMembers(parser, node, TOKEN_END, &recordSlotCursor);
+        parser->record_depth--;
+        if (!members_read) {
             freeAST(node);
             return NULL;
         }
@@ -4348,9 +4681,16 @@ AST *typeSpecifier(Parser *parser, int allowAnonymous) {
             // Parse optional fixed length
             if (parser->current_token && parser->current_token->type == TOKEN_LBRACKET) {
                  eat(parser, TOKEN_LBRACKET);
+                 int line, column;
+                 currentTokenPosition(parser, &line, &column);
                  AST *lengthNode = expression(parser);
-                 if(!lengthNode || lengthNode->type == AST_NOOP) { errorParser(parser,"Bad string len expression"); free(typeNameCopy); freeAST(node); return NULL;}
-                 if (!parser->current_token || parser->current_token->type != TOKEN_RBRACKET) { errorParser(parser,"Expected ] after string length"); free(typeNameCopy); freeAST(node); freeAST(lengthNode); return NULL;}
+                 if (!parser->current_token || parser->current_token->type != TOKEN_RBRACKET) errorParser(parser, "Expected ] after string length");
+                 // The number itself: a constant's name may mean something else where the type is looked at later.
+                 Value length = evaluateCompileTimeValue(lengthNode);
+                 if (!isIntegerFamilyType(VALUE_TYPE(length)) || AS_INTEGER(length) < 1 || AS_INTEGER(length) > 255 || !becomeLiteral(lengthNode, &length)) {
+                     errorParserAt(line, column, "the length of a string must be a constant from 1 to 255");
+                 }
+                 freeValue(&length);
                  eat(parser, TOKEN_RBRACKET);
                  setRight(node, lengthNode);
             } else if (shortString) {
@@ -4395,7 +4735,7 @@ AST *typeSpecifier(Parser *parser, int allowAnonymous) {
                     char err_msg[160];
                     snprintf(err_msg, sizeof(err_msg),
                              "'%s' types are not supported: PSCAL Pascal has no classes or objects (a record can have methods)",
-                             typeNameCopy);
+                             pscalPlainName(typeNameCopy));
                     free(typeNameCopy);
                     errorParserHere(parser, err_msg);
                     return NULL;
@@ -4411,7 +4751,7 @@ AST *typeSpecifier(Parser *parser, int allowAnonymous) {
                         snprintf(err_msg, sizeof(err_msg), "Exception is not a type in PSCAL (it has no classes): "
                                  "in a handler copy E.Message or E.ClassName into a string and pass that");
                     else
-                        snprintf(err_msg, sizeof(err_msg), "Undefined type '%s'", typeNameCopy);
+                        snprintf(err_msg, sizeof(err_msg), "Undefined type '%s'", pscalPlainName(typeNameCopy));
                     errorParser(parser, err_msg);
                     free(typeNameCopy);
                     return NULL;
@@ -4460,6 +4800,7 @@ AST *parseEnumDefinition(Parser *parser, Token* enumTypeNameToken) {
              pascalParseStop();
         }
         // ---
+        declareName(parser, copiedValueToken, NAMES_TYPE);
 
         // Eat the ORIGINAL enum value token (e.g., "cred"); eatInternal frees it
         eat(parser, TOKEN_IDENTIFIER);
@@ -4521,7 +4862,7 @@ AST *typeDeclaration(Parser *parser) {
     }
     // ---
 
-    renameLocalTypeIfHiding(parser, copiedTypeNameToken);
+    declareName(parser, copiedTypeNameToken, NAMES_TYPE);
     // Now eat the ORIGINAL token; eatInternal will free it
     eat(parser, TOKEN_IDENTIFIER);
     if (parser->current_token && parser->current_token->type == TOKEN_LESS) {
@@ -4553,8 +4894,7 @@ AST *typeDeclaration(Parser *parser) {
          * known while the record is parsed. A field of the record's own type
          * is still refused (by the size check of the finished record). */
         if (parser->current_token && !lookupType(copiedTypeNameToken->value) &&
-            (parser->current_token->type == TOKEN_RECORD ||
-             (parser->current_token->value && strcasecmp(parser->current_token->value, "packed") == 0))) {
+            (parser->current_token->type == TOKEN_RECORD || tokenMatchesKeyword(parser->current_token, "packed"))) {
             reserveTypePlaceholder(copiedTypeNameToken->value, TYPE_RECORD);
         }
         // parse typeSpecifier as before
@@ -4571,7 +4911,7 @@ AST *typeDeclaration(Parser *parser) {
                 char msg[MAX_SYMBOL_LENGTH * 2 + 96];
                 const char *rn = copiedTypeNameToken->display ? copiedTypeNameToken->display : copiedTypeNameToken->value;
                 snprintf(msg, sizeof(msg), "record '%s' cannot contain a field of its own type; use a pointer (^%s)",
-                         rn, rn);
+                         pscalPlainName(rn), pscalPlainName(rn));
                 errorParser(parser, msg);
                 break;
             }
@@ -4580,7 +4920,7 @@ AST *typeDeclaration(Parser *parser) {
     setLeft(node, typeDefNode); // Link the actual type definition (enum, record, etc.)
     // Register the type using the value from the copied token
     insertType(copiedTypeNameToken->value, typeDefNode);
-    ownLocalPointerTargets(parser, copiedTypeNameToken->value, typeDefNode);
+    noteEnumType(parser, copiedTypeNameToken->value, typeDefNode);
     if (typeDefNode && typeDefNode->type == AST_RECORD_TYPE) {
         registerRecordMethods(parser, copiedTypeNameToken->value, typeDefNode);
     }
@@ -4627,6 +4967,7 @@ AST *varDeclaration(Parser *parser, bool isGlobal /* Not used here, but kept */)
     // 2. Parse the type specifier ONCE for the group
     AST *originalTypeNode = typeSpecifier(parser, 0);
     if (!originalTypeNode) { /* error handling */ freeAST(groupNode); return NULL; }
+    declareNames(parser, groupNode);
 
     /* `v: T absolute other`: v shares other's storage (semantic.c,
      * pasLowerAbsolute). A real-mode memory address ($40:$6C) has no
@@ -4757,6 +5098,7 @@ AST *functionDeclaration(Parser *parser, bool in_interface) {
 
     AST *node = newASTNode(AST_FUNCTION_DECL, copiedFuncNameToken);
     node->is_forward_decl = in_interface;
+    enterRoutine(parser);
     // newASTNode makes its own copy, so we can free copiedFuncNameToken after node creation
     // BUT we assign node->token to copiedFuncNameToken in newASTNode, so freeToken(copiedFuncNameToken)
     // at the end of this function is correct if newASTNode's copy is what's stored in node->token.
@@ -4779,7 +5121,7 @@ AST *functionDeclaration(Parser *parser, bool in_interface) {
         } else {
              char err_msg[128];
              snprintf(err_msg, sizeof(err_msg), "Expected ')' to close parameter list for function '%s', got %s",
-                      copiedFuncNameToken->value,
+                      pscalPlainName(copiedFuncNameToken->value),
                       parser->current_token ? tokenTypeToString(parser->current_token->type) : "EOF");
              errorParserHere(parser, err_msg);
              if(params) freeAST(params);
@@ -4814,16 +5156,19 @@ AST *functionDeclaration(Parser *parser, bool in_interface) {
             (parser->current_token && parser->current_token->value) ? parser->current_token->value : "NULL_VALUE");
     fflush(stderr);
 #endif
-    eat(parser, TOKEN_COLON); // Expects ':' for return type
-    
-    AST *returnType = typeSpecifier(parser, 0); // Parse the return type
-    if (!returnType || returnType->type == AST_NOOP) {
-        errorParser(parser, "Invalid return type for function");
-        if(node) freeAST(node); else if(copiedFuncNameToken) freeToken(copiedFuncNameToken);
-        return newASTNode(AST_NOOP, NULL);
+    bool header_ends = parser->current_token && parser->current_token->type == TOKEN_SEMICOLON;
+    if (!header_ends || in_interface || node->child_count > 0 || !takeEarlierHeader(parser, node)) {
+        eat(parser, TOKEN_COLON); // Expects ':' for return type
+
+        AST *returnType = typeSpecifier(parser, 0); // Parse the return type
+        if (!returnType || returnType->type == AST_NOOP) {
+            errorParser(parser, "Invalid return type for function");
+            if(node) freeAST(node); else if(copiedFuncNameToken) freeToken(copiedFuncNameToken);
+            return newASTNode(AST_NOOP, NULL);
+        }
+        setRight(node, returnType);         // Return type stored in 'right'
+        node->var_type = returnType->var_type; // Set the function's var_type to its return type
     }
-    setRight(node, returnType);         // Return type stored in 'right'
-    node->var_type = returnType->var_type; // Set the function's var_type to its return type
 
     // Handle implementation part (body) if not in an interface section
     HashTable *outer_table = current_procedure_table;
@@ -4857,7 +5202,6 @@ AST *functionDeclaration(Parser *parser, bool in_interface) {
         my_table = pushProcedureTable();
         AST *saved_routine = parser->current_routine;
         parser->current_routine = node;
-        parser->routine_depth++;
         int outer_constants = compilerConstantsEnterRoutine();
         AST *local_declarations = declarations(parser, false);
 
@@ -4868,11 +5212,11 @@ AST *functionDeclaration(Parser *parser, bool in_interface) {
         AST *compound_body = compoundStatement(parser);
         addChild(blockNode, compound_body);
         compilerConstantsLeaveRoutine(outer_constants);
-        parser->routine_depth--;
         parser->current_routine = saved_routine;
         node->symbol_table = (Symbol*)my_table;
         popProcedureTable(false);
     }
+    leaveRoutine(parser);
 
     addProcedure(parser, node, parser->current_unit_name_context, outer_table); // Registers the function
     
@@ -4956,6 +5300,7 @@ AST *paramList(Parser *parser) {
         }
         if (!originalTypeNode) { errorParser(parser, "Failed to parse type specifier in parameter list"); freeAST(group); freeAST(compound); return NULL; }
 
+        declareNames(parser, group);
         setTypeAST(group, originalTypeNode->var_type); // Optional: set type on temp group
 
         /* A default value, `x: Integer = 5`. It is a constant, it belongs to
@@ -4995,7 +5340,7 @@ AST *paramList(Parser *parser) {
             const char *pname = (group->child_count > 0 && group->children[0]->token &&
                                  group->children[0]->token->value) ? group->children[0]->token->value : "?";
             snprintf(msg, sizeof(msg),
-                     "Parameter '%s' needs a default value, because a parameter before it has one", pname);
+                     "Parameter '%s' needs a default value, because a parameter before it has one", pscalPlainName(pname));
             errorParser(parser, msg);
             freeAST(originalTypeNode); freeAST(group); freeAST(compound);
             return NULL;
@@ -5963,7 +6308,7 @@ AST *statement(Parser *parser) {
 
                 snprintf(error_msg, sizeof(error_msg),
                          "Expression starting with '%s' (type %s) cannot be used as a statement here (followed by '%s')",
-                         lval_desc,
+                         pscalPlainName(lval_desc),
                          astTypeToString(lval_or_proc_id->type),
                          tokenTypeToString(parser->current_token->type));
                 errorParser(parser, error_msg);
@@ -6469,6 +6814,7 @@ AST *forStatement(Parser *parser) {
             if (lvt) freeToken(lvt);
             return NULL;
         }
+        declareName(parser, lvt, NAMES_VALUE);
         eat(parser, TOKEN_IDENTIFIER);
         lvn = newASTNode(AST_VARIABLE, lvt);
     } else {
@@ -6734,7 +7080,7 @@ static AST *parseAnonymousSpawnProcedure(Parser *parser) {
         parser->open_scopes[literal_scope_at].decls = declarationsNode;
     }
     parser->current_routine = node;
-    parser->routine_depth++;
+    enterRoutine(parser);
     int outer_constants = compilerConstantsEnterRoutine();
 
     AST *local_declarations = declarations(parser, false);
@@ -6746,7 +7092,7 @@ static AST *parseAnonymousSpawnProcedure(Parser *parser) {
     addChild(blockNode, compound_body);
 
     compilerConstantsLeaveRoutine(outer_constants);
-    parser->routine_depth--;
+    leaveRoutine(parser);
     parser->current_routine = saved_routine;
     parser->open_scope_count--;
     node->symbol_table = (Symbol*)my_table;
@@ -6799,6 +7145,7 @@ static AST *parseAnonymousRoutineLiteral(Parser *parser) {
     }
     setTypeAST(node, isFunction ? TYPE_UNKNOWN : TYPE_VOID);
 
+    enterRoutine(parser);
     AST *params = NULL;
     if (parser->current_token && parser->current_token->type == TOKEN_LPAREN) {
         eat(parser, TOKEN_LPAREN);
@@ -6866,7 +7213,6 @@ static AST *parseAnonymousRoutineLiteral(Parser *parser) {
         parser->open_scopes[literal_scope_at].decls = declarationsNode;
     }
     parser->current_routine = node;
-    parser->routine_depth++;
     int outer_constants = compilerConstantsEnterRoutine();
 
     AST *local_declarations = declarations(parser, false);
@@ -6882,7 +7228,7 @@ static AST *parseAnonymousRoutineLiteral(Parser *parser) {
     addChild(blockNode, compound_body);
 
     compilerConstantsLeaveRoutine(outer_constants);
-    parser->routine_depth--;
+    leaveRoutine(parser);
     parser->current_routine = saved_routine;
     parser->open_scope_count--;
     node->symbol_table = (Symbol*)my_table;
@@ -7212,6 +7558,7 @@ static AST *parseRecordConstructor(Parser *parser) {
 
         TokenType fieldTokenType = parser->current_token->type;
         Token *fieldToken = copyToken(parser->current_token);
+        usePlainName(fieldToken);
         AST *fieldName = newASTNode(AST_VARIABLE, fieldToken);
         if (fieldToken) {
             freeToken(fieldToken);
@@ -7646,7 +7993,7 @@ AST *factor(Parser *parser) {
         #ifdef DEBUG
         if(dumpExec && node && node->token) { // Added NULL checks for node and node->token
             fprintf(stderr, "PARSER factor() AST_BOOLEAN: token=%s, node->i_val SET TO %d\n",
-                    node->token->value, node->i_val);
+                    pscalPlainName(node->token->value), node->i_val);
         } else if (dumpExec && node) {
              fprintf(stderr, "PARSER factor() AST_BOOLEAN: token=NULL_TOKEN_IN_NODE, node->i_val SET TO %d\n", node->i_val);
         }
@@ -7794,11 +8141,11 @@ AST *factor(Parser *parser) {
         }
         free(buffer);
         setTypeAST(node, literalType);
-        /* 'ab'.PadRight(5): a helper method on a literal of two or more
-         * characters (a one-character literal is a Char, which has none). */
-        if (!(parser->current_token && parser->current_token->type == TOKEN_PERIOD && bufferLen != 1)) {
-            return node; // <<< RETURN IMMEDIATELY
-        }
+        /* 'ab'.PadRight(5), '0123456789ABCDEF'[n]: a helper method on a literal of two or
+         * more characters, or one of them (a one-character literal is a Char, which has none). */
+        TokenType next = parser->current_token && bufferLen != 1 ? parser->current_token->type : TOKEN_EOF;
+        if (next == TOKEN_LBRACKET) return parsePostfixHelperTail(parser, node);
+        if (next != TOKEN_PERIOD) return node;
 
     } else if (initialTokenType == TOKEN_IDENTIFIER) {
         /* F.Field, F[i], F^ with F a function that takes no arguments: the
@@ -7847,24 +8194,6 @@ AST *factor(Parser *parser) {
              eat(parser, TOKEN_RPAREN); // Eat ')'
              pascalApplyDefaultArguments(parser, node);
 
-            // Builtin low/high should return the same type as their argument.
-            // Previously we only special-cased `char`, leaving other types as VOID,
-            // which later triggered "expects type INTEGER but got VOID" errors
-            // when low/high were used in expressions.  Infer the type from the
-            // provided type identifier so callers see the correct return type.
-            if (node->token && isBuiltin(node->token->value) && node->child_count == 1) {
-                if (strcasecmp(node->token->value, "low") == 0 ||
-                    strcasecmp(node->token->value, "high") == 0) {
-                    AST* arg0 = node->children[0];
-                    if (arg0 && arg0->type == AST_VARIABLE && arg0->token) {
-                        AST* typeDef = lookupType(arg0->token->value);
-                        if (typeDef) {
-                            if (typeDef->type == AST_TYPE_REFERENCE) typeDef = typeDef->right;
-                            setTypeAST(node, typeDef->var_type);
-                        }
-                    }
-                }
-            }
              // Type annotation will set the function's return type later
         }
         /* Ops[i](a, b), P^(x): a call through an element or a dereference
@@ -7914,6 +8243,7 @@ AST *factor(Parser *parser) {
                     #endif
 
                     node->type = AST_PROCEDURE_CALL;
+                    node->bare_name = true;
                     node->children = NULL;
                     node->child_count = 0;
                     node->child_capacity = 0;
@@ -7943,6 +8273,7 @@ AST *factor(Parser *parser) {
                         #endif
 
                         node->type = AST_PROCEDURE_CALL; // Change type to parameter-less call
+                        node->bare_name = true;
                         node->children = NULL;
                         node->child_count = 0;
                         node->child_capacity = 0;
@@ -7958,6 +8289,7 @@ AST *factor(Parser *parser) {
                         // Treat bare procedure identifiers in expression context as their address.
                         // This allows CreateThread(Worker) as a convenience for @Worker.
                         AST* addrNode = newASTNode(AST_ADDR_OF, NULL);
+                        addrNode->bare_name = true;
                         setLeft(addrNode, node); // Transfer ownership of variable node as child
                         setTypeAST(addrNode, TYPE_POINTER);
                         node = addrNode;
@@ -8207,6 +8539,8 @@ AST *parsePointerType(Parser *parser) {
         return NULL; // Indicate error
     }
 
+    announceType(parser, parser->current_token);
+
     // --- Create a temporary node representing the base type identifier ---
     // This is needed to look up the type definition later during annotation.
     // We use AST_VARIABLE temporarily, but it signifies a type name here.
@@ -8223,7 +8557,6 @@ AST *parsePointerType(Parser *parser) {
         if (lookedUpType) baseVt = lookedUpType->var_type;
     }
     setTypeAST(baseTypeNameNode, baseVt); // Set tentative base type
-    noteLocalPointerTarget(parser, baseTypeNameNode);
 
     eat(parser, parser->current_token->type); // Consume the base type identifier
 
@@ -8271,7 +8604,7 @@ static AST *parseTypeAssertionTarget(Parser *parser, TokenType keywordToken) {
     AST *resolvedType = typeNameCopy ? lookupType(typeNameCopy) : NULL;
     if (!resolvedType) {
         char message[160];
-        snprintf(message, sizeof(message), "Unknown type '%s' in type assertion", typeNameCopy ? typeNameCopy : "<anonymous>");
+        snprintf(message, sizeof(message), "Unknown type '%s' in type assertion", pscalPlainName(typeNameCopy ? typeNameCopy : "<anonymous>"));
         errorParser(parser, message);
         if (typeTokenCopy) freeToken(typeTokenCopy);
         if (typeNameCopy) free(typeNameCopy);

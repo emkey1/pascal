@@ -11,6 +11,7 @@
 static int isConst(AST* n, double* out, int* is_float) {
     if (!n) return 0;
     if (n->type == AST_NUMBER && n->token) {
+        if (n->var_type == TYPE_LONG_DOUBLE) return 0; /* the typing pass has folded these */
         if (n->var_type == TYPE_REAL || n->var_type == TYPE_FLOAT || n->token->type == TOKEN_REAL_CONST) {
             if (out) *out = strtod(n->token->value, NULL);
             /* 2: a Single (see the parser's literal typing), 1: a Double. */

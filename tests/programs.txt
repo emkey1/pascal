@@ -1,0 +1,4631 @@
+# Pascal programs and what they print; tools/programs.py says how to read and run this table.
+
+=== p1  a program's variables beside a unit's of the same names, exported and private
+--- ua.pas
+unit ua;
+interface
+var total: integer = 5;
+    name: string;
+procedure bump;
+procedure show;
+implementation
+var hidden: integer = 1;
+procedure bump; begin inc(total); inc(hidden) end;
+procedure show; begin writeln('ua ', total, ' ', hidden, ' ', name) end;
+begin
+  name := 'ua';
+end.
+--- p1.pas
+program p1; uses ua;
+var total, hidden: integer; name: string;
+begin
+  total := 1; hidden := 2; name := 'prog';
+  bump; show;
+  writeln(total, ' ', hidden, ' ', name, ' ', ua.total, ' ', ua.name);
+end.
+--- out
+ua 6 2 ua
+1 2 prog 6 ua
+
+=== p2  two units with the same names; the last one in USES wins
+--- ub.pas
+unit ub;
+interface
+var total: integer = 50;
+procedure showb;
+implementation
+var hidden: integer = 100;
+procedure showb; begin inc(hidden); inc(total); writeln('ub ', total, ' ', hidden) end;
+end.
+--- p2.pas
+program p2; uses ua, ub;
+begin
+  bump; show; showb; show;
+  writeln(total, ' ', ua.total, ' ', ub.total);
+end.
+--- out
+ua 6 2 ua
+ub 51 101
+ua 6 2 ua
+51 6 51
+
+=== p3  a unit's variables without its name
+--- p3.pas
+program p3; uses ua;
+begin
+  bump; show; inc(total); show; writeln(total, name);
+end.
+--- out
+ua 6 2 ua
+ua 7 2 ua
+7ua
+
+=== c1  constants, types and routines of the same names in two units
+--- ua.pas
+unit ua;
+interface
+const Size = 4;
+type TRec = record a: integer; end;
+var r: TRec;
+function getsize: integer;
+function hid: integer;
+procedure setr;
+implementation
+const Hidden = 11;
+type TPriv = record x, y: integer; end;
+function helper: integer; begin helper := 21 end;
+function getsize: integer; begin getsize := Size end;
+function hid: integer; var p: TPriv; begin p.x := 1; p.y := 2; hid := Hidden + helper + p.x + p.y end;
+procedure setr; begin r.a := 7 end;
+end.
+--- ub.pas
+unit ub;
+interface
+const Size = 8;
+type TRec = record b: string; end;
+var rb: TRec;
+function getsizeb: integer;
+function hidb: integer;
+procedure setb;
+implementation
+const Hidden = 100;
+type TPriv = record s: string; end;
+function helper: integer; begin helper := 200 end;
+function getsizeb: integer; begin getsizeb := Size end;
+function hidb: integer; var p: TPriv; begin p.s := 'abc'; hidb := Hidden + helper + length(p.s) end;
+procedure setb; begin rb.b := 'text' end;
+end.
+--- c1.pas
+program c1; uses ua, ub;
+begin
+  writeln(getsize, ' ', getsizeb, ' ', Size, ' ', ua.Size, ' ', ub.Size);
+  writeln(hid, ' ', hidb);
+  setr; setb; writeln(ua.r.a, ' ', ub.rb.b);
+end.
+--- out
+4 8 8 4 8
+35 303
+7 text
+
+=== c2  a program's constants and types beside a unit's
+--- c2.pas
+program c2; uses ua;
+const Size = 99; Hidden = 1000;
+type TRec = record z: char; end;
+var q: TRec;
+begin
+  q.z := 'Q';
+  writeln(Size, ' ', ua.Size, ' ', getsize, ' ', hid, ' ', q.z, ' ', Hidden);
+  setr; writeln(r.a);
+end.
+--- out
+99 4 4 35 Q 1000
+7
+
+=== i1  inline routines use their unit's private names, not the program's
+--- ui.pas
+unit ui;
+interface
+function next: integer; inline;
+function twice(n: integer): integer; inline;
+function viahelper: integer; inline;
+function big(a, b: integer): integer; inline;
+procedure add(n: integer); inline;
+function sum: integer;
+implementation
+const Step = 2;
+var count: integer = 0;
+function helper: integer; begin helper := 5 end;
+function next: integer; begin count := count + Step; next := count end;
+function twice(n: integer): integer; begin twice := n * 2 end;
+function viahelper: integer; begin viahelper := helper + 1 end;
+function big(a, b: integer): integer; begin big := max(a, b) end;
+procedure add(n: integer); begin count := count + n end;
+function sum: integer; begin sum := count end;
+end.
+--- i1.pas
+program i1; uses ui;
+var count: integer; 
+const Step = 1000;
+function helper: integer; begin helper := 777 end;
+function max(a, b: integer): integer; begin max := -1 end;
+procedure run;
+begin
+  count := 50;
+  writeln(next, ' ', next, ' ', count, ' ', twice(4), ' ', viahelper, ' ', helper, ' ', big(3, 9), ' ', max(3, 9));
+  add(10); writeln(sum, ' ', count);
+end;
+begin run; writeln(next, ' ', viahelper, ' ', big(1, 2)); end.
+--- out
+2 4 50 8 6 777 9 -1
+14 50
+16 6 2
+
+=== i2  inline routines of a unit
+--- i2.pas
+program i2; uses ui;
+procedure run;
+begin
+  writeln(next, ' ', next, ' ', twice(4), ' ', viahelper, ' ', big(3, 9));
+  add(10); writeln(sum);
+end;
+begin run; end.
+--- out
+2 4 8 6 9
+14
+
+=== n1  a unit that uses another, the same variable in both, the later one wins
+--- uc.pas
+unit uc;
+interface
+uses ua;
+var r: integer = 3;
+procedure showc;
+implementation
+procedure showc; begin setr; writeln('c ', r, ' ', ua.r.a) end;
+end.
+--- n1.pas
+program n1; uses ua, uc;
+begin showc; writeln(r, ' ', ua.r.a, ' ', uc.r) end.
+--- out
+c 3 7
+3 7 3
+
+=== n2  the same two in the other order
+--- n2.pas
+program n2; uses uc, ua;
+begin showc; writeln(r.a, ' ', ua.r.a, ' ', uc.r) end.
+--- out
+c 3 7
+7 7 3
+
+=== h1  a unit's private name is none of the program's
+--- h1.pas
+program h1; uses ub;
+begin writeln(Hidden) end.
+--- out
+--- messages
+L2: Undefined variable 'hidden'.
+Compilation failed with errors.
+--- exit 1
+
+=== l1  pointers, arrays, nested routines and WITH over a unit's variables
+--- ul.pas
+unit ul;
+interface
+type PNode = ^TNode; TNode = record v: integer; next: PNode end;
+var head: PNode = nil; names: array[1..3] of string = ('x', 'y', 'z'); n: integer = 0;
+    grid: array[0..1, 0..1] of integer;
+procedure push(v: integer);
+function total: integer;
+procedure loop;
+implementation
+var i: integer; f: text; cb: procedure(v: integer);
+procedure push(v: integer); var p: PNode; begin new(p); p^.v := v; p^.next := head; head := p; inc(n) end;
+function total: integer; var p: PNode; t: integer; begin t := 0; p := head; while p <> nil do begin t := t + p^.v;
+  p := p^.next end; total := t end;
+procedure loop;
+  procedure inner; begin inc(n, 10); grid[1, 1] := n end;
+begin
+  for i := 1 to 3 do write(names[i], i, ' ');
+  cb := @push; cb(1); inner; with head^ do v := v + 1;
+  writeln(n, ' ', grid[1][1], ' ', i, ' ', total)
+end;
+end.
+--- l1.pas
+program l1; uses ul;
+var i, n: integer; head: string; names: array[1..2] of integer; grid: integer;
+begin
+  i := 5; n := 6; head := 'H'; names[1] := 1; names[2] := 2; grid := 9;
+  loop; push(4); loop;
+  writeln(i, ' ', n, ' ', head, ' ', names[1], names[2], ' ', grid, ' ', ul.n, ' ', ul.names[2], ' ', ul.head^.v, ' ', ul.grid[1, 1]);
+  inc(ul.n, 5); ul.names[3] := 'new'; with ul.head^ do v := 70; writeln(ul.n, ' ', ul.names[3], ' ', total);
+end.
+--- out
+x1 y2 z3 11 11 3 2
+x1 y2 z3 23 23 3 8
+5 6 H 12 9 23 y 2 23
+28 new 76
+
+=== a1  a unit calls its own routine before another unit's of the same name
+--- ra.pas
+unit ra;
+interface
+type TShape = record w, h: integer end; TColor = (Red, Green, Blue); PNode = ^TNode; TNode = record v: integer; next: PNode end;
+const Origin: TShape = (w: 1; h: 2); Names: array[TColor] of string = ('r', 'g', 'b');
+function helper: integer;
+function show: string;
+function area(const s: TShape): integer;
+function top: PNode;
+implementation
+function helper: integer; begin helper := 1 end;
+function show: string; begin show := 'ra.show' end;
+function area(const s: TShape): integer; begin area := s.w * s.h end;
+function top: PNode; var p: PNode; begin new(p); p^.v := 42; p^.next := nil; top := p end;
+end.
+--- rb.pas
+unit rb;
+interface
+uses ra;
+function callit: integer;
+function show: string;
+implementation
+function helper: integer; begin helper := 2 end;
+function show: string; begin show := 'rb.show' end;
+function callit: integer; begin callit := helper * 10 + ra.helper; write('[', show, ' ', ra.show, ']') end;
+end.
+--- a1.pas
+program a1; uses ra, rb;
+begin writeln(callit, ' ', helper, ' ', show, ' ', ra.show, ' ', rb.show) end.
+--- out
+[rb.show ra.show]21 1 rb.show ra.show rb.show
+
+=== a2  the same two in the other order
+--- a2.pas
+program a2; uses rb, ra;
+begin writeln(callit, ' ', helper, ' ', show, ' ', ra.show, ' ', rb.show) end.
+--- out
+[rb.show ra.show]21 1 ra.show ra.show rb.show
+
+=== a3  types and enumerations of the same names in unit and program
+--- a3.pas
+program a3; uses ra;
+type TShape = record name: string end; TColor = (Cyan, Red, Black); PNode = ^TNode; TNode = record s: string end;
+var s: ra.TShape; t: TShape; c: TColor; d: ra.TColor; n: PNode; m: ra.PNode;
+begin
+  s.w := 3; s.h := 4; t.name := 'tee'; c := Red; d := ra.Red;
+  writeln(area(s), ' ', t.name, ' ', ord(c), ' ', c, ' ', ord(d), ' ', d, ' ', Origin.w, Origin.h, ' ', Names[Green]);
+  new(n); n^.s := 'node'; m := top; writeln(n^.s, ' ', m^.v);
+end.
+--- out
+12 tee 1 Red 0 Red 12 g
+node 42
+
+=== a4  unit.name inside the unit, program.name
+--- rc.pas
+unit rc;
+interface
+var level: integer = 1;
+function get: integer;
+implementation
+function get: integer; begin get := rc.level + level end;
+end.
+--- a4.pas
+program a4; uses rc;
+var level: string;
+begin level := 'top'; rc.level := 5; inc(rc.level); writeln(level, ' ', get, ' ', a4.level) end.
+--- out
+top 12 top
+
+=== a5  private variables and fields of the same names
+--- rd.pas
+unit rd;
+interface
+procedure go;
+implementation
+type TItem = record x, y: integer; end;
+var items: array[1..3] of TItem; total, x: integer;
+procedure go;
+var i: integer; total: integer;
+begin
+  total := 0;
+  for i := 1 to 3 do with items[i] do begin x := i; y := i * i end;
+  for i := 1 to 3 do begin total := total + items[i].y; x := x + 1 end;
+  writeln('go ', total, ' ', x, ' ', items[2].x, ' ', rd.total);
+end;
+end.
+--- re.pas
+unit re;
+interface
+type TItem = record x: string; total: integer; end;
+procedure go2;
+implementation
+var items: array[1..2] of TItem; total, x: integer;
+procedure go2;
+var r: TItem;
+begin
+  total := 9; r.total := 4; r.x := 'rx';
+  with r do begin total := total + 1; x := x + '!' end;
+  items[1] := r; writeln('go2 ', total, ' ', items[1].total, ' ', items[1].x, ' ', x);
+end;
+end.
+--- a5.pas
+program a5; uses rd, re;
+type TItem = record total, x: char end;
+const items: TItem = (total: 'a'; x: 'b');
+var total, x: integer; r: re.TItem;
+begin
+  total := 100; x := 200; go; go2;
+  with items do writeln(total, x);
+  r.total := 8; with r do total := total * 2;
+  writeln(total, ' ', x, ' ', r.total);
+end.
+--- out
+go 14 3 2 0
+go2 9 5 rx! 0
+ab
+100 200 16
+
+=== a6  a private name used from outside
+--- a6.pas
+program a6; uses rd;
+begin x := 5; writeln(x) end.
+--- out
+--- messages
+L2: Undefined variable 'x'.
+L2: Undefined variable 'x'.
+Compilation failed with errors.
+--- exit 1
+
+=== a7  a program's routines named like units' variables
+--- a7.pas
+program a7; uses rc, rd;
+function level: integer; begin level := 77 end;
+procedure total(n: integer); begin writeln('total ', n) end;
+begin total(level); rc.level := 2; writeln(level, ' ', get, ' ', rc.level); go end.
+--- out
+total 77
+77 4 2
+go 14 3 2 0
+
+=== a8  a program's variable named like a private one of SysUtils
+--- a8.pas
+program a8;
+var i: integer; s: string; MonthDays: integer;
+begin s := IntToStr(5); i := 3; MonthDays := 4; writeln(s, i, MonthDays) end.
+--- out
+534
+
+=== arrc  an array constant of an interface
+--- uarrc.pas
+unit uarrc; interface const N: array[1..3] of string = ('a','b','c'); implementation end.
+--- arrc.pas
+program arrc; uses uarrc; begin writeln(N[2]) end.
+--- out
+b
+
+=== recc  a record constant of an interface
+--- urecc.pas
+unit urecc; interface type T = record w, h: integer end; const O: T = (w: 1; h: 2); implementation end.
+--- recc.pas
+program recc; uses urecc; begin writeln(O.w, O.h) end.
+--- out
+12
+
+=== arrp  an array constant behind IMPLEMENTATION
+--- uarrp.pas
+unit uarrp; interface procedure p; implementation const N: array[1..3] of integer = (4, 5, 6); procedure p;
+  begin writeln(N[2]) end; end.
+--- arrp.pas
+program arrp; uses uarrp; begin p end.
+--- out
+5
+
+=== selfq  a local variable and the unit's of the same name
+--- uselfq.pas
+unit uselfq; interface var level: integer = 1; procedure p; implementation procedure p; var level: integer;
+  begin level := 9; uselfq.level := 3; writeln(level, uselfq.level) end; end.
+--- selfq.pas
+program selfq; uses uselfq; begin p; writeln(level) end.
+--- out
+93
+3
+
+=== qual  unit.name for every kind of variable
+--- uqual.pas
+unit uqual; interface type T = record a: integer end; var n: integer = 1; r: T; a: array[1..2] of integer; s: string;
+  p: ^integer; const C = 7; implementation begin new(p); p^ := 8 end.
+--- qual.pas
+program qual; uses uqual; procedure q(var x: integer); begin x := x + 1 end; var i: integer; begin uqual.n := 2;
+  inc(uqual.n); q(uqual.n); uqual.r.a := 5; uqual.a[1] := 6; uqual.s := 'str'; uqual.p^ := uqual.p^ + 1;
+  uqual.s[1] := 'S'; for i := 1 to uqual.C do inc(uqual.a[2]); with uqual.r do a := a + 1;
+  writeln(uqual.n, uqual.r.a, uqual.a[1], uqual.a[2], uqual.s, uqual.p^, uqual.C) end.
+--- out
+4667Str97
+
+=== qtype  unit.Type
+--- uqtype.pas
+unit uqtype; interface type T = record a: integer end; E = (X, Y); implementation end.
+--- qtype.pas
+program qtype; uses uqtype; var r: uqtype.T; e: uqtype.E; function f(const t: uqtype.T): uqtype.E;
+  begin f := uqtype.Y end; begin r.a := 4; e := f(r);
+  writeln(r.a, ord(e), sizeof(uqtype.E), ord(uqtype.E(1)), e = uqtype.Y) end.
+--- out
+4141TRUE
+
+=== cb  a routine of the unit as a value
+--- ucb.pas
+unit ucb; interface type TP = procedure(v: integer); procedure go; implementation var last: integer;
+  procedure push(v: integer); begin last := v end; procedure go; var c: TP; begin c := @push; c(5); writeln(last);
+  c := push; c(6); writeln(last) end; end.
+--- cb.pas
+program cb; uses ucb; begin go end.
+--- out
+5
+6
+
+=== withp  WITH over a unit's pointer
+--- uwithp.pas
+unit uwithp; interface type P = ^T; T = record v: integer; n: P end; var head: P; procedure go;
+  implementation procedure go; begin new(head); with head^ do begin v := 1; n := nil end; writeln(head^.v) end; end.
+--- withp.pas
+program withp; uses uwithp; begin go; with head^ do v := 5; writeln(head^.v) end.
+--- out
+1
+5
+
+=== priv  private names in use
+--- upriv.pas
+unit upriv; interface procedure p; implementation type T = record s: string end; var hid: integer = 3; const K = 4;
+  procedure p; var t: T; begin t.s := 'q'; writeln(hid, K, t.s) end; end.
+--- priv.pas
+program priv; uses upriv; begin p; writeln(hid) end.
+--- out
+--- messages
+L1: Undefined variable 'hid'.
+Compilation failed with errors.
+--- exit 1
+
+=== gridu  arrays of two dimensions in a unit
+--- ugridu.pas
+unit ugridu; interface var g: array[0..1, 0..1] of integer; h: array[0..1] of array[0..1] of integer; procedure p;
+  implementation procedure p; begin g[1, 1] := 5; g[0][1] := 6; h[1][0] := 7; writeln(g[1][1], g[0, 1], h[1, 0]) end;
+  end.
+--- gridu.pas
+program gridu; uses ugridu; begin p; writeln(g[1, 1], h[1][0]) end.
+--- out
+567
+57
+
+=== inlu  an inline routine that calls a private one
+--- uinlu.pas
+unit uinlu; interface function f(a: integer): integer; inline; implementation const K = 3; var c: integer = 1;
+  function g(a: integer): integer; begin g := a * 2 end; function f(a: integer): integer; begin c := c + K;
+  f := g(a) + c end; end.
+--- inlu.pas
+program inlu; uses uinlu; procedure r; begin writeln(f(1), f(1)) end; begin r; writeln(f(1)) end.
+--- out
+69
+12
+
+=== setu  set constants of a unit
+--- usetu.pas
+unit usetu; interface type TC = (R, G, B); TS = set of TC; const All: TS = [R, G]; W = [R]; function has(s: TS;
+  c: TC): boolean; implementation function has(s: TS; c: TC): boolean; begin has := c in s end; end.
+--- setu.pas
+program setu; uses usetu; var s: TS; begin s := All + [B]; writeln(has(s, B), has(All, B), has(W, R)) end.
+--- out
+TRUEFALSETRUE
+
+=== lateu  a forward routine and a variable below it
+--- ulateu.pas
+unit ulateu; interface procedure p; implementation procedure q; forward; var x: integer = 2; procedure p;
+  begin q end; procedure q; begin writeln(x) end; end.
+--- lateu.pas
+program lateu; uses ulateu; begin p end.
+--- out
+2
+
+=== excu  exceptions inside a unit
+--- uexcu.pas
+unit uexcu; interface uses sysutils; procedure p; implementation procedure p;
+  begin try raise Exception.Create('boom') except on E: Exception do writeln(E.Message) end end; end.
+--- excu.pas
+program excu; uses uexcu; begin p end.
+--- out
+boom
+
+=== circ  two units that use each other behind IMPLEMENTATION
+--- ca.pas
+unit ca;
+interface
+type TNum = record n: integer end;
+const Step = 3;
+var count: integer;
+function twice(x: integer): integer;
+procedure starta;
+implementation
+uses cb;
+function twice(x: integer): integer; begin twice := x * 2 end;
+procedure starta; begin count := 1; bump; writeln('a ', count, ' ', last) end;
+end.
+--- cb.pas
+unit cb;
+interface
+var last: integer;
+procedure bump;
+implementation
+uses ca;
+procedure bump; var t: TNum; begin t.n := twice(Step); inc(count, t.n); last := count; ca.count := ca.count + 1 end;
+end.
+--- circ.pas
+program circ; uses ca, cb;
+begin starta; bump; writeln(count, ' ', last) end.
+--- out
+a 8 7
+15 14
+
+=== tcon  typed constants of an interface have their type
+--- tc.pas
+unit tc;
+interface
+const X: Real = 3; W: word = 7; S: string[3] = 'abcdef'; C: char = 'q'; P: single = 0.5; Big = 1 shl 20; T = 'text';
+  Neg = -5; F: boolean = true; Sum = Big + 1;
+implementation
+end.
+--- tcon.pas
+program tcon; uses tc;
+var r: real;
+begin r := X / 2;
+  writeln(X:0:2, ' ', r:0:2, ' ', W, ' ', S, ' ', C, ' ', P:0:2, ' ', Big, ' ', T, ' ', Neg, ' ', F, ' ', Sum, ' ', tc.X:0:1, ' ', tc.W, ' ', tc.T) end.
+--- out
+3.00 1.50 7 abc q 0.50 1048576 text -5 TRUE 1048577 3.0 7 text
+
+=== typo  a unit of types only
+--- ut.pas
+unit ut;
+interface
+type TKind = (kA, kB); TRec = record k: TKind end;
+implementation
+end.
+--- typo.pas
+program typo; uses ut;
+var r: TRec;
+begin r.k := kB; writeln(r.k, ord(r.k)) end.
+--- out
+kB1
+
+=== three  three units with a routine of the same name
+--- ta.pas
+unit ta; interface function name: string; implementation function name: string; begin name := 'ta' end; end.
+--- tb.pas
+unit tb; interface function name: string; procedure say; implementation function name: string;
+  begin name := 'tb' end; procedure say; begin write('[', name, ']') end; end.
+--- td.pas
+unit td; interface uses tb, ta; procedure say2; implementation procedure say2;
+  begin write('<', name, tb.name, ta.name, '>') end; end.
+--- three.pas
+program three; uses ta, tb, td;
+var s: string;
+begin say; say2; s := name; writeln(s, ' ', name, ' ', name + 'x') end.
+--- out
+[tb]<tatbta>tb tb tbx
+
+=== scoped  TColor.Green
+--- scoped.pas
+program scoped;
+type TColor = (Red, Green);
+var c: TColor;
+begin c := TColor.Green; writeln(ord(c), ' ', ord(TColor.Red), ' ', c) end.
+--- out
+1 0 Green
+
+=== scop2  TColor.Green of a unit
+--- us.pas
+unit us; interface type TColor = (Red, Green); implementation end.
+--- scop2.pas
+program scop2; uses us;
+var c: TColor;
+begin c := TColor.Green; writeln(ord(c), ' ', ord(us.TColor.Red), ' ', c, ' ', us.Green) end.
+--- out
+1 0 Green Green
+
+=== builtin  a unit's routines named like built-in ones
+--- ud.pas
+unit ud; interface procedure Delay(x: integer); procedure go; function Max(a, b: integer): integer;
+implementation
+procedure Delay(x: integer); begin writeln('own ', x) end;
+function Max(a, b: integer): integer; begin Max := 1000 end;
+procedure go; begin Delay(5); writeln(Max(1, 2)) end;
+end.
+--- builtin.pas
+program builtin; uses ud;
+begin go; Delay(3); writeln(Max(4, 5)) end.
+--- out
+own 5
+1000
+own 3
+1000
+
+=== constw  a program writes a unit's typed constants
+--- uw.pas
+unit uw; interface const Level: integer = 3; Names: array[0..1] of string = ('a', 'b'); procedure show;
+  implementation procedure show; begin writeln('L', Level, Names[0]) end; end.
+--- constw.pas
+program constw; uses uw;
+begin show; Level := 5; Names[0] := 'z'; show; writeln(Level) end.
+--- out
+L3a
+L5z
+5
+
+=== strc  a constant of type string[3]
+--- strc.pas
+program strc; const S: string[3] = 'abcdef'; var t: string[3] = 'abcdef';
+begin writeln(S, ' ', t, ' ', length(S)) end.
+--- out
+abc abc 3
+
+=== varname  a variable with the name of a unit
+--- un.pas
+unit un; interface var un1: integer; implementation begin un1 := 4 end.
+--- varname.pas
+program varname; uses un; type TR = record un1: integer end; var un: TR;
+begin un.un1 := 9; writeln(un.un1, ' ', un1) end.
+--- out
+9 4
+
+=== meth  methods, fields and a unit's variables of the same names
+--- um.pas
+unit um; interface
+type TP = record x, y: integer; procedure setx(v: integer); function sum: integer; end;
+var x: integer;
+implementation
+var y: integer;
+procedure TP.setx(v: integer); begin x := v; y := v + 1 end;
+function TP.sum: integer; begin sum := x + y end;
+begin x := 100; y := 200 end.
+--- meth.pas
+program meth; uses um;
+var p: TP; y: integer;
+begin y := 7; p.setx(5); writeln(p.sum, ' ', x, ' ', y); with p do begin x := 50; y := 60 end; writeln(p.sum, ' ', x, ' ', y) end.
+--- out
+11 100 7
+110 100 7
+
+=== procty  routines of the same name as arguments and values
+--- up.pas
+unit up; interface type TF = function(x: integer): integer; function apply(f: TF; v: integer): integer;
+  function twice(x: integer): integer;
+implementation
+function apply(f: TF; v: integer): integer; begin apply := f(v) end;
+function twice(x: integer): integer; begin twice := 2 * x end;
+end.
+--- procty.pas
+program procty; uses up;
+var g: TF;
+function twice(x: integer): integer; begin twice := 20 * x end;
+begin g := @twice; writeln(apply(@twice, 3), ' ', g(1), ' ', up.twice(4)); g := @up.twice;
+  writeln(g(1), ' ', apply(@up.twice, 5)) end.
+--- out
+60 20 8
+2 10
+
+=== case1  CASE, sets and array bounds with a unit's names
+--- uk.pas
+unit uk; interface type TK = (kNone, kLeft, kRight); const Lim = 3; function name(k: TK): string;
+implementation
+const Lim2 = Lim + 1;
+var tab: array[TK] of string = ('none', 'left', 'right'); buf: array[0..Lim2] of integer;
+function name(k: TK): string; begin case k of kNone: name := 'N'; kLeft..kRight: name := tab[k]; end; buf[Lim2] := 1 end;
+end.
+--- case1.pas
+program case1; uses uk; const Lim = 10; Lim2 = 5;
+var a: array[1..Lim] of integer; k: TK; s: set of TK;
+begin s := [kLeft, kRight]; for k := kNone to kRight do write(name(k), k in s, ' '); writeln(high(a), ' ', uk.Lim, ' ', Lim2) end.
+--- out
+NFALSE leftTRUE rightTRUE 10 3 5
+
+=== loc  locals and parameters named like a unit's exported names
+--- ux.pas
+unit ux; interface
+type TR = record a, b: integer end;
+var n: string; r: TR; c: char; arr: array[1..3] of integer; p: ^TR; d: double;
+const K = 7; S = 'unit';
+function f: integer; procedure g(x: integer);
+implementation
+function f: integer; begin f := 42 end;
+procedure g(x: integer); begin writeln('ux.g ', x) end;
+begin n := 'text'; r.a := 1; r.b := 2; c := 'z'; arr[2] := 22; new(p); p^.a := 11; d := 1.5 end.
+--- loc.pas
+program loc; uses ux;
+type TQ = record x, y: string end;
+procedure t1;
+var n: integer; r: TQ; c: integer; arr: array[0..1] of string; p: ^TQ; d: integer;
+begin
+  n := 5; writeln(n + 1, ' ', n div 2); r.x := 'rx'; r.y := 'ry'; writeln(r.x, r.y);
+  c := 65; writeln(c, ' ', c + 1); arr[1] := 'one'; writeln(arr[1], length(arr[1]));
+  new(p); p^.y := 'py'; writeln(p^.y); with r do writeln(x, y); with p^ do writeln(y);
+  d := 7; writeln(d / 2:0:2, ' ', d div 2);
+end;
+procedure t2(n: integer; r: TQ; var c: integer);
+begin writeln(n * 2, ' ', r.x, ' ', c - 1); inc(c); n := n + 1; writeln(n) end;
+procedure t3; const K = 'kk'; S = 3; var f: string; g: integer;
+begin writeln(K, S + 1); f := 'ff'; g := 4; writeln(f, g, length(f)) end;
+procedure t4; var i: integer; function f(z: integer): integer; begin f := z + 100 end; procedure g; begin writeln('inner g') end;
+begin i := f(1); writeln(i); g end;
+procedure t5(K: integer; S: integer); begin writeln(K + S) end;
+var q: TQ; v: integer;
+begin
+  t1; q.x := 'qx'; v := 9; t2(4, q, v); writeln(v); t3; t4; t5(1, 2);
+  writeln(n, ' ', r.a, r.b, ' ', c, ' ', arr[2], ' ', p^.a, ' ', d:0:1, ' ', K, S, ' ', f); g(3);
+end.
+--- out
+6 2
+rxry
+65 66
+one3
+py
+rxry
+py
+3.50 3
+8 qx 8
+5
+10
+kk4
+ff42
+101
+inner g
+3
+text 12 z 22 11 1.5 7unit 42
+ux.g 3
+
+=== prog  every name of a unit declared again by the program
+--- ux2.pas
+unit ux2; interface
+type TR = record a, b: integer end;
+var n: string; r: TR;
+const K = 7;
+function f: integer; procedure g(x: integer); procedure show;
+implementation
+function f: integer; begin f := 42 end;
+procedure g(x: integer); begin writeln('ux2.g ', x) end;
+procedure show; begin writeln(n, r.b, K, f); g(1) end;
+begin n := 'text'; r.a := 1; r.b := 2 end.
+--- prog.pas
+program prog; uses ux2;
+var n: integer; r: record z: char end; f: integer; K: string;
+procedure g(a, b: integer); begin writeln('own g ', a + b) end;
+begin
+  n := 5; writeln(n + 1); r.z := 'q'; writeln(r.z); f := 3; writeln(f * 2); K := 'k'; writeln(K); g(1, 2);
+  writeln(ux2.n, ' ', ux2.r.a, ' ', ux2.f, ' ', ux2.K); ux2.g(8); ux2.n := 'new'; ux2.r.b := 77; ux2.show;
+    with ux2.r do writeln(a, b)
+end.
+--- out
+6
+q
+6
+k
+own g 3
+text 1 42 7
+ux2.g 8
+new77742
+ux2.g 1
+177
+
+=== wmeth  WITH in a method, where the unit has a private variable of a field's name
+--- um.pas
+unit um; interface
+type TQ = record q: integer; procedure hello; end;
+     TP = record x, y: integer; procedure both(var o: TQ); procedure show; end;
+var x: string;
+implementation
+var y, q: integer;
+procedure show; begin writeln('free show') end;
+procedure TQ.hello; begin writeln('hello ', q) end;
+procedure TP.show; begin writeln('show ', x, ' ', y) end;
+procedure TP.both(var o: TQ);
+var k: integer;
+begin
+  with o do begin q := 5; y := 7; x := q + y; hello; show; k := x * 2; if x > 3 then writeln(k) end
+end;
+begin x := 'text'; y := 200; q := 300 end.
+--- wmeth.pas
+program wmeth; uses um;
+var p: TP; o: TQ;
+begin p.both(o); writeln(p.x, ' ', p.y, ' ', o.q, ' ', x) end.
+--- out
+hello 5
+show 12 7
+24
+12 7 5 text
+
+=== cyc2  a's interface uses b, b's implementation uses a
+--- a.pas
+unit a; interface uses b;
+type TA = record n: integer; b: TB; end;
+var av: integer;
+function fa(x: integer): integer;
+implementation
+function fa(x: integer): integer; begin if x <= 0 then fa := bv else fa := fb(x - 1) + 1 end;
+begin write('a'); av := bv * 2 end.
+--- b.pas
+unit b; interface
+type TB = record m: integer end;
+var bv: integer;
+function fb(x: integer): integer;
+implementation uses a;
+var r: TA;
+function fb(x: integer): integer; begin r.n := x; if x <= 0 then fb := av else fb := fa(x - 1) + 10 end;
+begin write('b'); bv := 21 end.
+--- cyc2.pas
+program cyc2; uses a, b;
+begin writeln; writeln(av, ' ', bv); writeln(fa(3), ' ', fb(2)) end.
+--- out
+ba
+42 21
+54 53
+
+=== cyc3  a's interface uses b, b's uses c, c's implementation uses a
+--- a.pas
+unit a; interface uses b; const KA = KB + 1; function fa: integer; implementation function fa: integer;
+  begin fa := KA + fb end; begin write('a') end.
+--- b.pas
+unit b; interface uses c; const KB = KC + 1; function fb: integer; implementation function fb: integer;
+  begin fb := KB end; begin write('b') end.
+--- c.pas
+unit c; interface const KC = 5; function fc: integer; implementation uses a; function fc: integer;
+  begin fc := fa * 100 end; begin write('c') end.
+--- cyc3.pas
+program cyc3; uses a, c;
+begin writeln; writeln(KA, ' ', fa, ' ', fc) end.
+--- out
+cba
+7 13 1300
+
+=== cyc4  a's interface uses b, b's implementation uses c, c's interface uses a
+--- a.pas
+unit a; interface uses b; type TA = array[1..KB] of integer; implementation begin write('a') end.
+--- b.pas
+unit b; interface const KB = 3; function size: integer; implementation uses c; function size: integer;
+  begin size := sizeof(TC) div sizeof(integer) end; begin write('b') end.
+--- c.pas
+unit c; interface uses a; type TC = record l, r: TA end; implementation begin write('c') end.
+--- cyc4.pas
+program cyc4; uses a, b;
+begin writeln; writeln(size) end.
+--- out
+bca
+6
+
+=== cycx  two interfaces that need each other
+--- a.pas
+unit a; interface uses b; implementation end.
+--- b.pas
+unit b; interface uses a; implementation end.
+--- cycx.pas
+program cycx; uses a;
+begin writeln('no') end.
+--- out
+--- messages
+Parser error at line 1, column 27 of b.pas: the interfaces of 'a' and 'b' need each other; one of the units has to use the other behind IMPLEMENTATION
+--- exit 1
+
+=== absu  an ABSOLUTE variable of an interface
+--- ua.pas
+unit ua; interface
+var n: longint; m: longint absolute n;
+procedure setn(v: longint);
+implementation
+procedure setn(v: longint); begin m := v end;
+end.
+--- absu.pas
+program absu; uses ua;
+begin setn(5); writeln(n, ' ', m); m := 8; writeln(n, ' ', ua.m) end.
+--- out
+5 5
+8 8
+
+=== sw  a unit's switches stay in it, the program's outside of it
+--- us.pas
+unit us; {$packenum 1} {$mode delphi} interface
+type TSmall = (sa, sb);
+var f: function: integer;
+function one: integer;
+implementation
+function one: integer; begin one := 1 end;
+begin f := one end.
+--- ut.pas
+unit ut; interface type TWide = (wa, wb); function size: integer; implementation function size: integer;
+  begin size := sizeof(TWide) end; end.
+--- sw.pas
+program sw; {$packenum 2} uses us, ut;
+type TMine = (ma, mb);
+begin writeln(sizeof(TSmall), ' ', sizeof(TWide), ' ', size, ' ', sizeof(TMine), ' ', f()) end.
+--- out
+1 4 4 2 1
+
+=== erru  an error of the parser names the unit's file
+--- ue.pas
+unit ue; interface implementation
+procedure p; begin x := ; end;
+end.
+--- erru.pas
+program erru; uses ue;
+begin end.
+--- out
+--- messages
+Parser error at line 2, column 25 of ue.pas: Unexpected token in factor (found token: SEMICOLON)
+--- exit 1
+
+=== errc  an error of the compiler names the unit
+--- uf.pas
+unit uf; interface procedure p; implementation
+procedure p; begin nosuch := 1; end;
+end.
+--- errc.pas
+program errc; uses uf;
+begin p end.
+--- out
+--- messages
+uf.pas:2: Undefined variable 'nosuch'.
+Compilation failed with errors.
+--- exit 1
+
+=== miss  a unit that is not there
+--- miss.pas
+program miss; uses nosuchunit;
+begin writeln('runs') end.
+--- out
+runs
+--- messages
+Warning: unit 'nosuchunit' not found; skipped (its routines may be built in).
+
+=== same  a field named like a constant, one-character strings in constants
+--- same.pas
+program same;
+const n = 5; m = 'mm';
+type TR = record n: integer; m: string[3]; a: array[1..2] of string end;
+const t: TR = (n: 1; m: 'abcdef'; a: ('x', 'y'));
+      names: array[1..2] of string[2] = ('p', 'qqq');
+var p: TR; q: ^TR; s: string = 'z'; two: array[1..2, 1..2] of string = (('a', 'b'), ('c', 'd'));
+begin
+  p.n := 3; p.m := 'pm'; writeln(p.n, p.m, n, m);
+  with p do writeln(n, m);
+  new(q); q^ := p; inc(q^.n); writeln(q^.n, t.n, t.m, t.a[1], t.a[2]);
+  names[1] := 'rst'; writeln(names[1], names[2], length(names[2]));
+  p := t; p.a[1] := 'long'; writeln(p.a[1], p.a[2]);
+  s := s + 'zz'; two[1][2] := 'two'; writeln(s, two[1, 1], two[1, 2], two[2, 2]);
+end.
+--- out
+3pm5mm
+3pm
+41abcxy
+rsqq2
+longy
+zzzatwod
+
+=== fun  a call of what a unit's variable holds
+--- ug.pas
+unit ug;
+interface
+type TR = record cb: function(x: integer): integer; end;
+var f: function: integer; g: function(x: integer): string; r: TR;
+implementation
+function one: integer; begin one := 1 end;
+function name(x: integer): string; begin name := 'n' + chr(48 + x) end;
+function dbl(x: integer): integer; begin dbl := x * 2 end;
+begin f := @one; g := @name; r.cb := @dbl end.
+--- fun.pas
+program fun; uses ug;
+var i: integer;
+begin i := f(); writeln(i); writeln(g(3)); writeln(r.cb(4)); writeln(f()); writeln(f() + 1) end.
+--- out
+1
+n3
+8
+1
+2
+
+=== addr  the address of a unit's own variable, inside the unit
+--- uv.pas
+unit uv;
+interface
+type PS = ^TS; TS = record c: char; n: integer end;
+var D: TS;
+function sep(p: PS): char;
+implementation
+function settings(p: PS): PS; begin if p = nil then settings := @D else settings := p end;
+function sep(p: PS): char; var s: PS; begin s := settings(p); sep := s^.c end;
+begin D.c := '.'; D.n := 4 end.
+--- addr.pas
+program addr; uses uv;
+var s: TS;
+begin s.c := ','; writeln(sep(nil), sep(@D), sep(@s)) end.
+--- out
+..,
+
+=== ones  one-character strings in constants are strings
+--- ones.pas
+program ones;
+type TR = record s: string; c: char end;
+var names: array[1..3] of string = ('x', 'y', 'z');
+    r: TR = (s: 'a'; c: 'b');
+const c: array[1..2] of string = ('p', 'q');
+procedure loc; var n: array[1..2] of string = ('x', 'y'); begin n[1] := 'loc'; writeln(n[1], n[2]) end;
+begin
+  names[3] := 'new'; writeln(names[3], length(names[1]));
+  c[1] := 'pp'; writeln(c[1]);
+  r.s := 'abc'; writeln(r.s, r.c);
+  loc;
+end.
+--- out
+new1
+pp
+abcb
+locy
+
+=== f1  a body without the parameters of its FORWARD header
+--- f1.pas
+program f1; procedure q(n: integer); forward; procedure q; begin writeln(n) end; begin q(5) end.
+--- out
+5
+
+=== f2  a function's body without them
+--- f2.pas
+program f2; function q(n: integer): integer; forward; function q; begin q := n * 2 end; begin writeln(q(5)) end.
+--- out
+10
+
+=== f3  a routine's own enumeration with a member of the program's
+--- f3.pas
+program f3; type TColor = (Red, Green, Blue); procedure p; type TLamp = (Off, Red); var l: TLamp; begin l := Red;
+  writeln(ord(l), l) end; begin p; writeln(ord(Red), Red) end.
+--- out
+1Red
+0Red
+
+=== f4  a routine's own constant as an array's size
+--- f4.pas
+program f4; const size = 3; procedure p; const size = 5; var a: array[1..size] of integer;
+  begin writeln(size, high(a)) end; begin p; writeln(size) end.
+--- out
+55
+3
+
+=== f5  a program's variable called Result
+--- f5.pas
+program f5; var result: integer; function f: integer; begin result := 7; f := 8 end; begin result := 1; writeln(f, result) end.
+--- out
+81
+
+=== f6  program.name past a parameter of that name
+--- f6.pas
+program f6; var level: integer; procedure setl(level: integer); begin f6.level := level + 1 end; begin setl(4);
+  writeln(level, f6.level) end.
+--- out
+55
+
+=== f7  program.name inside WITH
+--- f7.pas
+program f7; type T = record a, b: integer end; var r: T; a: integer; begin a := 9; with r do begin a := 1;
+  b := a + f7.a end; writeln(r.a, r.b, a) end.
+--- out
+1109
+
+=== lens  string lengths given by constants of a unit, public, private and local
+--- us.pas
+unit us; interface
+const Pub = 3;
+type TS = string[Pub]; TR = record n: TS; a: array[1..2] of string[Pub]; end;
+var s: TS; r: TR;
+procedure fill;
+implementation
+const Priv = 2; Two = Priv * 2;
+var t: string[Priv]; u: string[Two]; w: string[Priv + 1]; e: array[1..2] of string[Priv];
+procedure fill;
+const Inner = 1; var i: string[Inner]; j: array[0..1] of string[Inner];
+begin
+  s := 'abcdefgh'; r.n := 'abcdefgh'; t := 'abcdefgh'; u := 'abcdefgh'; w := 'abcdefgh';
+  i := 'abcdefgh'; j[0] := 'abcdefgh'; e[1] := 'abcdefgh'; r.a[2] := 'abcdefgh';
+  writeln(s, ' ', r.n, ' ', t, ' ', u, ' ', w, ' ', i, ' ', j[0], ' ', e[1], ' ', r.a[2])
+end;
+end.
+--- lens.pas
+program lens; uses us;
+const Pub = 7; Priv = 8;
+var v: string[Pub]; x: us.TS; q: string[us.Pub]; d: array of string[2]; p: ^TR; h: string;
+    g: array[1..2] of string; k: integer; dd: array[1..2] of TS;
+begin
+  fill; v := 'abcdefgh'; x := 'abcdefgh'; q := 'abcdefgh'; writeln(v, ' ', x, ' ', q);
+  setlength(d, 2); d[1] := 'abcdefgh'; new(p); p^.a[1] := 'abcdefgh'; writeln(d[1], ' ', p^.a[1]);
+  dd[2] := 'abcdefgh'; writeln(dd[2]);
+  h := ''; for k := 1 to 30 do h := h + '0123456789'; writeln(length(h));
+  g[1] := h; g[1] := g[1] + h; writeln(length(g[1]))
+end.
+--- out
+abc abc ab abcd abc a a ab abc
+abcdefg abc abc
+ab abc
+abc
+255
+255
+
+=== short  every place that holds a string[N] keeps N characters
+--- short.pas
+program short;
+type string5 = string[5]; PS = ^string5;
+var p: PS; q: ^string5; names: array[1..2] of string[2] = ('p', 'qqq'); m: array[1..2] of string[3];
+    o: array of string[4]; i: integer; two: array[0..1, 0..1] of string[1] = (('a', 'b'), ('cc', 'd'));
+const c: string[3] = 'abcdef'; k: array[0..1] of string5 = ('x', 'yyyyyyyy');
+function f(s: string5): string5; begin f := s + 'zzz' end;
+procedure g(var s: string5); begin s := '1234567' end;
+procedure h(const a: array of string5); begin writeln(a[0], length(a[1])) end;
+begin
+  names[1] := 'rst'; writeln(names[1], names[2]);
+  m[1] := 'abcdef'; m[2] := m[1]; writeln(m[1], m[2]);
+  str(12345, m[2]); writeln(m[2]); insert('XY', m[1], 2); writeln(m[1]);
+  setlength(o, 2); o[1] := '123456'; setlength(o, 3); o[2] := o[1] + 'x'; writeln(o[1], ' ', o[2], ' ', length(o[0]));
+  new(p); p^ := 'abcdefgh'; writeln(p^); new(q); q^ := 'abcdefgh'; writeln(q^);
+  two[1, 1] := 'xyz'; writeln(two[0, 0], two[1, 0], two[1, 1]);
+  c := 'wxyz'; writeln(c); k[0] := 'abcdefgh'; writeln(k[0], k[1]);
+  writeln(f('abcdef')); g(k[1]); writeln(k[1]); h(k);
+  for i := 1 to 2 do begin
+    m[i] := ''; while length(m[i]) < 3 do m[i] := m[i] + chr(64 + i); m[i] := m[i] + '!'
+  end;
+  writeln(m[1], m[2], sizeof(m), ' ', sizeof(names[1]));
+end.
+--- out
+rsqq
+abcabc
+123
+aXY
+1234 1234 0
+abcde
+abcde
+acx
+wxy
+abcdeyyyyy
+abcde
+12345
+abcde5
+AAABBB8 3
+
+=== nolen  a length that is no constant from 1 to 255
+--- nolen.pas
+program nolen; var k: integer; s: string[k]; begin end.
+--- out
+--- messages
+Parser error at line 1, column 42: the length of a string must be a constant from 1 to 255
+--- exit 1
+
+=== plain  messages show the names of a unit and of a routine as they are written
+--- upl.pas
+unit upl; interface
+type TShade = (Dark, Light);
+procedure Tell;
+implementation
+type TBox = record n: integer; end;
+const Limit = 3;
+var count: integer; box: TBox;
+procedure helper(a: integer; var b: integer); begin b := a end;
+procedure Tell; begin helper(1) end;
+end.
+--- plain.pas
+program plain; uses upl; var count: integer; begin end.
+--- out
+--- messages
+upl.pas:9: Compiler Error: 'upl.helper' expects 2 argument(s) but 1 were provided.
+Compilation failed with errors.
+--- exit 1
+
+=== plain2  the same for a wrong argument
+--- upl.pas
+unit upl; interface
+procedure Tell;
+implementation
+var count: string;
+procedure helper(var b: integer); begin b := 1 end;
+procedure Tell; begin helper(count) end;
+end.
+--- plain2.pas
+program plain2; uses upl; var count: integer; begin end.
+--- out
+--- messages
+upl.pas:6: Compiler Error: argument 1 to 'upl.helper' expects type INTEGER but got STRING.
+Compilation failed with errors.
+--- exit 1
+
+=== plain3  a constant of the program that a unit has too, a type of a routine
+--- upl.pas
+unit upl; interface
+const Limit = 3; Total = 4;
+implementation
+end.
+--- plain3.pas
+program plain3; uses upl;
+const Limit = 5;
+procedure p; type TInner = record a: integer; end; var v: TInner; begin v.b := 1 end;
+begin p end.
+--- out
+--- messages
+L3: Compiler error: Unknown field 'b'.
+Compilation failed with errors.
+--- exit 1
+
+=== plain4  an assignment to a constant that a unit has too
+--- plain4.pas
+program plain4; uses upl;
+const Limit = 5;
+begin Limit := 6 end.
+--- out
+--- messages
+L3: Cannot assign to constant 'Limit'.
+Compilation failed with errors.
+--- exit 1
+
+=== plain5  a FOR variable that a unit has too, changed in its loop
+--- upl.pas
+unit upl; interface
+var k: integer;
+implementation
+end.
+--- plain5.pas
+program plain5; uses upl; var k: integer;
+begin for k := 1 to 3 do k := 5 end.
+--- out
+--- messages
+L2: Compiler error: cannot assign to FOR loop control variable 'k' inside the loop body.
+Compilation failed with errors.
+--- exit 1
+
+=== plain6  a missing type in a unit, an unknown name beside a unit's private one
+--- upl.pas
+unit upl; interface
+implementation
+var hidden: integer;
+end.
+--- plain6.pas
+program plain6; uses upl;
+begin hidden := 1 end.
+--- out
+--- messages
+L2: Undefined variable 'hidden'.
+Compilation failed with errors.
+--- exit 1
+
+=== readenum  Read and Readln take the names of an enumeration's values
+--- ure.pas
+unit ure; interface
+type TShade = (Dark, Light);
+implementation
+end.
+--- readenum.pas
+program readenum; uses ure;
+type TDay = (Mon, Tue, Wed); TWork = Mon..Tue;
+var d, e: TDay; w: TWork; s: TShade; n: integer; f: text; rest: string;
+  a: array[1..2] of TDay; r: record x: TDay; end;
+procedure local; type TIn = (Inner, Outer); var i: TIn; begin readln(i); writeln(i) end;
+begin
+  readln(d); writeln(d, ' ', ord(d)); e := d;
+  readln(d, n, rest); writeln(d, ' ', n, ' [', rest, '] ', e);
+  readln(w); writeln(w); readln(s); writeln(s); read(a[1]); read(a[2]); readln; writeln(a[1], ' ', a[2]);
+  readln(r.x); writeln(r.x); local;
+  {$I-} readln(d); writeln(ioresult, ' ', d); readln(d); writeln(ioresult); read(d); writeln(ioresult); {$I+}
+  assign(f, 'readenum.txt'); rewrite(f); writeln(f, Wed); writeln(f, Light); close(f);
+  reset(f); readln(f, d); readln(f, s); writeln(d, ' ', s); close(f); erase(f);
+  readln(d)
+end.
+--- in
+wed
+  TUE 42 more
+Tue
+LIGHT
+mon
+  wed
+Tue
+outer
+Friday
+
+wedd
+sun
+--- out
+Wed 2
+Tue 42 [ more] Wed
+Tue
+Light
+Mon Wed
+Tue
+Outer
+106 Tue
+106
+106
+Wed Light
+--- messages
+Runtime error 106 (line 14): Invalid input
+--- exit 106
+
+=== enumpart  a new variable of a part of an enumeration belongs to the enumeration
+--- enumpart.pas
+program enumpart;
+type TDay = (Mon, Tue, Wed, Thu, Fri, Sat, Sun); TWork = Mon..Fri; TEnd = Sat..Sun; TMore = Low(TDay)..Thu; TAll = TWork;
+var w: TWork; v: Tue..Wed; r: record w: TWork; e: TEnd end; a: array[1..2] of TWork; e: TEnd; m: TMore; l: TAll;
+    p: ^TWork; dyn: array of TWork; c: (Red, Green);
+procedure q;
+type TIn = (Ia, Ib, Ic); TPart = Ib..Ic;
+var w: TWork; v: Wed..Thu; i: TPart;
+begin writeln(w, ' ', w < Tue, ' ', v = Mon, ' ', i, ' ', i < Ic); w := Tue; writeln(w) end;
+function f(x: TWork): TWork; begin f := x end;
+begin
+  writeln(w, ' ', v, ' ', r.w, ' ', r.e, ' ', a[2], ' ', e, ' ', m, ' ', l, ' ', c);
+  writeln(w = Mon, ' ', ord(w), ' ', w < Tue, ' ', w in [Mon, Wed], ' ', succ(w));
+  case w of Mon: writeln('mon'); else writeln('else') end;
+  new(p); setlength(dyn, 2); writeln(p^, ' ', p^ <= Mon, ' ', dyn[1], ' ', dyn[1] <> Sun); q;
+  writeln(f(Thu), ' ', low(w), ' ', high(w), ' ', low(TEnd), ' ', high(TMore), ' ', sizeof(w));
+  inc(w, 2); writeln(w); dec(w); writeln(w);
+end.
+--- out
+Mon Mon Mon Mon Mon Mon Mon Mon Red
+TRUE 0 TRUE TRUE Tue
+mon
+Mon TRUE Mon TRUE
+Mon TRUE TRUE Ia TRUE
+Tue
+Thu Mon Fri Sat Thu 4
+Wed
+Tue
+
+=== colours  TextAttr of crt and the routines for colours follow one another
+--- colours.pas
+program colours; uses crt;
+procedure show; begin writeln(TextAttr) end;
+procedure change(var a: byte); begin a := a xor 3 end;
+begin
+  show; TextColor(Green); show; TextAttr := $1E; show; TextColor(Red); show;
+  crt.TextAttr := TextAttr and $0F; show; inc(TextAttr, 8); show; LowVideo; show; TextBackground(Blue); show;
+  change(TextAttr); show; NormVideo; show; TextAttr := LightGray; show; TextAttr := Blink or 2; show; TextAttr := 0; show
+end.
+--- out
+7
+2
+30
+20
+4
+12
+4
+20
+23
+7
+7
+130
+0
+
+=== owncolour  a program's own TextAttr, beside crt's and without it
+--- owncolour.pas
+program owncolour; uses crt; var TextAttr: integer = 3;
+begin writeln(TextAttr, ' ', crt.TextAttr); TextAttr := 4; TextColor(Blue); writeln(TextAttr, ' ', crt.TextAttr) end.
+--- out
+3 7
+4 1
+
+=== owncolour2
+--- ucol.pas
+unit ucol; interface
+var TextAttr: integer = 5;
+implementation
+end.
+--- owncolour2.pas
+program owncolour2; uses ucol; var TextAttr: byte;
+begin writeln(TextAttr, ' ', ucol.TextAttr); TextAttr := 9; writeln(TextAttr, ' ', ucol.TextAttr) end.
+--- out
+0 5
+9 5
+
+=== nocolour  without crt there is no TextAttr
+--- nocolour.pas
+program nocolour; begin TextAttr := 3 end.
+--- out
+--- messages
+L1: Undefined variable 'textattr'.
+Compilation failed with errors.
+--- exit 1
+
+=== large  a whole number that no integer type holds is a real
+--- large.pas
+program large; const C = 99999999999999999999; var d: double = 100000000000000000000; e: qword;
+begin
+  writeln(d:0:0); d := 1.5 * 100000000000000000000; writeln(d:0:0); d := 99999999999999999999; writeln(d:0:0);
+  writeln(C:0:0, ' ', C > 1e19); e := 18446744073709551615; writeln(e); writeln(9223372036854775808);
+  writeln(-9223372036854775808); writeln($FFFFFFFFFFFFFFFF = -1, ' ', $0000FFFFFFFFFFFFFFFF = -1, ' ', &17, ' ', %101)
+end.
+--- out
+100000000000000000000
+150000000000000000000
+100000000000000000000
+100000000000000000000 TRUE
+18446744073709551615
+9223372036854775808
+-9223372036854775808
+TRUE TRUE 15 5
+
+=== large2
+--- large2.pas
+program large2; var i: int64; begin i := 18446744073709551616 end.
+--- out
+--- messages
+Warning: Range check error assigning REAL 18446744073709551616.000000 to INT64.
+[Warning Location] Line: 1
+
+=== large3
+--- large3.pas
+program large3; begin writeln($1FFFFFFFFFFFFFFFF) end.
+--- out
+--- messages
+Lexer error at line 1, column 31: the number is too large for any integer type
+--- exit 1
+
+=== large4
+--- large4.pas
+program large4; begin writeln(%10000000000000000000000000000000000000000000000000000000000000000) end.
+--- out
+--- messages
+Lexer error at line 1, column 31: the number is too large for any integer type
+--- exit 1
+
+=== noend  text and comments without an end say where they begin
+--- noend.pas
+program noend;
+begin
+  writeln('abc);
+  writeln('def')
+end.
+--- out
+--- messages
+Parser error at line 4, column 12: Expected token RPAREN, got IDENTIFIER
+--- exit 1
+
+=== noend2
+--- noend2.pas
+program noend2; { a comment { inside } another }
+begin
+  writeln(1) { this one
+end.
+--- out
+--- messages
+Lexer error at line 3, column 14: the comment that begins here has no end
+--- exit 1
+
+=== noend3
+--- noend3.pas
+program noend3;
+begin (* and this one *
+end.
+--- out
+--- messages
+Lexer error at line 2, column 7: the comment that begins here has no end
+--- exit 1
+
+=== stray  characters that Pascal has no use for; a no-break space is a blank
+--- stray.pas
+program stray;
+begin writeln(`a`) end.
+--- out
+--- messages
+Lexer error at line 2, column 15: '`' has no meaning here
+--- exit 1
+
+=== stray2
+--- stray2.pas
+program stray2;
+begin writeln(‘a’) end.
+--- out
+--- messages
+Lexer error at line 2, column 15: '‘' has no meaning here
+--- exit 1
+
+=== stray3
+--- stray3.pas
+﻿program stray3; begin writeln( 1)​ end.
+--- out
+1
+
+=== exponent
+--- exponent.pas
+program exponent; begin writeln(1.5e) end.
+--- out
+--- messages
+Lexer error at line 1, column 37: the exponent of a number needs a digit
+--- exit 1
+
+=== unitlexer  a mistake like these in a unit names its file
+--- ulex.pas
+unit ulex; interface
+const S = 'abc;
+implementation
+end.
+--- unitlexer.pas
+program unitlexer; uses ulex; begin writeln(S) end.
+--- out
+--- messages
+Lexer error at line 2, column 11 of ulex.pas: the text that begins here has no end
+--- exit 1
+
+=== incl  the lines of errors behind an included file, and in it
+--- part.inc
+procedure Helper(i: integer);
+begin
+  writeln(5 div i)
+end;
+--- incl.pas
+program incl;
+{$I part.inc}
+begin
+  Helper(5);
+  writeln(7 div (ParamCount * 0))
+end.
+--- out
+1
+--- messages
+Runtime Error: Integer division by zero.
+[Error Location] Line: 5
+--- exit 200
+
+=== incl2
+--- incl2.pas
+program incl2;
+{$I part.inc}
+begin
+  Helper(0)
+end.
+--- out
+--- messages
+part.inc:3: Runtime Error: Integer division by zero.
+[Error Location] Line: 3
+--- exit 200
+
+=== incl3
+--- incl3.pas
+program incl3;
+{$I part.inc}
+begin
+  undefd := 1
+end.
+--- out
+--- messages
+L4: Undefined variable 'undefd'.
+Compilation failed with errors.
+--- exit 1
+
+=== incl4
+--- wrong.inc
+
+procedure Wrong;
+begin
+  undefd := 1
+end;
+--- incl4.pas
+program incl4;
+{$I wrong.inc}
+begin
+  Wrong
+end.
+--- out
+--- messages
+wrong.inc:4: Undefined variable 'undefd'.
+Compilation failed with errors.
+--- exit 1
+
+=== incl5
+--- syntax.inc
+procedure Wrong;
+begin
+  writeln(1;
+end;
+--- incl5.pas
+program incl5; {$I syntax.inc}
+begin
+  Wrong
+end.
+--- out
+--- messages
+Parser error at line 3, column 12 of syntax.inc: Expected token RPAREN, got SEMICOLON
+--- exit 1
+
+=== incl6  in the middle of a line
+--- value.inc
+41 // and nothing more
+--- incl6.pas
+program incl6;
+var i: integer;
+begin
+  i := {$I value.inc} + 1; writeln(i); i := i + ;
+end.
+--- out
+--- messages
+Parser error at line 4, column 49: Unexpected token in factor (found token: SEMICOLON)
+--- exit 1
+
+=== incl7  a file that includes another
+--- outer.inc
+const A = {$I value.inc};
+{$I part.inc}
+procedure Second;
+begin
+  Helper(A - 41)
+end;
+
+procedure Third;
+begin
+  writeln(1 div (A - 41))
+end;
+--- incl7.pas
+program incl7;
+{$I outer.inc}
+begin
+  Helper(A);
+  Third
+end.
+--- out
+0
+--- messages
+outer.inc:10: Runtime Error: Integer division by zero.
+[Error Location] Line: 10
+--- exit 200
+
+=== incl8  a unit that includes a file
+--- uinc.pas
+unit uinc;
+interface
+procedure Second;
+procedure Third;
+implementation
+{$I part.inc}
+procedure Second;
+begin
+  Helper(0)
+end;
+procedure Third;
+begin
+  writeln(3 div (ParamCount * 0))
+end;
+end.
+--- incl8.pas
+program incl8; uses uinc;
+begin
+  Second
+end.
+--- out
+--- messages
+part.inc:3: Runtime Error: Integer division by zero.
+[Error Location] Line: 3
+--- exit 200
+
+=== incl9
+--- incl9.pas
+program incl9; uses uinc;
+begin
+  Third
+end.
+--- out
+--- messages
+uinc.pas:13: Runtime Error: Integer division by zero.
+[Error Location] Line: 13
+--- exit 200
+
+=== incl10  a file in a part that is left out, and directives that aren't closed
+--- incl10.pas
+program incl10;
+{$IFDEF NOPE}
+{$I outer.inc}
+{$ENDIF}
+begin
+  undefd := 1
+end.
+--- out
+--- messages
+L6: Undefined variable 'undefd'.
+Compilation failed with errors.
+--- exit 1
+
+=== incl11
+--- open.inc
+
+{$IFDEF NOPE}
+--- incl11.pas
+program incl11;
+{$I open.inc}
+begin
+end.
+--- out
+--- messages
+Parser error at line 2 of open.inc: this {$IFDEF} has no {$ENDIF}.
+Parser error at line 5, column 1: Expected token BEGIN, got EOF
+--- exit 1
+
+=== incl12
+--- missing.inc
+
+{$I notthere.inc}
+--- incl12.pas
+program incl12;
+{$I missing.inc}
+begin
+end.
+--- out
+--- messages
+Parser error at line 2 of missing.inc: cannot include 'notthere.inc': the file cannot be opened.
+Compilation failed with errors.
+--- exit 1
+
+=== unitrun  a run-time error in a unit names its file
+--- urun.pas
+unit urun;
+interface
+procedure Bad(i: integer);
+procedure BadFile;
+procedure BadCheck;
+procedure BadIndex(i: integer);
+implementation
+procedure Bad(i: integer);
+begin
+  writeln(5 div i)
+end;
+procedure BadFile;
+var f: text;
+begin
+  assign(f, '/no/such/file');
+  reset(f)
+end;
+{$C+}
+procedure BadCheck;
+begin
+  assert(1 = 2)
+end;
+{$R+}
+procedure BadIndex(i: integer);
+var a: array[1..3] of integer;
+begin
+  a[i] := 1
+end;
+end.
+--- unitrun.pas
+program unitrun; uses urun;
+begin
+  Bad(5);
+  Bad(0)
+end.
+--- out
+1
+--- messages
+urun.pas:10: Runtime Error: Integer division by zero.
+[Error Location] Line: 10
+--- exit 200
+
+=== unitrun2
+--- unitrun2.pas
+program unitrun2; uses urun;
+begin
+  BadFile
+end.
+--- out
+--- messages
+Runtime error 2 (line 16 of urun.pas): File not found
+--- exit 2
+
+=== unitrun3
+--- unitrun3.pas
+program unitrun3; uses urun;
+begin
+  BadCheck
+end.
+--- out
+--- messages
+Assertion failed (line 21 of urun.pas).
+--- exit 227
+
+=== unitrun4
+--- unitrun4.pas
+program unitrun4; uses urun;
+begin
+  BadIndex(4)
+end.
+--- out
+--- messages
+urun.pas:27: Index 4 out of bounds [1..3] in dimension 1.
+[Error Location] Line: 27
+--- exit 201
+
+=== unitrun5
+--- uraise.pas
+unit uraise; interface uses sysutils;
+procedure Raises;
+implementation
+procedure Raises;
+begin
+  raise Exception.Create('a unit''s own')
+end;
+end.
+--- unitrun5.pas
+program unitrun5; uses uraise;
+begin
+  try Raises except on E: Exception do writeln(E.Message) end;
+  Raises
+end.
+--- out
+a unit's own
+--- messages
+An unhandled exception occurred (line 6 of uraise.pas):
+Exception: a unit's own
+--- exit 217
+
+=== unitrun6  a warning at run time
+--- uwarn.pas
+unit uwarn; interface
+procedure Cuts(r: real);
+implementation
+procedure Cuts(r: real);
+var b: byte;
+begin
+  b := trunc(r); writeln(b);
+  b := r * 100; writeln(b)
+end;
+end.
+--- unitrun6.pas
+program unitrun6; uses uwarn;
+var i: longint; r: real;
+begin
+  Cuts(7);
+  r := 1e30; i := trunc(r); writeln(i)
+end.
+--- out
+7
+255
+--- messages
+uwarn.pas: Warning: Range check error assigning REAL 700.000000 to BYTE.
+[Warning Location] Line: 8
+Runtime Error: trunc(1e+30) has no 64-bit integer value.
+[Error Location] Line: 5
+--- exit 1
+
+=== constonce  a mistake in a constant is told once
+--- constonce.pas
+program constonce;
+const A = 1 div 0; B = 5;
+type T = array[1..B mod 0] of byte;
+begin
+  writeln(B)
+end.
+--- out
+--- messages
+L2: Compile-time Error: Division by zero in constant expression.
+L3: Compile-time Error: Division by zero in constant expression.
+Parser error at line 3, column 26: Subrange bounds must be ordinal constant expressions (found token: RBRACKET)
+--- exit 1
+
+=== constonce2
+--- constonce2.pas
+program constonce2;
+const
+  A = 1 div 0;
+  B = 5 mod 0;
+begin
+  writeln(1)
+end.
+--- out
+--- messages
+L3: Compile-time Error: Division by zero in constant expression.
+L4: Compile-time Error: Division by zero in constant expression.
+Compilation failed with errors.
+--- exit 1
+
+=== consttype  a constant holds a value of its type
+--- consttype.pas
+program consttype;
+type
+  Day = (Mon, Tue, Wed);
+  Tone = (Do_, Re);
+  Early = Mon..Tue;
+const
+  A: integer = 2.5;
+  B: int64 = 99999999999999999999;
+  C: char = 65;
+  D: boolean = 1;
+  E: real = 'x';
+  F: string = 5;
+  G: Day = 1;
+  H: Day = Re;
+  I: Early = Do_;
+  J: integer = Tue;
+  K: char = 'ab';
+begin
+  writeln('not reached')
+end.
+--- out
+--- messages
+L7: Compiler Error: constant 'a' expects type INTEGER but got REAL.
+L8: Compiler Error: constant 'b' expects type INT64 but got REAL.
+L9: Compiler Error: constant 'c' expects type CHAR but got INTEGER.
+L10: Compiler Error: constant 'd' expects type BOOLEAN but got INTEGER.
+L11: Compiler Error: constant 'e' expects type REAL but got CHAR.
+L12: Compiler Error: constant 'f' expects type STRING but got INTEGER.
+L13: Compiler Error: constant 'g' expects type day but got INTEGER.
+L14: Compiler Error: constant 'h' expects type day but got tone.
+L15: Compiler Error: constant 'i' expects type day but got tone.
+L16: Compiler Error: constant 'j' expects type INTEGER but got day.
+L17: Compiler Error: constant 'k' expects type CHAR but got STRING.
+Compilation failed with errors.
+--- exit 1
+
+=== consttype2
+--- consttype2.pas
+program consttype2;
+type Day = (Mon, Tue);
+const
+  A: array[1..2] of integer = (1, 2.5);
+  B: array[1..2] of array[0..1] of real = ((1, 2), (3, 'x'));
+  C: array[1..2] of string = ('a', 5);
+  D: array[1..2] of Day = (Mon, 1);
+  E: array[1..2] of byte = (1, 'c');
+procedure P;
+const
+  F: integer = 0.5;
+  G: array[1..2] of integer = (1, 2.5);
+begin
+end;
+begin
+  writeln('not reached')
+end.
+--- out
+--- messages
+L4: Compiler Error: an element of the array expects type INTEGER but got REAL.
+L5: Compiler Error: an element of the array expects type REAL but got CHAR.
+L6: Compiler Error: an element of the array expects type STRING but got INTEGER.
+L7: Compiler Error: an element of the array expects type day but got INTEGER.
+L8: Compiler Error: an element of the array expects type BYTE but got CHAR.
+Compilation failed with errors.
+--- exit 1
+
+=== consttype3  what a constant may be given
+--- consttype3.pas
+program consttype3;
+type
+  Day = (Mon, Tue, Wed);
+  Early = Mon..Tue;
+  Weekday = Day;
+  Name = string[3];
+  Letter = 'a'..'e';
+  Small = 1..9;
+const
+  A: real = 2;
+  B: string = 'x';
+  C: Name = 'abcd';
+  D: Weekday = Tue;
+  E: Early = Tue;
+  F: Letter = 'b';
+  G: Small = 9;
+  H: array[1..2] of real = (1, 2.5);
+  I: array[1..2] of string = ('a', 'bc');
+  J: array[Early] of Weekday = (Wed, Mon);
+  K: array[1..2] of Letter = ('a', 'b');
+  L: currency = 5;
+  M: int64 = 5;
+  N: extended = 1 / 4;
+  O: widechar = 'w';
+  P: qword = 18446744073709551615;
+  Q: boolean = 3 > 2;
+begin
+  writeln(A:0:1, B, C, D, E, F, G, H[1]:0:1, I[2], J[Tue], K[2], L:0:2, M, N:0:2, O, P, Q)
+end.
+--- out
+2.0xabcTueTueb91.0bcMonb5.0050.25w18446744073709551615TRUE
+
+=== constwrap  a constant out of its type's range
+--- constwrap.pas
+program constwrap;
+type Small = 1..9;
+const
+  A: byte = 300;
+  B: word = -1;
+  C: shortint = 200;
+  D: longint = 3000000000;
+  E: longword = -1;
+  F: Small = 10;
+procedure P;
+const G: byte = 256;
+begin
+  writeln(G)
+end;
+begin
+  writeln(A, ' ', B, ' ', C, ' ', D, ' ', E, ' ', F, ' ', A + 1, ' ', SizeOf(A));
+  P
+end.
+--- out
+44 65535 -56 -1294967296 4294967295 10 45 1
+0
+--- messages
+L4: Compiler warning: range check error while evaluating constants (300 must be between 0 and 255)
+L5: Compiler warning: range check error while evaluating constants (-1 must be between 0 and 65535)
+L6: Compiler warning: range check error while evaluating constants (200 must be between -128 and 127)
+L7: Compiler warning: range check error while evaluating constants (3000000000 must be between -2147483648 and 2147483647)
+L8: Compiler warning: range check error while evaluating constants (-1 must be between 0 and 4294967295)
+L9: Compiler warning: range check error while evaluating constants (10 must be between 1 and 9)
+L11: Compiler warning: range check error while evaluating constants (256 must be between 0 and 255)
+
+=== builtinbits  and, or and not with a built-in function's number; a folder opened as a file
+--- builtinbits.pas
+program builtinbits;
+uses SysUtils, Dos;
+var
+  T: Text;
+begin
+  writeln(getfattr('./') and 1, ' ', getfattr('./') or 1, ' ', not getfattr('./'), ' ', 1 and getfattr('./'), ' ', IOResult or 4);
+  Assign(T, 'locked.tmp');
+  Rewrite(T);
+  Close(T);
+  Exec('/bin/chmod', 'a-w locked.tmp');
+  writeln(getfattr('locked.tmp'), ' ', DirectoryExists('locked.tmp'), ' ', DirectoryExists('.'));
+  Erase(T);
+  Assign(T, './');
+  {$I-} Reset(T); {$I+}
+  writeln(IOResult)
+end.
+--- out
+0 17 -17 0 4
+1 FALSE TRUE
+5
+
+=== nopeer  the other end of a connection that is gone
+--- nopeer.pas
+begin
+  writeln('[', socketpeeraddr(9999), '] ', socketlasterror or 4)
+end.
+--- out
+[] 5
+
+=== letters  one letter is a text wherever a string is wanted, also a letter of several bytes
+--- main.pas
+uses SysUtils, StrUtils;
+type TNote = record s: string; a: ansistring; t: string[3]; u: UnicodeString; end;
+var note: TNote; s: string; c: char; w: WideChar; u: UnicodeString; f: text; g: file of string[4]; t: string[4]; i, code: integer; yes: boolean;
+    three: array[1..2] of string[3];
+function plain: string; begin plain := 'ä' end;
+function byResult: string; begin Result := 'ä' end;
+function byExit: string; begin exit('ä') end;
+function short: string[5]; begin short := 'ä' end;
+function long: ansistring; begin long := 'äö' end;
+function wide: UnicodeString; begin wide := 'ä' end;
+procedure value(s: string); begin writeln(Length(s), s, ' ', s + 'x', ' ', ord(s[1])) end;
+procedure fixed(const s: string); begin writeln(Length(s), s) end;
+procedure ansi(s: ansistring); begin writeln(Length(s), s) end;
+procedure unic(s: UnicodeString); begin writeln(Length(s), s) end;
+procedure outer;
+var s: string; a: ansistring; t: string[3]; u: UnicodeString;
+  procedure inner; begin s := 'ä'; a := 'ä'; t := 'äö'; u := 'ä' end;
+  procedure show; begin writeln(Length(s), Length(a), Length(t), Length(u), s, a, u) end;
+begin
+  s := 'ä'; a := 'ä'; t := 'äö'; u := 'ä'; show;
+  s := 'b'; a := 'b'; t := 'b'; u := 'b'; show;
+  inner; show
+end;
+procedure own; var s: string; a: ansistring; t: string[3]; begin s := 'ä'; a := 'ä'; t := 'äö'; writeln(Length(s), Length(a), Length(t), s, a) end;
+begin
+  writeln(plain, byResult, byExit, short, long, wide, ' ', Length(plain), Length(byResult), Length(byExit), Length(short), Length(long), Length(wide));
+  value('ä'); value('äö'); value('a'); fixed('ä'); ansi('ä'); unic('ä'); u := 'äö'; value(u); unic(u);
+  c := 'q'; w := 'ä'; value(c); value(w);
+  outer; own;
+  note.s := 'ä'; note.a := 'ä'; note.t := 'äö'; note.u := 'ä'; writeln(Length(note.s), Length(note.a), Length(note.t), Length(note.u));
+  three[1] := 'äö'; writeln(Length(three[1]));
+  writeln('ä':4, '|', 'äö':6, '|', 'a':4, '|', w:3, '|', u:4, '|', w:1, '|');
+  writeln(Trim(' ä '), Trim('ä'), LowerCase('B'), UpperCase('b'), Concat('ä', 'b'), Length(Concat(u, 'ä')), StringReplace('xbx', 'b', 'ä', []), QuotedStr('ä'));
+  yes := true; writeln(IfThen(yes, 'ä', 'b'), IfThen(not yes, 'ä'), FormatFloat('€', 3), Pos('ä', 'xä'), Pos('b', 'b'));
+  Val('ä', i, code); write(i, ' ', code, ' '); Val('7', i, code); writeln(i, ' ', code);
+  Assign(g, 'typed.tmp'); Rewrite(g); t := 'ä'; Write(g, t); Close(g); Reset(g); Read(g, t); Close(g); Erase(g); writeln(t, Length(t));
+end.
+--- out
+äääääöä 222241
+2ä äx 195
+4äö äöx 195
+1a ax 97
+2ä
+2ä
+1ä
+4äö äöx 195
+2äö
+1q qx 113
+2ä äx 195
+2231äää
+1111bbb
+2231äää
+223ää
+2231
+3
+   ä|    äö|   a|  ä|  äö|ä|
+ääbBäb3xäx'ä'
+ä€21
+0 1 7 0
+ä2
+
+=== letterfiles  a file or folder whose name is one letter
+--- main.pas
+{$H+}
+uses SysUtils, Dos;
+var f: text; c: char; s: string;
+begin
+  Assign(f, 'a'); Rewrite(f); writeln(f, 'in a'); Close(f);
+  c := 'a'; Assign(f, c); Reset(f); readln(f, s); Close(f); writeln(s, ' ', FileExists('a'), ' ', FileExists(c), ' ', FileExists('b'));
+  Rename(f, 'ä'); writeln(FileExists('a'), ' ', FileExists('ä')); Erase(f); writeln(FileExists('ä'));
+  MkDir('d'); writeln(DirectoryExists('d'), ' ', GetFAttr('d') and 16); ChDir('d'); ChDir('..'); writeln(IOResult); c := 'd'; RmDir(c); writeln(DirectoryExists('d'));
+  MkDir('ü'); writeln(DirectoryExists('ü')); RmDir('ü'); writeln(DirectoryExists('ü'));
+  writeln('[', GetEnv('_no'), GetEnvironmentVariable('?'), ']');
+  {$I-} ChDir('d'); write(IOResult, ' '); ChDir('main.pas'); write(IOResult, ' '); ChDir(StringOfChar('x', 5000)); writeln(IOResult)
+end.
+--- out
+in a TRUE TRUE FALSE
+FALSE TRUE
+FALSE
+TRUE 16
+0
+FALSE
+TRUE
+FALSE
+[]
+3 3 3
+
+=== extended  a number that is given to an Extended, or stands beside one, has all the digits of one
+--- extunit.pas
+unit extunit;
+interface
+type P = record x, y: extended; end;
+const tenth = 0.1; third = 1 / 3; wide: extended = 0.1; from: extended = tenth;
+  pts: array[1..2] of P = ((x: 0.1; y: 0.2), (x: 1 / 3; y: -0.1));
+var v: extended = 0.1;
+function scaled(e: extended = 0.1): extended;
+implementation
+const own = 0.7; ownwide: extended = own * 3;
+var w: extended = own;
+function scaled(e: extended): extended;
+const inner = 0.1; innerwide: extended = inner;
+begin
+  if w * 10 = 7 then write('w ');
+  if ownwide = w * 3 then write('ownwide ');
+  if innerwide * 10 = 1 then write('inner ');
+  scaled := e * 10
+end;
+end.
+--- extended.pas
+uses extunit;
+const a = 0.1; b: extended = a; c = b * 3; d = -a; e: extended = d;
+  m: array[1..2, 1..2] of extended = ((0.1, a), (1 / 10, -a));
+type Q = record p: P; n: integer; v: array[1..2] of extended; end;
+const q1: Q = (p: (x: 0.1; y: a); n: 3; v: (0.1, a));
+var x, one: extended; z: double; i: integer = 1; s: single;
+procedure show(const what: string; e: extended);
+begin
+  if e = one / 10 then writeln(what, ' yes') else writeln(what, ' no')
+end;
+procedure inner;
+const a = 0.5;
+begin
+  x := a; writeln(x:0:2); x := b; show('b in a routine', x)
+end;
+function ten: extended;
+begin ten := 0.1 end;
+function ten2: extended;
+begin exit(0.1) end;
+function part(e: extended): extended;
+begin part := e / 3 end;
+function istenth(d: double): boolean;
+begin istenth := d = 0.1 end;
+function back: double;
+begin back := one / 10 end;
+var begun: extended = a; third_of: extended = Pi;
+procedure first(e: extended = a);
+var here: extended = a;
+begin show('first value', begun); show('parameter', e); show('local', here); writeln(third_of = Pi) end;
+begin
+  one := 1; x := one / 10;
+  writeln(x = 0.1, ' ', x = a, ' ', x = b, ' ', c = b * 3, ' ', c = a * 3, ' ', x = -d, ' ', x = -e, ' ', x = q1.p.x, ' ', x = q1.p.y,
+    ' ', x = q1.v[1], ' ', x = q1.v[2]);
+  writeln(x = m[1, 1], ' ', x = m[1, 2], ' ', x = m[2, 1], ' ', x = -m[2, 2]);
+  show('literal', 0.1); show('constant', a); show('quotient', 1 / 10); show('i / 10', i / 10); show('2 * 0.05', 2 * 0.05);
+  show('unit', tenth); show('unit wide', wide); show('unit from', from); show('unit v', v); show('point', pts[1].x);
+  show('result', ten); show('exit', ten2);
+  writeln(one / 3 = pts[2].x, ' ', x = -pts[2].y, ' ', one / 3 = third, ' ', scaled(0.1) = 1, ' ', scaled = 1);
+  inner;
+  x := Pi; writeln(x > 3.14159265358979, ' ', abs(x - 3.14159265358979323846) < 1e-15);
+  z := 0.1; s := 0.1; writeln(z = a, ' ', z = 0.1, ' ', s = 0.1, ' ', z * 3 = 0.1 * 3);
+  x := z; writeln(x = z, ' ', x * 1 = z);
+  writeln(part(1.0) = one / 3, ' ', part(1) = one / 3, ' ', istenth(one / 10), ' ', back = 0.1);
+  first; first(0.1)
+end.
+--- out
+TRUE TRUE TRUE TRUE TRUE TRUE TRUE TRUE TRUE TRUE TRUE
+TRUE TRUE TRUE TRUE
+literal yes
+constant yes
+quotient yes
+i / 10 yes
+2 * 0.05 yes
+unit yes
+unit wide yes
+unit from yes
+unit v yes
+point yes
+result yes
+exit yes
+TRUE TRUE TRUE w ownwide inner TRUE w ownwide inner TRUE
+0.50
+b in a routine yes
+TRUE TRUE
+TRUE TRUE FALSE TRUE
+TRUE TRUE
+TRUE TRUE TRUE TRUE
+first value yes
+parameter yes
+local yes
+TRUE
+first value yes
+parameter yes
+local yes
+TRUE
+
+=== sizeof_names  SizeOf takes every type name that a declaration takes, and a WideChar
+--- a.pas
+var w: WideChar; u: UnicodeChar; h: THandle; r: ValReal; d: TDateTime; s: UTF8String;
+begin
+  writeln(SizeOf(w), ' ', SizeOf(u), ' ', SizeOf(h), ' ', SizeOf(r), ' ', SizeOf(d));
+  writeln(SizeOf(WideChar), ' ', SizeOf(UnicodeChar), ' ', SizeOf(THandle), ' ', SizeOf(ValReal), ' ', SizeOf(TDateTime), ' ',
+    SizeOf(UTF8String), ' ', SizeOf(RawByteString), ' ', SizeOf(PAnsiChar), ' ', SizeOf(CodePointer), ' ', SizeOf(TThreadID))
+end.
+--- in
+--- out
+2 2 4 8 8
+2 2 4 8 8 8 8 8 8 8
+=== read_widechar  Read and ReadLn put a character of several bytes into a WideChar
+--- a.pas
+program a;
+var c, d: WideChar; e: char; w: array[1..3] of WideChar; f: text;
+begin
+  read(c, e); readln(w[1], d); writeln(ord(c), ' ', ord(e), ' ', ord(w[1]), ' ', ord(d));
+  readln(c, w[2]); writeln(ord(c), ' ', ord(w[2]));
+  read(c); writeln(ord(c), ' ', eof); read(d); writeln(ord(d), ' ', eof); read(d); writeln(ord(d), ' ', eof);
+  assign(f, 'w.tmp'); rewrite(f); write(f, chr(226), chr(130), 'x'); close(f);
+  reset(f); read(f, c, d, w[3]); writeln(ord(c), ' ', ord(d), ' ', ord(w[3])); close(f); erase(f)
+end.
+--- in
+äb€x and what follows
+😀 y
+é
+--- out
+228 98 8364 120
+128512 32
+233 FALSE
+10 TRUE
+26 TRUE
+226 130 120
+=== shared_var  a VAR parameter or a pointer into a variable that is passed by value and changed by its name meanwhile
+--- a.pas
+program a;
+type TR = record id: integer; tag: string; end; TA = array[1..3] of TR; PR = ^TR; PI = ^integer;
+  TQ = record a: TA; n: integer end;
+var g: TA; q: TQ; p: PR; k: PI; i: integer; n: array[1..3] of integer;
+procedure byval(a: TA); begin g[2].id := 5 end;
+procedure bycon(const a: TA); begin g[2].id := 6 end;
+procedure byrec(a: TQ); begin q.n := 9 end;
+procedure ints(a: array of integer); begin n[2] := 4 end;
+procedure one(var r: TR); begin byval(g); r.id := 7 end;
+procedure two(var r: TR); begin bycon(g); r.id := 8 end;
+procedure three(var r: TR); begin byrec(q); r.id := 3; r.tag := 'three' end;
+procedure four(var v: integer); begin ints(n); v := 2 end;
+begin
+  one(g[1]); writeln('by value ', g[1].id, ' ', g[2].id);
+  two(g[1]); writeln('const ', g[1].id, ' ', g[2].id);
+  three(q.a[1]); writeln('record ', q.a[1].id, ' ', q.a[1].tag, ' ', q.n);
+  four(n[1]); writeln('integer ', n[1], ' ', n[2]);
+  p := @g[3]; byval(g); p^.id := 11; writeln('pointer ', g[3].id, ' ', p^.id);
+  k := @g[3].id; byval(g); k^ := 12; writeln('pointer to id ', g[3].id, ' ', k^);
+  i := 3; p := @g[i]; g[1].id := 1; byval(g); g[i].id := 13; writeln('read by it ', p^.id);
+end.
+--- out
+by value 7 5
+const 8 6
+record 3 three 9
+integer 2 4
+pointer 11 11
+pointer to id 12 12
+read by it 13
+=== shared_parts  the same for rows, characters, fields, open arrays and WITH
+--- a.pas
+program a;
+type
+  TRow = array[1..3] of integer;
+  TGrid = array[1..3, 1..3] of integer;
+  TRows = array[1..3] of TRow;
+  TName = string[20];
+  TRec = record id: integer; row: TRow; name: string; end;
+  PInt = ^integer;
+  PRec = ^TRec;
+var
+  g: TGrid;
+  h: TRows;
+  s: string;
+  u: ansistring;
+  n: TName;
+  r: TRec;
+  p: PInt;
+  q: PRec;
+  k: integer;
+
+procedure fill;
+var i, j: integer;
+begin
+  for i := 1 to 3 do for j := 1 to 3 do begin g[i, j] := i * 10 + j; h[i][j] := i * 10 + j end;
+  s := 'abcdef'; u := 'abcdef'; n := 'abcdef';
+  r.id := 1; r.row[1] := 1; r.row[2] := 2; r.row[3] := 3; r.name := 'abc';
+end;
+
+procedure rowvar2(var row: TRow);
+begin
+  h[2][1] := 5; row[1] := 7;
+end;
+procedure rowval(row: TRow);
+begin
+  h[1][1] := 9; writeln('rowval ', row[1], ' ', h[1][1]);
+  row[1] := 4; writeln('rowval ', row[1], ' ', h[1][1]);
+end;
+procedure rowconst(const row: TRow);
+begin
+  writeln('rowconst ', row[2]);
+end;
+procedure gridval(a: TGrid);
+begin
+  g[3, 3] := 77; a[3, 2] := 78; writeln('gridval ', a[3, 3], ' ', a[3, 2], ' ', g[3, 3], ' ', g[3, 2]);
+end;
+procedure rowsval(a: TRows);
+begin
+  h[3][3] := 77; a[3][2] := 78; writeln('rowsval ', a[3][3], ' ', a[3][2], ' ', h[3][3], ' ', h[3][2]);
+end;
+procedure rowthen(var row: TRow);
+begin
+  rowsval(h); row[2] := 8;
+end;
+procedure openvar(var a: array of integer);
+begin
+  rowsval(h); a[0] := 66;
+end;
+procedure strval(a: string);
+begin
+  s[2] := 'X'; writeln('strval ', a, ' ', s);
+end;
+procedure charvar(var c: char);
+begin
+  strval(s); c := 'Z';
+end;
+procedure strvalu(a: ansistring);
+begin
+  u[2] := 'X'; writeln('strvalu ', a, ' ', u);
+end;
+procedure charvaru(var c: char);
+begin
+  strvalu(u); c := 'Z';
+end;
+procedure strvaln(a: TName);
+begin
+  n[2] := 'X'; writeln('strvaln ', a, ' ', n);
+end;
+procedure charvarn(var c: char);
+begin
+  strvaln(n); c := 'Z';
+end;
+procedure recval(a: TRec);
+begin
+  r.id := 5; r.row[2] := 6; r.name[1] := 'Q';
+  writeln('recval ', a.id, ' ', a.row[2], ' ', a.name, ' ', r.id, ' ', r.row[2], ' ', r.name);
+end;
+procedure fieldvar(var f: integer);
+begin
+  recval(r); f := 44;
+end;
+procedure namevar(var f: string);
+begin
+  recval(r); f := f + '!';
+end;
+function change(a: TGrid): integer;
+begin
+  g[1, 2] := g[1, 2] + 100; change := a[1, 2];
+end;
+function changer(a: TRec): integer;
+begin
+  r.row[1] := r.row[1] + 100; changer := a.row[1];
+end;
+
+begin
+  fill; rowvar2(h[1]); writeln('2: ', h[1][1], ' ', h[2][1]);
+  fill; rowval(h[1]); writeln('3: ', h[1][1]);
+  fill; rowconst(h[2]);
+  fill; gridval(g); writeln('4: ', g[3, 2], ' ', g[3, 3]);
+  fill; rowthen(h[1]); writeln('5: ', h[1][2], ' ', h[3][3]);
+  fill; openvar(h[2]); writeln('6: ', h[2][1], ' ', h[3][3]);
+  fill; charvar(s[1]); writeln('7: ', s);
+  fill; charvaru(u[1]); writeln('8: ', u);
+  fill; charvarn(n[1]); writeln('9: ', n);
+  fill; fieldvar(r.row[3]); writeln('10: ', r.row[3], ' ', r.id);
+  fill; fieldvar(r.id); writeln('11: ', r.row[2], ' ', r.id);
+  fill; namevar(r.name); writeln('12: ', r.name, ' ', r.id);
+  fill; g[1, 1] := change(g); writeln('13: ', g[1, 1], ' ', g[1, 2]);
+  fill; g[1, 1] := g[1, 1] + change(g) + g[1, 2]; writeln('14: ', g[1, 1], ' ', g[1, 2]);
+  fill; r.id := changer(r); writeln('15: ', r.id, ' ', r.row[1]);
+  fill; p := @g[2, 2]; gridval(g); p^ := 1234; writeln('16: ', g[2, 2], ' ', g[3, 3]);
+  fill; q := @r; recval(r); q^.id := 99; writeln('17: ', r.id, ' ', r.row[2]);
+  fill; with r do begin recval(r); id := 98; row[1] := 97 end; writeln('18: ', r.id, ' ', r.row[1], ' ', r.row[2]);
+end.
+--- out
+2: 7 5
+rowval 11 9
+rowval 4 9
+3: 9
+rowconst 22
+gridval 33 78 77 32
+4: 32 77
+rowsval 33 78 77 32
+5: 8 77
+rowsval 33 78 77 32
+6: 66 77
+strval abcdef aXcdef
+7: ZXcdef
+strvalu abcdef aXcdef
+8: ZXcdef
+strvaln abcdef aXcdef
+9: ZXcdef
+recval 1 2 abc 5 6 Qbc
+10: 44 5
+recval 1 2 abc 5 6 Qbc
+11: 6 44
+recval 1 2 abc 5 6 Qbc
+12: Qbc! 5
+13: 12 112
+14: 135 112
+15: 1 101
+gridval 33 78 77 32
+16: 1234 77
+recval 1 2 abc 5 6 Qbc
+17: 99 6
+recval 1 2 abc 5 6 Qbc
+18: 98 97 6
+=== shared_loops  a variable changed by its name in small functions that have it by value
+--- a.pas
+program a;
+type
+  TA = array[1..5] of integer;
+  TR = record x, y: integer end;
+  TRA = array[1..5] of TR;
+var
+  g, h: TA;
+  r: TRA;
+  one: TR;
+  i, sum: integer;
+
+function f(a: TA; k: integer): integer;
+begin
+  g[k] := g[k] + 100;
+  f := a[k];
+end;
+function fc(const a: TA; k: integer): integer;
+begin
+  fc := a[k];
+end;
+function f2(a: TA; k: integer): integer;
+begin
+  f2 := f(a, k) + a[k];
+end;
+function fr(a: TRA; k: integer): integer;
+begin
+  r[k].x := r[k].x + 100;
+  fr := a[k].x;
+end;
+function frec(a: TR): integer;
+begin
+  one.x := one.x + 100;
+  frec := a.x;
+end;
+procedure bump(var a: TA; b: TA; k: integer);
+begin
+  a[k] := a[k] + b[k];
+  a[k] := a[k] + b[k];
+end;
+function lone(k: integer): integer;
+var a: TA; j, t: integer;
+begin
+  for j := 1 to 5 do a[j] := j * k;
+  t := 0;
+  for j := 1 to 5 do t := t + f(a, j);
+  lone := t;
+end;
+procedure swapin(a, b: TA; k: integer);
+begin
+  g[k] := b[k]; h[k] := a[k];
+end;
+
+begin
+  for i := 1 to 5 do begin g[i] := i; h[i] := 10 * i; r[i].x := i; r[i].y := -i end;
+  one.x := 1; one.y := 2;
+  sum := 0;
+  for i := 1 to 5 do sum := sum + f(g, i);
+  writeln('f    ', sum, ' ', g[1], ' ', g[5]);
+  sum := 0;
+  for i := 1 to 5 do sum := sum + f2(g, i);
+  writeln('f2   ', sum, ' ', g[1], ' ', g[5]);
+  sum := 0;
+  for i := 1 to 5 do sum := sum + fr(r, i);
+  writeln('fr   ', sum, ' ', r[1].x, ' ', r[5].x);
+  sum := 0;
+  for i := 1 to 5 do sum := sum + frec(one);
+  writeln('frec ', sum, ' ', one.x);
+  for i := 1 to 5 do begin h[i] := 1; bump(h, h, i) end;
+  writeln('bump ', h[1], ' ', h[5]);
+  writeln('lone ', lone(3), ' ', g[1]);
+  for i := 1 to 5 do begin g[i] := i; h[i] := 10 * i end;
+  for i := 1 to 5 do swapin(g, h, i);
+  writeln('swap ', g[1], ' ', g[5], ' ', h[1], ' ', h[5]);
+  sum := 0;
+  for i := 1 to 5 do begin sum := sum + fc(g, i); g[i] := 0; sum := sum + fc(g, i) end;
+  writeln('fc   ', sum);
+end.
+--- out
+f    15 101 105
+f2   1030 201 205
+fr   15 101 105
+frec 1005 501
+bump 3 3
+lone 45 301
+swap 10 50 1 5
+fc   150
+=== shared_builtins  built-in routines that change a variable which is in use by value and has an address in it
+--- a.pas
+program a;
+type
+  TR = record x, y: integer end;
+  TA = array[1..4] of TR;
+  TI = array[1..4] of integer;
+  TB = array[0..7] of byte;
+  PI = ^integer;
+var
+  g, h: TA;
+  i4, i5: TI;
+  b: TB;
+  r, r2: TR;
+  s: string;
+  fr: file of TR;
+  fb: file;
+  k: integer;
+  p: PI;
+
+procedure start;
+var k: integer;
+begin
+  for k := 1 to 4 do begin
+    g[k].x := k; g[k].y := -k; h[k].x := 10 * k; h[k].y := -10 * k; i4[k] := k; i5[k] := 10 * k;
+  end;
+  for k := 0 to 7 do b[k] := k;
+  r.x := 1; r.y := 2; r2.x := 3; r2.y := 4;
+  s := 'abcdef';
+end;
+
+procedure byfill(a: TI);
+begin
+  FillChar(i4, SizeOf(i4), 0); writeln('  fill ', a[1], ' ', a[4], ' ', i4[1], ' ', i4[4]);
+end;
+procedure v1(var x: integer);
+begin
+  byfill(i4); x := x + 9;
+end;
+procedure byfill2(const a: TA);
+begin
+  FillChar(g, SizeOf(g), 0); writeln('  fill ', g[1].x, ' ', g[4].y);
+end;
+procedure v2(var x: integer);
+begin
+  byfill2(g); x := x + 9;
+end;
+procedure bymove(const a: TA);
+begin
+  Move(h, g, SizeOf(g)); writeln('  move ', g[1].x, ' ', g[4].y);
+end;
+procedure v3(var x: integer);
+begin
+  bymove(g); x := x + 1;
+end;
+procedure bymove2(a: TI);
+begin
+  Move(a[1], i4[2], 3 * SizeOf(integer));
+  writeln('  move ', a[1], ' ', a[4], ' ', i4[1], ' ', i4[2], ' ', i4[3], ' ', i4[4]);
+end;
+procedure v4(var x: integer);
+begin
+  bymove2(i4); x := x + 100;
+end;
+procedure byrec(a: TR);
+begin
+  Move(r2, r, SizeOf(r)); writeln('  rec  ', a.x, ' ', a.y, ' ', r.x, ' ', r.y);
+end;
+procedure v5(var x: integer);
+begin
+  byrec(r); x := x + 100;
+end;
+procedure byread(a: TR);
+begin
+  seek(fr, 1); read(fr, r); writeln('  read ', a.x, ' ', a.y, ' ', r.x, ' ', r.y);
+end;
+procedure v6(var x: integer);
+begin
+  byread(r); x := x + 100;
+end;
+procedure byblock(a: TB);
+begin
+  seek(fb, 0); BlockRead(fb, b, 4); writeln('  blk  ', a[0], ' ', a[7], ' ', b[0], ' ', b[7]);
+end;
+procedure v7(var x: byte);
+begin
+  byblock(b); x := x + 100;
+end;
+procedure bylen(a: string);
+begin
+  SetLength(s, 3); writeln('  len  ', a, ' ', s);
+end;
+procedure v8(var c: char);
+begin
+  bylen(s); c := 'Z';
+end;
+procedure byins(a: string);
+begin
+  Insert(a, s, 4); Delete(s, 2, 1); writeln('  ins  ', a, ' ', s);
+end;
+procedure v9(var c: char);
+begin
+  byins(s); c := 'Z';
+end;
+procedure bystr(a: string);
+begin
+  s := a; s := 'new'; writeln('  set  ', a, ' ', s);
+end;
+procedure v10(var c: char);
+begin
+  bystr(s); c := 'Z';
+end;
+procedure byinc(a: TI);
+begin
+  Inc(i4[2], 5); Dec(i4[3]); writeln('  inc  ', a[2], ' ', a[3], ' ', i4[2], ' ', i4[3]);
+end;
+procedure v11(var x: integer);
+begin
+  byinc(i4); Inc(x);
+end;
+procedure byall(a: TA);
+begin
+  g := h; writeln('  all  ', a[1].x, ' ', g[1].x); g := a; writeln('  all  ', a[1].x, ' ', g[1].x); g := h;
+end;
+procedure v12(var x: integer);
+begin
+  byall(g); x := x + 1;
+end;
+procedure byval_(a: TI);
+var code: integer;
+begin
+  val('77', i4[2], code); str(5, s); writeln('  val  ', a[2], ' ', i4[2], ' ', s, ' ', code);
+end;
+procedure v13(var x: integer);
+begin
+  byval_(i4); x := x + 1;
+end;
+
+begin
+  assign(fr, 's.rec'); rewrite(fr); r.x := 50; r.y := 51; write(fr, r); r.x := 60; r.y := 61; write(fr, r); close(fr); reset(fr);
+  assign(fb, 's.byt'); rewrite(fb, 1); for k := 0 to 7 do b[k] := 200 + k; BlockWrite(fb, b, 8); close(fb); reset(fb, 1);
+  start; v1(i4[3]); writeln('1: ', i4[2], ' ', i4[3]);
+  start; v2(g[3].x); writeln('2: ', g[2].x, ' ', g[3].x);
+  start; v3(g[3].x); writeln('3: ', g[2].x, ' ', g[3].x);
+  start; v4(i4[4]); writeln('4: ', i4[1], ' ', i4[2], ' ', i4[3], ' ', i4[4]);
+  start; v5(r.y); writeln('5: ', r.x, ' ', r.y);
+  start; v6(r.y); writeln('6: ', r.x, ' ', r.y);
+  start; v7(b[1]); writeln('7: ', b[0], ' ', b[1], ' ', b[7]);
+  start; v8(s[1]); writeln('8: ', s);
+  start; v9(s[1]); writeln('9: ', s);
+  start; v10(s[1]); writeln('10: ', s);
+  start; v11(i4[2]); writeln('11: ', i4[2], ' ', i4[3]);
+  start; v12(g[2].y); writeln('12: ', g[1].y, ' ', g[2].y);
+  start; v13(i4[2]); writeln('13: ', i4[1], ' ', i4[2]);
+  start; p := @g[2].x; Move(h, g, SizeOf(g)); p^ := p^ + 1; writeln('14: ', g[2].x, ' ', g[2].y);
+  start; p := @r.y; Move(r2, r, SizeOf(r)); p^ := p^ + 1; writeln('15: ', r.x, ' ', r.y);
+  start; with g[2] do begin g[2] := h[3]; x := x + 1; writeln('16: ', x, ' ', y, ' ', g[2].x) end;
+  close(fr); close(fb); erase(fr); erase(fb);
+end.
+--- out
+  fill 1 4 0 0
+1: 0 9
+  fill 0 0
+2: 0 9
+  move 10 -40
+3: 20 31
+  move 1 4 1 1 2 3
+4: 1 1 2 103
+  rec  1 2 3 4
+5: 3 104
+  read 1 2 60 61
+6: 60 161
+  blk  0 7 200 7
+7: 200 45 7
+  len  abcdef abc
+8: Zbc
+  ins  abcdef acabcdefdef
+9: Zcabcdefdef
+  set  abcdef new
+10: Zew
+  inc  2 3 7 2
+11: 8 2
+  all  1 10
+  all  1 1
+12: -10 -19
+  val  2 77 5 0
+13: 1 78
+14: 21 -20
+15: 3 5
+16: 31 -30 31
+=== shared_letters  a character has an address while its string gets a new text
+--- a.pas
+program a;
+type TN = string[10]; TR = record name: string; n: TN end;
+var s: string; n: TN; r: TR; p: ^char;
+procedure sets; begin s := 'new' end;
+procedure setn; begin n := 'new' end;
+procedure setr; begin r.name := 'new'; r.n := 'new' end;
+procedure v1(var c: char); begin sets; c := 'Z' end;
+procedure v2(var c: char); begin setn; c := 'Z' end;
+procedure v4(var c, d: char); begin setr; c := 'Z'; d := 'Y' end;
+procedure inner;
+var l: string;
+  procedure setl; begin l := 'new' end;
+  procedure v6(var c: char); begin setl; c := 'Z' end;
+begin l := 'abc'; v6(l[1]); writeln('6 ', l); l := 'x'; l := l + 'yz'; v6(l[2]); writeln('7 ', l) end;
+begin
+  s := 'abc'; v1(s[1]); writeln('1 ', s);
+  n := 'abc'; v2(n[1]); writeln('2 ', n);
+  r.name := 'abc'; r.n := 'abc'; v4(r.name[1], r.n[2]); writeln('4 ', r.name, ' ', r.n);
+  inner;
+  s := 'abc'; p := @s[2]; s := 'uvw'; writeln('8 ', p^); p^ := 'Q'; writeln('9 ', s); s := 'x' + s; writeln('10 ', p^);
+end.
+--- out
+1 Zew
+2 Zew
+4 Zew nYw
+6 Zew
+7 nZw
+8 v
+9 uQw
+10 u
+=== shared_whole  a whole variable assigned while a part of it is in use as a CONST parameter and another has an address
+--- a.pas
+program a;
+type
+  TRow = array[1..3] of integer;
+  TR = record id: integer; row: TRow; name: string[10]; note: string end;
+  TA = array[1..2] of TR;
+  TQ = record a: TA; r: TR; m: array[1..2, 1..3] of integer end;
+var
+  g, h: TA; q, q2: TQ; one, two: TR;
+
+procedure start;
+var i, j: integer;
+begin
+  for i := 1 to 2 do begin
+    g[i].id := i; h[i].id := 10 * i; g[i].name := 'old'; h[i].name := 'new'; g[i].note := 'was'; h[i].note := 'is';
+    for j := 1 to 3 do begin g[i].row[j] := i * j; h[i].row[j] := 10 * i * j; q.m[i, j] := i + j; q2.m[i, j] := 10 * (i + j) end
+  end;
+  one := g[1]; two := h[1]; q.a := g; q.r := g[2]; q2.a := h; q2.r := h[2]
+end;
+
+procedure part(var x: integer; const r: TR);
+var n: integer;
+begin n := r.id; g := h; x := x + 1; writeln('  ', n, ' ', g[1].id, ' ', g[2].row[2]) end;
+procedure row(var x: integer; const r: TRow);
+var n: integer;
+begin n := r[2]; g[1] := h[2]; x := x + 1; writeln('  ', n, ' ', g[1].row[2]) end;
+procedure deep(var x: integer; const a: TA; const r: TR);
+var n: integer;
+begin n := a[2].id + r.row[3]; q := q2; x := x + 1; writeln('  ', n, ' ', q.a[2].id, ' ', q.r.row[3]) end;
+procedure letter(var c: char; const r: TR);
+var s: string;
+begin s := r.name + ' ' + r.note; g := h; c := 'Z'; writeln('  ', s) end;
+procedure letters(var c, d: char);
+begin one := two; c := 'Y'; d := 'X' end;
+function made(r: TR): TA;
+var a: TA;
+begin a := h; a[1].id := r.id + 50; g[2].id := 9; made := a end;
+procedure given(var x: integer; const r: TR);
+var n: integer;
+begin n := r.row[1]; g := made(g[1]); x := x + 1; writeln('  ', n) end;
+
+begin
+  start; part(g[1].row[2], g[1]); writeln('1 ', g[1].row[2]);
+  start; part(g[2].id, g[2]); writeln('2 ', g[2].id);
+  start; row(g[1].row[3], g[1].row); writeln('3 ', g[1].row[3]);
+  start; deep(q.a[2].row[1], q.a, q.r); writeln('4 ', q.a[2].row[1]);
+  start; deep(q.r.id, q.a, q.a[2]); writeln('5 ', q.r.id);
+  start; deep(q.m[2, 3], q.a, q.a[2]); writeln('6 ', q.m[2, 3]);
+  start; letter(g[1].name[1], g[1]); writeln('7 ', g[1].name);
+  start; letter(g[2].note[2], g[1]); writeln('8 ', g[2].note);
+  start; letters(one.name[2], one.note[1]); writeln('9 ', one.name, ' ', one.note);
+  start; given(g[1].row[1], g[1]); writeln('10 ', g[1].row[1], ' ', g[1].id, ' ', g[2].id);
+  start; with q.r do begin deep(id, q.a, q.r); row[2] := 6; name := 'with' end; writeln('11 ', q.r.id, ' ', q.r.row[2], ' ', q.r.name);
+end.
+--- out
+  1 10 40
+1 21
+  2 10 40
+2 21
+  2 40
+3 61
+  8 20 60
+4 21
+  8 20 60
+5 21
+  8 20 60
+6 51
+  old was
+7 Zew
+  old was
+8 iZ
+9 nYw Xs
+  1
+10 11 51 20
+  8 20 60
+11 21 6 with
+=== shared_threads  threads that change parts of an array, by name, WITH and pointer, beside the program that has it by value
+--- a.pas
+program a;
+type
+  TR = record x, y: integer; name: string[10]; list: array[1..4] of integer end;
+  TA = array[1..30] of TR;
+var
+  g: TA; round, wrong, k, n, a, b: integer;
+
+procedure one;
+var i, m: integer;
+begin
+  for m := 1 to 10 do for i := 1 to 10 do begin
+    g[i].x := g[i].x + 1; g[i].name := 'one'; g[i].list[m mod 2 + 1] := g[i].list[m mod 2 + 1] + 1;
+    with g[i] do y := y + 1
+  end
+end;
+
+procedure two;
+var i, m: integer; p: ^TR;
+begin
+  for m := 1 to 10 do for i := 11 to 20 do begin
+    p := @g[i]; p^.x := p^.x + 1; p^.name := 'two'; p^.list[m mod 2 + 1] := p^.list[m mod 2 + 1] + 1; inc(p^.y)
+  end
+end;
+
+function sum(const v: TA): integer;
+var i, s: integer;
+begin s := 0; for i := 21 to 30 do s := s + v[i].x; sum := s end;
+
+function own(v: TA; n: integer): integer;
+var i: integer;
+begin for i := 21 to 30 do v[i].x := n; own := sum(v) end;
+
+procedure beside(var last: TR; const v: TA);
+var i: integer;
+begin
+  a := CreateThread(@one); b := CreateThread(@two);
+  for i := 1 to 10 do begin
+    last.x := last.x + 1; last.name := 'last';
+    if own(g, i) <> 10 * i then wrong := wrong + 1;
+    if v[25].y <> 25 then wrong := wrong + 1;
+    g[29].y := g[29].y + sum(g) - sum(g)
+  end;
+  WaitForThread(a); WaitForThread(b)
+end;
+
+begin
+  wrong := 0;
+  for round := 1 to 20 do begin
+    for k := 1 to 30 do begin g[k].x := k; g[k].y := k; g[k].name := 'none'; for n := 1 to 4 do g[k].list[n] := 0 end;
+    beside(g[30], g);
+    for k := 1 to 20 do begin
+      if (g[k].x <> k + 10) or (g[k].y <> k + 10) then wrong := wrong + 1;
+      for n := 1 to 2 do if g[k].list[n] <> 5 then wrong := wrong + 1
+    end;
+    if (g[1].name <> 'one') or (g[20].name <> 'two') or (g[30].name <> 'last') or (g[30].x <> 40) or (g[29].y <> 29) then wrong := wrong + 1
+  end;
+  writeln('wrong: ', wrong)
+end.
+--- out
+wrong: 0
+
+=== var_nested  a VAR parameter of any type, whole, in a routine inside the one that has it
+--- var_nested.pas
+program var_nested;
+type TA = array[1..3] of integer; TR = record a: integer; s: string end; TB = array[1..2] of TA; TS = set of 0..7; TD = array of integer;
+  TF = function(x: integer): integer; PI = ^integer;
+var g, h: TA; q, q2: TR; b, b2: TB; i: integer; s, s2: string; t, t2: TS; d, d2: TD; f, f2: TF; r8: double; c: char; pt: PI;
+function sum(p: TA): integer; begin sum := p[1] + p[2] end;
+function ida(const p: TR): integer; begin ida := p.a end;
+function twice(x: integer): integer; begin twice := 2 * x end;
+procedure arr(var p: TA);
+  procedure x; begin h := p; writeln('arr ', h[1], ' ', sum(p), ' ', p[2]) end;
+begin x end;
+procedure rec(var p: TR);
+  procedure x; begin q2 := p; writeln('rec ', q2.a, ' ', q2.s, ' ', ida(p), ' ', p.s) end;
+begin x end;
+procedure two(var p: TB);
+  procedure x; begin b2 := p; h := p[2]; writeln('two ', b2[1][1], ' ', h[1], ' ', sum(p[1])) end;
+begin x end;
+procedure scal(var p: integer; var u: double; var v: char; var w: PI);
+  procedure x; begin i := p + 1; r8 := u * 2; c := v; writeln('scal ', i, ' ', twice(p), ' ', r8:0:1, ' ', c, ' ', w^) end;
+begin x end;
+procedure text(var p: string);
+  procedure x; begin s2 := p; s2 := s2 + p; writeln('text ', s2, ' ', length(p), ' ', p) end;
+begin x end;
+procedure sets(var p: TS);
+  procedure x; begin t2 := p; t2 := t2 + [5]; if 3 in p then writeln('sets ', 5 in t2, ' ', 5 in p, ' ', p * [3] = [3]) end;
+begin x end;
+procedure dyn(var p: TD);
+  procedure x; begin d2 := p; writeln('dyn ', d2[1], ' ', length(p), ' ', p[1]) end;
+begin x end;
+procedure fun(var p: TF);
+  procedure x; begin f2 := p; writeln('fun ', f2(4), ' ', p(5)) end;
+begin x end;
+function deep(var p: TA; const k: TR): integer;
+  function x: integer;
+    procedure y; begin h := p; q2 := k; h[2] := sum(p) + ida(k) end;
+  begin y; x := h[2] + sum(p) end;
+begin deep := x end;
+procedure outp(out p: TA);
+  procedure x; begin p := g; h := p; writeln('outp ', h[1], ' ', sum(p)) end;
+begin x end;
+procedure cons(const p: TA; const r: TR);
+  procedure x; begin h := p; q2 := r; writeln('cons ', h[1], ' ', sum(p), ' ', q2.a, ' ', ida(r)) end;
+begin x end;
+procedure pass(var p: TA; var r: TR);
+  procedure inner(var a: TA; v: TA; const c: TA; var b: TR; w: TR); begin a[1] := a[1] + 1; b.a := b.a + 1; writeln('pass ', a[1], ' ', v[1], ' ', p[1], ' ', b.a, ' ', w.a, ' ', r.a) end;
+  procedure x; begin inner(p, p, p, r, r) end;
+begin x end;
+begin
+  g[1] := 7; g[2] := 8; q.a := 7; q.s := 'seven'; b[1] := g; b[2] := g; b[2][1] := 9; i := 7; s := 'ab'; t := [3]; setlength(d, 3); d[1] := 7; f := @twice; r8 := 1.5; c := 'c'; new(pt); pt^ := 3;
+  arr(g); rec(q); two(b); scal(i, r8, c, pt); text(s); sets(t); dyn(d); fun(f); writeln('deep ', deep(g, q)); outp(h); cons(g, q); pass(g, q);
+end.
+--- out
+arr 7 15 8
+rec 7 seven 7 seven
+two 7 9 15
+scal 8 16 3.0 c 3
+text abab 2 ab
+sets TRUE FALSE TRUE
+dyn 7 3 7
+fun 8 10
+deep 37
+outp 7 15
+cons 7 15 7 7
+pass 8 7 8 8 7 8
+
+=== field_ranges  for..in, High, Low and SizeOf of fields, named in full and by WITH
+--- field_ranges.pas
+program field_ranges;
+type TI = array[1..3] of integer; TIN = record c: TI; d: array of string; s: set of 1..9; t: string end; TO2 = record a: integer; b: TIN; p: ^TIN end; PO = ^TO2;
+  A = array[1..2] of TI; TF = function(x: integer): integer;
+var o: TO2; q: PO; aa: array[1..2] of TO2; i, n: integer; s: string; ch: char;
+function ho(var a: array of integer): integer; begin ho := high(a) * 10 + low(a) end;
+procedure hq(a: TI); procedure x; begin writeln(high(a), low(a), sizeof(a) div sizeof(integer)) end; begin writeln(high(a), low(a), sizeof(a) div sizeof(integer)); x end;
+procedure hs(a: string); begin writeln(high(a), ' ', low(a), ' ', sizeof(a) > 0) end;
+begin
+  o.a := 1; o.b.c[1] := 1; o.b.c[2] := 2; o.b.c[3] := 3; setlength(o.b.d, 2); o.b.d[0] := 'x'; o.b.d[1] := 'y'; o.b.s := [2, 4]; o.b.t := 'uv'; new(o.p); o.p^ := o.b; o.p^.t := 'pq';
+  with o do with b do begin n := 0; for i in c do n := n * 10 + i; writeln(n); for ch in t do write(ch); writeln end;
+  with o.b do begin for i in s do write(i); for ch in t do write(ch); writeln end;
+  with o, b do begin n := 0; for i in c do n := n * 10 + i; writeln(n); for ch in t do write(ch); writeln end;
+  with o do begin for i in b.c do write(i); for ch in p^.t do write(ch); for s in p^.d do write(s); writeln end;
+  new(q); q^ := o; with q^ do begin for i in b.s do write(i); with p^ do for ch in t do write(ch); writeln end;
+  aa[2] := o; i := 2; with aa[i] do begin for n in b.c do write(n); writeln end;
+  writeln(ho(o.b.c)); hq(o.b.c); hs('abc'); writeln(high(A), low(A), sizeof(A) div sizeof(integer));
+end.
+--- out
+123
+uv
+24uv
+123
+uv
+123pqxy
+24pq
+123
+20
+313
+313
+255 0 TRUE
+216
+
+=== const_elements  elements of arrays and fields as the elements of an `array of const`
+--- const_elements.pas
+program const_elements;
+{$mode objfpc}{$H+}
+type TI = array[1..3] of integer; R = record c: TI; n: integer end;
+var v: TI; r1: R; m: array[1..2, 1..2] of integer; d: array of integer;
+function many(const a: array of const): integer; begin many := length(a) end;
+procedure p; var w: TI; begin w[1] := 1; writeln(many([w[1], 'x', w[2]]), many([v[1], 'x', v[2]]), many([r1.c[1], r1.n])) end;
+begin
+  v[1] := 1; writeln(many([v[1], 'x', v[2]]));
+  writeln(many([m[1, 2], m[1][2]]));
+  setlength(d, 2); writeln(many([d[1], d[0]]));
+  with r1 do writeln(many([c[1], n]));
+  p;
+end.
+--- out
+3
+2
+2
+2
+332
+
+=== format_names  Format's arguments by names that a WITH or a routine takes from outside
+--- format_names.pas
+program format_names;
+{$mode objfpc}{$H+}
+uses SysUtils;
+type R = record n: integer; s: string; x: double; c: char; a: array[1..2] of integer end;
+var n, s2: string; s: integer; x: char; c: double; a: array[1..2] of string; r1: R;
+procedure p(k: integer);
+var n: double;
+begin
+  n := 2.5;
+  with r1 do writeln(Format('%d %s %.1f %s %d', [n, s, x, c, a[k]]));
+  with r1 do writeln(Format('%d %s %.1f', [n + 1, s + '!', x * 2]));
+  writeln(Format('%.1f %d %s %.1f %s', [n, s, x, c, a[k]]));
+end;
+begin
+  n := 'global'; s := 7; x := 'x'; c := 1.5; a[2] := 'two';
+  r1.n := 42; r1.s := 'field'; r1.x := 3.5; r1.c := 'q'; r1.a[2] := 22;
+  with r1 do writeln(Format('%d %s %.1f %s %d', [n, s, x, c, a[2]]));
+  with r1 do writeln(Format('%d %s %.1f %d', [n + 1, s + '!', x * 2, a[1 + 1] + 1]));
+  writeln(Format('%s %d %s %.1f %s', [n, s, x, c, a[2]]));
+  p(2);
+end.
+--- out
+42 field 3.5 q 22
+43 field! 7.0 23
+global 7 x 1.5 two
+42 field 3.5 q 22
+43 field! 7.0
+2.5 7 x 1.5 two
+
+=== move_row  Move into an element, itself an array, of an array of two dimensions
+--- move_row.pas
+program move_row;
+type TI = array[1..3] of integer; A = array[1..2, 1..3] of TI;
+var e: A; g: TI; i: integer;
+begin
+  g[1] := 9; g[2] := 8; g[3] := 7;
+  move(g, e[2, 1], sizeof(g)); writeln(e[2, 1][1]); 
+end.
+--- out
+9
+
+=== new_through  New and Dispose through a pointer to a pointer
+--- new_through.pas
+program new_through;
+type PI = ^integer; PPI = ^PI; R = record a: integer end; PR = ^R;
+var q: PPI; q2: ^PI; q3: ^PR; p: PI;
+begin
+  new(q); new(q^); q^^ := 5; writeln(q^^);
+  new(q3); new(q3^); q3^^.a := 6; writeln(q3^^.a);
+  new(q2); new(q2^); q2^^ := 7; writeln(q2^^); p := q2^; writeln(p^); dispose(q2^); dispose(q2);
+end.
+--- out
+5
+6
+7
+7
+
+=== nil_routine  nil for a variable, and a result, of a procedural type
+--- nil_routine.pas
+program nil_routine;
+type F = function(a: integer): integer;
+function twice(a: integer): integer; begin twice := 2 * a end;
+function pick: F;
+var g: F;
+begin
+  g := @twice; g := nil; writeln(assigned(g));
+  result := @twice; result := nil; writeln(assigned(result));
+end;
+var h: F;
+begin
+  h := pick; writeln(assigned(h), h = nil);
+end.
+--- out
+FALSE
+FALSE
+FALSETRUE
+
+=== chars_text  an array of Char as text: written, compared, joined, passed, converted
+--- chars_text.pas
+program chars_text;
+type TC = array[1..4] of char; TZ = array[0..5] of char; PC = packed array[1..4] of char;
+const K: TC = 'wxyz'; Z: TZ = 'pq'; 
+var c, d: TC; z1: TZ; p: PC; s: string; ss: string[3]; u: ansistring; i, code: integer; ch: char; f: text; x: real;
+    r: record t: TC; a: array[1..2] of TC end;
+function up(const x: TC): char; begin up := upcase(x[2]) end;
+function mk(a: char): TC; begin mk := 'mmmm'; mk[1] := a end;
+function same(const a: string): string; begin same := '<' + a + '>' end;
+procedure change(var x: TC); begin x := 'chan' end;
+procedure open(const x: array of char); var i: integer; begin for i := 0 to high(x) do write(x[i]); writeln(high(x)) end;
+begin
+  writeln(K, K[2], Z, '|', length(K), length(Z));
+  c := 'abcd'; writeln(up(c), up('efgh'), same(c), mk('q'));
+  open(c); open(K);
+  change(c); writeln(c, c[4]);
+  r.t := c; r.a[2] := r.t; writeln(r.a[2], r.a[2][3]);
+  z1 := 'data'; writeln(uppercase(z1), lowercase('X' + z1), pos('t', z1), copy(z1, 2, 2));
+  z1 := '12'; val(z1, i, code); writeln(i, ' ', code); 
+  z1 := '2.5'; val(z1, x, code); writeln(x:0:2, ' ', code); 
+  s := z1; ss := z1; u := z1; writeln(s, ss, u, length(s));
+  str(17, s); z1 := s; writeln(z1, '|');
+  p := 'pack'; if p = 'pack' then writeln('ok'); if p < 'pad ' then writeln('less');
+  d := c; if d = c then writeln('same'); d[1] := 'C'; if d <> c then writeln('differ'); if d < c then writeln('before');
+  c := 'zz'; writeln(ord(c[3]), ord(c[4]));
+  c := 'toolong'; writeln(c);
+  ch := 'k'; c := ch; writeln(c[1], ord(c[2]));
+  writeln(c[1] + 'x', 'x' + d, d + 'x', d + d);
+  case d[2] of 'h': writeln('h') end;
+  for ch in d do write(ch, '.'); writeln;
+end.
+--- out
+wxyzxpq|46
+BF<abcd>qmmm
+abcd3
+wxyz3
+chann
+chana
+DATAxdata3at
+12 0
+2.50 0
+2.52.52.53
+17|
+ok
+less
+same
+differ
+before
+00
+tool
+k0
+kxxChanChanxChanChan
+h
+C.h.a.n.
+
+=== chars_places  arrays of Char in records, arrays, constants, files and SysUtils' routines
+--- chars_places.pas
+program chars_places;
+uses sysutils;
+type TC = array[1..4] of char; TZ = array[0..5] of char; PC = packed array[1..4] of char;
+  TR = record n: integer; t: TC; z: TZ end;
+var c, d: TC; z: TZ; s: string; i: integer; r: TR; a: array[1..3] of TC; p: ^TC; m: array[1..2, 1..3] of char; f: text; b: boolean;
+procedure lit(const x: array of char); begin writeln(length(x), x[0], x[high(x)]) end;
+procedure val1(x: TC); begin x[1] := '#'; writeln(x) end;
+function txt(s: string): string; begin txt := '[' + s + ']' end;
+function count(s: string): integer; begin count := length(s) end;
+procedure inner; const L: TC = 'loca'; var v: TC; procedure deep; begin v := 'deep'; writeln(v, L[2], v + L) end; begin deep; writeln(v[4], L) end;
+begin
+  lit('hello'); val1('para'); c := 'keep'; val1(c); writeln(c);
+  inner;
+  r.t := 'rec1'; r.z := 'zz'; writeln(r.t, r.z, length(r.z), ord(r.z[2])); with r do begin t := 'with'; writeln(t, t[2]) end;
+  a[2] := 'a2.!'; writeln(a[2], a[2][1], a[2][4]); a[3] := a[2]; a[3][1] := 'X'; writeln(a[2], a[3]);
+  new(p); p^ := 'heap'; writeln(p^, p^[4]); p^[1] := 'H'; writeln(p^); dispose(p);
+  m[1] := 'abc'; m[2] := 'de'; writeln(m[1, 2], m[2, 1], ord(m[2, 3]));
+  z := 'name'; s := z + '.txt'; writeln(s, ' ', txt(z), count(z)); writeln(txt(c), count(c), txt(c + '!'), count(z + z));
+  writeln(format('%s|%d|%5s', [c, 5, z])); writeln(uppercase(c), ' ', upcase(c[1]));
+  writeln(trim(z), quotedstr(z), comparetext(c, 'KEEP'), stringreplace(z, 'a', 'o', []));
+  z := '42'; writeln(strtoint(z) + 1);
+  z := 'c4.tmp'; assign(f, z); rewrite(f); write(f, c); close(f); reset(f); readln(f, d); close(f); writeln(d); writeln(fileexists(z)); erase(f);
+  writeln(string(c), string(z)); b := c = 'keep'; writeln(b, 'keep' = c, c <> 'kept', c < 'keeq', c >= 'keep', c = d);
+  writeln(c:6, '|', z:8, '|', c:2); writeln('x' + c, c[1] + c, c + c[1]);
+  insert(c, s, 1); writeln(s); delete(s, 1, 4); writeln(s); writeln(pos('e', c), pos(c, 'xkeepx'), copy(c, 2, 2), concat(c, z, 'e'));
+  case s[1] of 'n': writeln('n') end; writeln(length(c), high(c), low(c), sizeof(c), sizeof(z));
+  c := ''; writeln(ord(c[1]), ord(c[4])); c := 'ab'; c := c; writeln(c[2]); s := 'from s'; c := s; writeln(c); c := s[2]; writeln(c[1], ord(c[2]));
+end.
+--- out
+5ho
+#ara
+#eep
+keep
+deepodeeploca
+ploca
+rec1zz60
+withi
+a2.!a!
+a2.!X2.!
+heapp
+Heap
+bd0
+name.txt [name]4
+[keep]4[keep!]8
+keep|5| name
+KEEP K
+name'name'0nome
+43
+keep
+TRUE
+keepc4.tmp
+TRUETRUETRUETRUETRUETRUE
+  keep|  c4.tmp|keep
+xkeepkkeepkeepk
+keepname.txt
+name.txt
+22eekeepc4.tmpe
+n
+44146
+00
+b
+from
+r0
+
+=== chars_pointers  the routines of Strings on arrays of Char that were assigned to each other
+--- chars_pointers.pas
+program chars_pointers;
+{$mode objfpc}{$H+}
+uses SysUtils, Strings;
+type TA = array[0..7] of Char; TR = record t: TA; n: integer end;
+var a, b, c: TA; r, q: TR; p: PChar; m: array[1..2] of TA;
+procedure fill(p: PChar); begin p^ := 'X'; p[1] := 'Y' end;
+procedure byval(x: TA); begin StrPCopy(x, 'val'); fill(x); writeln(x) end;
+procedure byref(var x: TA); var y: TA; begin y := x; StrPCopy(x, 'ref'); writeln(x, ' ', y); y := x; fill(x); writeln(x, ' ', y) end;
+begin
+  StrPCopy(a, 'abc'); b := a; StrPCopy(a, 'xyz'); writeln(a, ' ', b);
+  b := a; StrCopy(a, 'one'); writeln(a, ' ', b);
+  b := a; StrCat(a, '!'); writeln(a, ' ', b);
+  b := a; StrLCopy(a, 'longer', 4); writeln(a, ' ', b);
+  b := a; StrUpper(a); writeln(a, ' ', b); StrLower(a); writeln(a);
+  b := a; fill(a); writeln(a, ' ', b);
+  b := a; p := a; p[2] := '-'; writeln(a, ' ', b, ' ', p);
+  b := a; p := @a[1]; p^ := '+'; writeln(a, ' ', b, ' ', p);
+  StrPCopy(r.t, 'field'); q := r; StrPCopy(r.t, 'other'); writeln(r.t, ' ', q.t); q := r; fill(q.t); writeln(r.t, ' ', q.t);
+  StrPCopy(m[1], 'row'); m[2] := m[1]; StrPCopy(m[2], 'two'); writeln(m[1], ' ', m[2]); fill(m[1]); writeln(m[1], ' ', m[2]);
+  c := a; byval(c); writeln(c, ' ', a); byref(c); writeln(c, ' ', a);
+  writeln(StrLen(a), ' ', StrComp(a, b), ' ', StrPos(a, '-') - PChar(a), ' ', StrScan(b, 'n') = nil, ' ', StrEnd(c) - PChar(c), ' ', StrPas(c));
+  p := StrNew(a); StrPCopy(p, 'new'); writeln(p, ' ', a); StrDispose(p);
+end.
+--- out
+xyz abc
+one xyz
+one! one
+long one!
+LONG long
+long
+XYng long
+XY-g XYng XY-g
+X+-g XY-g +-g
+other field
+other XYher
+row two
+XYw two
+XYl
+X+-g X+-g
+ref X+-g
+XYf ref
+XYf X+-g
+4 -46 2 TRUE 3 XYf
+new X+-g
+
+=== with_kept  an element in a WITH or behind a pointer while its array gets a new value
+--- with_kept.pas
+program with_kept;
+{$mode objfpc}
+type TR = record id: integer; s: string end; TD = array of TR; PR = ^TR; TN = array of integer; PI = ^integer;
+var g, keep: TD; p: PR; n: TN; q: PI;
+procedure loc;
+var a, b: TD; r: PR;
+begin
+  setlength(a, 3); a[1].id := 1; b := a;
+  r := @a[1]; a := copy(a); r^.id := 5; writeln('local ', a[1].id, ' ', r^.id, ' ', b[1].id);
+end;
+begin
+  setlength(g, 3); g[1].id := 1; g[1].s := 'one';
+  with g[1] do begin g := copy(g); id := 2; writeln(id) end; writeln('with ', g[1].id);
+  g[1].id := 1;
+  p := @g[1]; g := copy(g); p^.id := 3; writeln('pointer ', g[1].id, ' ', p^.id);
+  g[1].id := 1; keep := g;
+  p := @g[1]; g := copy(g); p^.id := 4; writeln('kept ', g[1].id, ' ', p^.id, ' ', keep[1].id);
+  setlength(n, 3); n[1] := 1;
+  q := @n[1]; n := copy(n); q^ := 7; writeln('number ', n[1], ' ', q^);
+  g[1].id := 1; p := @g[1]; setlength(g, 4); p^.id := 6; writeln('longer ', g[1].id, ' ', p^.id);
+  loc;
+end.
+--- out
+2
+with 1
+pointer 1 3
+kept 1 4 4
+number 1 7
+longer 6 6
+local 1 5 5
+
+=== with_targets  WITH on elements, pointers and results: what it opens is settled on entry
+--- with_targets.pas
+program with_targets;
+{$mode objfpc}
+type PN = ^TN; TN = record id: integer; next: PN; inner: record k: integer; back: PN end end;
+     TH = record head: PN; list: array[1..3] of PN end;
+var a, b, c, p: PN; h: TH; i: integer; pp: ^PN;
+procedure show(const s: string); begin writeln(s, ': ', a^.id, ' ', b^.id, ' ', c^.id, ' ', a^.inner.k, ' ', b^.inner.k) end;
+procedure byvar(var q: PN); begin with q^ do begin q := next; id := id + 100 end end;
+function first: PN; begin inc(i); first := a end;
+begin
+  new(a); new(b); new(c);
+  a^.id := 1; b^.id := 2; c^.id := 3; a^.next := b; b^.next := c; c^.next := nil;
+  a^.inner.k := 0; b^.inner.k := 0; c^.inner.k := 0; a^.inner.back := b; b^.inner.back := c;
+  p := a;
+  with p^ do begin p := next; id := id + 10 end;
+  show('one step'); writeln(p^.id);
+  p := a;
+  while p <> nil do with p^ do begin p := next; id := id + 1 end;
+  show('whole list');
+  p := a; with p^.inner do begin p := back; k := k + 5 end;
+  show('inner');
+  h.head := a; with h.head^ do begin h.head := next; id := 50 end;
+  show('field');
+  h.list[2] := a; i := 2; with h.list[i]^ do begin h.list[i] := next; i := 1; id := 60 end;
+  show('element');
+  p := a; byvar(p); show('var parameter'); writeln(p = b);
+  p := a; with p^, inner do begin p := next; k := 7; id := 70 end;
+  show('two');
+  p := a; with p^ do with next^ do begin p := next; id := 80 end;
+  show('nested'); 
+  i := 0; with first^ do begin id := id + 1; inner.k := id; next := next end; writeln('calls ', i);
+  p := a; pp := @p; with pp^^ do begin p := next; id := 90 end; show('twice');
+end.
+--- out
+one step: 11 2 3 0 0
+2
+whole list: 12 3 4 0 0
+inner: 12 3 4 5 0
+field: 50 3 4 5 0
+element: 60 3 4 5 0
+var parameter: 160 3 4 5 0
+TRUE
+two: 70 3 4 7 0
+nested: 70 80 4 7 0
+calls 1
+twice: 90 80 4 71 0
+
+=== with_kinds  every kind of target a WITH can have, and WITH in a WITH
+--- with_kinds.pas
+program with_kinds;
+{$mode objfpc}{$H+}
+type PN = ^TN; PI = ^TI2;
+     TI2 = record x, y: integer; more: PN end;
+     TN = record id: integer; next: PN; sub: PI; name: string; k: integer; c: char end;
+     TL = array of TN; TG = array['a'..'c'] of integer; TArr = array[1..4] of TN;
+var na, nb, nc, p: PN; list: TL; i, calls: integer; g: TG; arr: TArr;
+    next: PI; sub: string; id: double; name: integer;   { names of fields, of other types }
+function pick(n: integer): PN; begin inc(calls); if n = 1 then pick := na else if n = 2 then pick := nb else pick := nc end;
+function first: PN; begin inc(calls); first := na end;
+function whole(n: integer): TN; begin inc(calls); whole.id := n; whole.name := 'w' + chr(48 + n); whole.next := nb; whole.sub := nil; whole.k := 0; whole.c := 'x' end;
+function many: TL; begin inc(calls); setlength(result, 2); result[1].id := 77; result[1].name := 'm' end;
+function count: integer; begin inc(calls); count := 2 end;
+procedure fresh;
+begin
+  na^.id := 1; nb^.id := 2; nc^.id := 3; na^.next := nb; nb^.next := nc; nc^.next := nil; na^.name := 'a'; nb^.name := 'b'; nc^.name := 'c';
+  na^.sub^.x := 10; nb^.sub^.x := 20; nc^.sub^.x := 30; na^.sub^.more := nb; nb^.sub^.more := nc; nc^.sub^.more := nil; na^.k := 1; nb^.k := 2; nc^.k := 3;
+  na^.c := 'a'; nb^.c := 'b'; nc^.c := 'c'; calls := 0;
+end;
+procedure show(const s: string);
+begin writeln(s, ': ', na^.id, nb^.id, nc^.id, ' ', na^.name, nb^.name, nc^.name, ' ', na^.sub^.x, ' ', nb^.sub^.x, ' ', nc^.sub^.x, ' ', calls); fresh end;
+procedure nested;
+var q: PN;
+  procedure step; begin q := q^.next end;
+begin q := na; with q^ do begin step; id := 9 end; show('nested routine') end;
+procedure addressed; var q: PN; w: ^PN; begin q := na; w := @q; with q^ do begin w^ := w^^.next; id := 8 end; show('through an address') end;
+function giveback: PN; begin giveback := na; result := na; with result^ do begin result := next; id := 7 end; end;
+procedure byvalue(q: PN); begin with q^ do begin q := next; id := 6; if q <> nil then q^.id := 5 end end;
+procedure own; var q: PN; begin q := na; with q^ do begin id := 4; name := name + '!'; if q = na then k := 0 end; show('own') end;
+procedure walk; var q: PN; s: integer; begin s := 0; q := na; while q <> nil do with q^ do begin s := s * 10 + id; q := next end; writeln('walk ', s) end;
+begin
+  new(na); new(nb); new(nc); new(na^.sub); new(nb^.sub); new(nc^.sub); fresh;
+  new(next); next^.x := -1; next^.more := nil; sub := 'global'; id := 0.5; name := -5;
+  with first^ do begin id := id + 1; name := name + 'x'; k := id end; show('bare function');
+  with pick(2)^ do begin id := id + 1; name := name + 'x'; k := id end; show('function');
+  with pick(1)^.next^ do begin id := id + 1; name := name + 'y' end; show('function and on');
+  with whole(3) do begin writeln(id, name, next^.name); id := 4; writeln(id) end; show('function of a record');
+  with many[1] do writeln(id, name); show('function of an array');
+  with na^ do with next^ do begin p := na; na := nc; id := 40 end; na := p; 
+  show('field of the outer one');
+  with na^ do with sub^ do begin sub := nil; x := 11; y := 12; next := nil end; writeln(na^.sub = nil, na^.next = nil); new(na^.sub); na^.sub^.x := 0; na^.sub^.more := nil; show('outer pointer cleared');
+  with na^ do with next^ do with sub^ do begin x := 21; more := nil; id := 22; name := 'deep' end; show('three deep');
+  p := na; with p^, sub^, more^ do begin p := nil; id := 23; x := 24 end; show('list of three');
+  p := na; with p^ do begin p := nil; with next^ do begin id := 1; next := nil end; name := 'after' end; show('outer goes on');
+  setlength(list, 3); for i := 0 to 2 do begin list[i].id := i; list[i].k := 2 - i end;
+  i := 1; with list[i] do begin i := 2; id := 50; with list[k] do begin id := 60; k := 0 end; k := 9 end; writeln(list[0].id, list[1].id, list[2].id, list[1].k, i);
+  with list[count] do begin id := 70; k := 71 end; writeln(list[2].id, list[2].k); show('index by a function');
+  with list[1] do begin list := copy(list); id := 80 end; writeln(list[1].id);
+  for i := 1 to 4 do arr[i].id := i; i := 1; with arr[i + 1] do begin i := 3; id := 90 end; with arr[ord(chr(3))] do id := 91; writeln(arr[1].id, arr[2].id, arr[3].id, arr[4].id);
+  with na^ do g[c] := 5; writeln(g['a']);
+  nested; addressed; p := giveback; writeln(p^.id); show('result'); byvalue(na); show('by value'); own; walk;
+  writeln(next^.x, sub, id:0:1, name);
+end.
+--- out
+bare function: 223 axbc 10 20 30 1
+function: 133 abxc 10 20 30 1
+function and on: 133 abyc 10 20 30 1
+3w3b
+4
+function of a record: 123 abc 10 20 30 1
+77m
+function of an array: 123 abc 10 20 30 1
+field of the outer one: 1403 abc 10 20 30 0
+TRUETRUE
+outer pointer cleared: 123 abc 0 20 30 0
+three deep: 1223 adeepc 10 21 30 0
+list of three: 1233 abc 24 20 30 0
+outer goes on: 113 afterbc 10 20 30 0
+060292
+7071
+index by a function: 123 abc 10 20 30 1
+60
+190914
+5
+nested routine: 923 abc 10 20 30 0
+through an address: 823 abc 10 20 30 0
+2
+result: 723 abc 10 20 30 0
+by value: 653 abc 10 20 30 0
+own: 423 a!bc 10 20 30 0
+walk 123
+-1global0.5-5
+
+=== with_names  a WITH's fields hide variables, constants, types and routines of the same names
+--- with_names.pas
+program with_names;
+{$mode objfpc}{$H+}
+type TI = array[1..3] of integer; TF = function(x: integer): integer;
+     H = record v: TI; c: integer; f: TF; w: integer; s: string end;
+var gf: TF;
+procedure v(a: integer); begin end;
+procedure w; begin writeln('procedure w') end;
+const c = 5; f = 'text';
+function twice(x: integer): integer; begin twice := 2 * x end;
+function s(a, b: integer): string; begin s := 'function' end;
+procedure run;
+var h: H; i: integer;
+begin
+  h.v[1] := 1; h.v[2] := 2; h.v[3] := 4; h.c := 6; h.f := @twice; h.w := 8; h.s := 'field';
+  with h do begin
+    writeln(v[1], v[2]); w := w + 1; writeln(w); s := s + '!'; writeln(s, s[1]);
+    c := c + 1; writeln(c); inc(c); writeln(c);
+    gf := f; writeln(gf(3), f(4));
+    for i in v do write(i); writeln;
+    v[2] := 9; writeln(v[2], length(v));
+  end;
+end;
+begin run end.
+--- out
+12
+9
+field!f
+7
+8
+68
+124
+93
+
+=== method_with  WITH in the methods of a record, on its own fields, on others and on Self
+--- method_with.pas
+program method_with;
+{$mode objfpc}{$H+}{$modeswitch advancedrecords}
+type
+  PNode = ^TNode;
+  TNode = record id, k: integer; next: PNode; end;
+  TItem = record name: string; amount: integer; more: TNode end;
+  TList = record
+    count, limit: integer;
+    items: array[1..5] of TItem;
+    first: PNode;
+    procedure add(const n: string; a: integer);
+    procedure swapNames(i, j: integer);
+    function item(i: integer): TItem;
+    function total: integer;
+    procedure clear;
+  end;
+procedure TList.clear; begin count := 0; limit := 5; new(first); first^.id := 9; first^.next := nil end;
+procedure TList.add(const n: string; a: integer);
+begin
+  inc(count);
+  with items[count] do begin name := n; amount := a; more.id := count * 10; more.k := limit end;
+end;
+procedure TList.swapNames(i, j: integer);
+var t: string;
+begin
+  with items[i] do begin t := name; name := items[j].name; items[j].name := t; amount := amount + count end;
+  with items[j], more do begin id := id + 1; amount := amount * 2; k := total end;
+  with self do with items[count] do more.next := first;
+  with first^ do begin id := id + count; k := item(1).amount end;
+end;
+function TList.item(i: integer): TItem; begin result := items[i] end;
+function TList.total: integer;
+var i: integer;
+begin total := 0; for i := 1 to count do with items[i] do result := result + amount end;
+var l: TList; i: integer; p: ^TList; name: integer;
+begin
+  l.clear; l.add('one', 1); l.add('two', 2); l.add('three', 3); l.swapNames(1, 2); name := 4;
+  for i := 1 to l.count do with l.items[i] do write(name, ' ', amount, ' ', more.id, ' ', more.k, '; '); writeln(name);
+  with l.first^ do writeln(id, ' ', k, ' ', l.items[3].more.next^.id);
+  with l do begin add('four', 4); writeln(count, ' ', total, ' ', items[count].name) end;
+  with l.item(2) do writeln(name, amount); with l do with item(1) do writeln(name, amount, more.id);
+  p := @l; with p^ do begin add('five', 5); with items[5] do begin name := name + '!'; writeln(name, count) end end;
+  with p^.items[2].more do writeln(id, k);
+end.
+--- out
+two 4 10 5; one 4 21 11; three 3 30 5; 4
+12 4 12
+4 15 four
+one4
+two410
+five!5
+2111
+
+=== method_names  fields named like routines and constants, with signs and calls, in a method and in a WITH
+--- method_names.pas
+program method_names;
+{$mode objfpc}{$H+}{$modeswitch advancedrecords}
+type TF = function(x: integer): integer; TR = record a: integer; b: string end;
+     H = record v: integer; f: TF; r: TR; procedure go; end;
+procedure v(a: integer); begin end;
+procedure r; begin end;
+const f = 'text';
+function twice(x: integer): integer; begin twice := 2 * x end;
+procedure H.go; begin writeln(-v, ' ', not v, ' ', f(4), ' ', +v); with r do writeln(a, b) end;
+var x: H;
+begin
+  x.v := 5; x.f := @twice; x.r.a := 1; x.r.b := 'b'; x.go;
+  with x do begin writeln(-v, ' ', not v, ' ', f(4), ' ', +v); with r do writeln(a, b) end;
+end.
+--- out
+-5 -6 8 5
+1b
+-5 -6 8 5
+1b
+
+=== method_parts  a method with types, constants, variables and routines of its own
+--- method_parts.pas
+program method_parts;
+{$mode objfpc}{$H+}{$modeswitch advancedrecords}{$modeswitch anonymousfunctions}{$modeswitch functionreferences}
+type
+  PR = ^TR;
+  TP = procedure;
+  TF = function: integer;
+  TR = record
+    v: integer; name: string; next: PR; c: array[1..3] of integer;
+    function sum: integer;
+    procedure change(by: integer);
+    function handler: TP;
+    procedure each;
+  end;
+var g: TR; p: TP; f: TF;
+function TR.sum: integer;
+type TPair = record v, w: integer; name: string end;
+const c2: array[1..2] of integer = (10, 20); k = 3;
+var q: TR; a: TPair; first: integer = 7; i: integer;
+  function nested(v: integer): integer; var name: integer; begin name := v * 2; nested := name + c[1] end;
+  procedure setname; var w: integer; begin w := v; name := name + '+'; next := nil; v := w + 1 end;
+begin
+  q.v := 100; q.name := 'q'; q.c[2] := 5; a.v := 1; a.w := 2; a.name := 'pair';
+  setname; sum := v + q.v + q.c[2] + a.v + a.w + c2[2] + k + first + nested(4);
+  for i := 1 to 3 do inc(result, c[i]);
+  writeln(name, ' ', q.name, ' ', a.name, ' ', q.v, ' ', a.v)
+end;
+procedure TR.change(by: integer); var v2: integer; begin v2 := v; v := v2 + by; c[2] := v end;
+function TR.handler: TP; var me: PR; begin me := @self; handler := procedure begin writeln('handler ', me^.v, ' ', me^.name) end end;
+procedure TR.each; var x: integer; s: string; begin s := ''; for x in c do begin str(x, name); s := s + name + ',' end; writeln(s) end;
+function g2: integer; begin result := g.v * 2 end;
+procedure main;
+begin
+  g.v := 1; g.name := 'g'; g.c[1] := 1; g.c[2] := 2; g.c[3] := 3;
+  writeln(g.sum); writeln(g.v, g.name); g.change(5); writeln(g.v, ' ', g.c[2]); p := g.handler; p(); g.each;
+  g.v := 50; with g do begin f := @g2; writeln(f(), ' ', v) end;
+end;
+begin main end.
+--- out
+g+ q pair 100 1
+155
+2g+
+7 7
+handler 7 g+
+1,7,3,
+100 50
+
+=== method_nested  routines inside a method use the record's fields and methods
+--- method_nested.pas
+program method_nested;
+{$mode objfpc}{$H+}{$modeswitch advancedrecords}
+type
+  PR = ^TR;
+  TR = record v: integer; next: PR; c: array[1..3] of integer;
+    function sum: integer; procedure show; function twice: integer; procedure deep; end;
+var g, h: TR;
+procedure TR.show; begin writeln('show ', v) end;
+function TR.twice: integer; begin twice := 2 * v end;
+function TR.sum: integer;
+  function nested(k: integer): integer; begin nested := k + v + c[1] end;
+  procedure change; begin v := v + 1; c[2] := v; show; writeln(twice) end;
+begin change; sum := nested(4) end;
+procedure TR.deep;
+  procedure one; procedure two; begin inc(v); with next^ do begin inc(v); inc(c[3]) end; self.show; next^.show; myself^.show end; begin two end;
+begin one; writeln(v, ' ', next^.v, ' ', next^.c[3]) end;
+begin
+  g.v := 1; g.c[1] := 10; g.next := @h; h.v := 100; h.c[3] := 7; writeln(g.sum, ' ', g.v, ' ', g.c[2]); g.deep;
+end.
+--- out
+show 2
+4
+16 2 2
+show 3
+show 101
+show 3
+3 101 8
+
+=== method_kept  a routine made in a method and called later; methods in threads
+--- method_kept.pas
+program method_kept;
+{$mode objfpc}{$H+}{$modeswitch advancedrecords}
+type
+  TP = procedure;
+  PR = ^TR;
+  TR = record v: integer; function handler: TP; procedure show; procedure other(var r: TR); procedure count; end;
+var g, h: TR; p, q: TP; i: integer; t: array[1..4] of integer; r: array[1..4] of TR;
+procedure TR.show; begin writeln('show ', v) end;
+function TR.handler: TP; begin handler := procedure begin writeln('handler ', v); v := v + 1 end end;
+procedure TR.other(var r: TR); procedure inner; begin r.show; writeln('inner ', v); show end; begin inner end;
+procedure TR.count; var k: integer; begin for k := 1 to 200000 do begin inc(v); if odd(k) then v := v + 1 else v := v - 1 end end;
+procedure work1; begin r[1].count end;
+procedure work2; begin r[2].count end;
+procedure work3; begin r[3].count end;
+procedure work4; begin r[4].count end;
+begin
+  g.v := 1; h.v := 50; g.other(h);
+  p := g.handler; q := h.handler; p(); q(); p(); writeln(g.v, ' ', h.v);
+  for i := 1 to 4 do r[i].v := 0;
+  t[1] := CreateThread(@work1); t[2] := CreateThread(@work2); t[3] := CreateThread(@work3); t[4] := CreateThread(@work4);
+  for i := 1 to 4 do WaitForThread(t[i]);
+  for i := 1 to 4 do write(r[i].v, ' '); writeln;
+end.
+--- out
+show 50
+inner 1
+show 1
+handler 1
+handler 50
+handler 2
+3 51
+200000 200000 200000 200000 
+
+=== inline_kinds  routines marked inline with every kind of parameter and statement
+--- inline_kinds.pas
+program inline_kinds;
+{$mode objfpc}{$H+}{$modeswitch advancedrecords}
+uses SysUtils;
+type TI = array[1..3] of integer; TB = array[0..3] of byte;
+     R = record n, m: integer; a: TI; procedure bump(by: integer); inline; function twice: integer; inline; end;
+const mm = 100;
+var g: R; x: integer;
+procedure R.bump(by: integer); begin n := n + by; m := m + 1; a[2] := n end;
+function R.twice: integer; begin twice := n * 2 + m end;
+procedure guarded(k: integer); inline;
+begin
+  try if k > 1 then raise Exception.Create('too big'); writeln('fine ', k) except on e: Exception do writeln('caught ', e.message) end;
+end;
+procedure ended(k: integer); inline; begin try writeln('in ', k); finally writeln('finally ', k) end end;
+procedure bytes(k: integer); inline;
+var b: longint absolute k; begin b := b + 1; writeln('same ', k) end;
+procedure clear(var v; size: integer); inline; begin fillchar(v, size, 0) end;
+procedure early(k: integer); inline; begin if k = 1 then exit; writeln('not early ', k) end;
+function pick(k: integer): string; inline; begin case k of 1: exit('one'); 2: result := 'two'; else pick := 'many' end end;
+function count(const s: array of integer): integer; inline; var i: integer; begin result := 0; for i := low(s) to high(s) do inc(result, s[i]) end;
+procedure text(const f: string; const a: array of const); inline; begin writeln(format(f, a)) end;
+procedure many(k: integer = 7); inline; begin writeln('default ', k) end;
+function big(k: integer): integer; inline; begin with g do result := n + k end;
+procedure each; inline; var k: integer; begin for k in g.a do write(k, ' '); writeln end;
+procedure all;
+begin
+  g.n := 1; g.m := 2; g.a[1] := 5; g.a[2] := 0; g.a[3] := 6; g.bump(4); writeln(g.n, ' ', g.m, ' ', g.a[2], ' ', g.twice);
+  guarded(1); guarded(2); ended(3); bytes(258); x := 9; clear(x, sizeof(x)); writeln(x); early(1); early(2);
+  writeln(pick(1), pick(2), pick(3), count([1, 2, 3])); text('%d-%s', [4, 'x']); many; many(8); writeln(big(3)); each;
+end;
+begin all; all end.
+--- out
+5 3 5 13
+fine 1
+caught too big
+in 3
+finally 3
+same 259
+0
+not early 2
+onetwomany6
+4-x
+default 7
+default 8
+8
+5 5 6 
+5 3 5 13
+fine 1
+caught too big
+in 3
+finally 3
+same 259
+0
+not early 2
+onetwomany6
+4-x
+default 7
+default 8
+8
+5 5 6 
+
+=== inline_names  names in an inline routine mean what they mean where it stands
+--- inline_names.pas
+program inline_names;
+{$mode objfpc}{$H+}
+type TI = array[1..3] of integer; TR = record x, y: integer end;
+const k = 7;
+var x: integer; a: TI; r: TR;
+procedure show; inline; begin writeln('global x ', x, ' k ', k, ' a ', a[2]) end;
+procedure bump(var n: integer); inline; begin n := n + 1; x := x + 10 end;
+function add(p, q: integer): integer; inline; var x: integer; begin x := p + q; add := x end;
+procedure byval(a: TI); inline; begin a[1] := 99; writeln(a[1]) end;
+procedure rec(r: TR); inline; begin r.x := 5; writeln(r.x, r.y) end;
+function swapped(p, q: integer): integer; inline; begin p := p - q; swapped := p * 10 + q end;
+function fact(n: integer): integer; inline; begin if n < 2 then exit(1); fact := n * fact(n - 1) end;
+function chain(n: integer): integer; inline; begin chain := add(n, add(n, 1)) end;
+procedure loop(n: integer); inline; var i: integer; begin for i := 1 to n do begin if i = 2 then continue; if i = 4 then break; write(i) end; writeln end;
+function strs(const s: string): string; inline; var t: string; begin t := s; t := t + '!'; strs := t end;
+procedure caller;
+var x, k, n, i, p, q: integer; a: TI; r: TR; s, t: string;
+begin
+  x := 5; k := 6; a[1] := 1; a[2] := 2; a[3] := 3; n := 1; r.x := 1; r.y := 2; p := 3; q := 4; s := 's'; t := 't';
+  show; bump(x); bump(n); writeln(x, ' ', n); show;
+  writeln(add(p, q), ' ', add(q, x), ' ', x); byval(a); writeln(a[1]); rec(r); writeln(r.x);
+  writeln(swapped(q, p), ' ', p, q); writeln(fact(5), ' ', chain(p)); for i := 1 to 2 do loop(5); writeln(i > 0);
+  writeln(strs(s), strs(t), s, t, strs(strs(s)));
+  if add(1, 2) = 3 then writeln('three'); while add(x, 1) < 9 do inc(x); writeln(x);
+end;
+begin x := 50; a[2] := 22; r.y := 0; caller; writeln(x, a[2], r.y) end.
+--- out
+global x 50 k 7 a 22
+6 2
+global x 70 k 7 a 22
+7 10 6
+99
+1
+52
+1
+13 34
+120 7
+13
+13
+TRUE
+s!t!sts!!
+three
+8
+70220
+
+=== type_named  variables named like standard types: Length, Low, High, SizeOf, for..in and values
+--- type_named.pas
+program type_named;
+{$mode objfpc}{$H+}
+type TI = array[1..3] of integer; TD = array of integer; TF = function(x: integer): integer;
+function twice(x: integer): integer; begin twice := 2 * x end;
+procedure one; var shortint: TI; i, n: integer;
+begin
+  shortint[1] := 1; shortint[2] := 2; shortint[3] := 4;
+  writeln('length ', length(shortint)); writeln('low ', low(shortint)); writeln('high ', high(shortint)); writeln('sizeof ', sizeof(shortint) div sizeof(integer));
+  n := 0; for i in shortint do n := n * 10 + i; writeln('in ', n);
+end;
+procedure two; var word: TD; i, n: integer;
+begin
+  setlength(word, 3); word[0] := 5; word[1] := 6; word[2] := 7; writeln('low ', low(word), ' high ', high(word)); n := 0; for i in word do n := n * 10 + i; writeln('in ', n);
+end;
+procedure three; var byte: TF; int64: integer; char: string;
+begin byte := @twice; writeln('call ', byte(4)); int64 := 5; writeln('value ', int64, ' ', int64 + 1); char := 'text'; writeln(char, length(char), char[1], high(char)) end;
+procedure four(cardinal: integer; var real: integer); begin real := cardinal + real; writeln(cardinal, ' ', real) end;
+var k: integer;
+begin one; two; three; k := 3; four(4, k) end.
+--- out
+length 3
+low 1
+high 3
+sizeof 3
+in 124
+low 0 high 2
+in 567
+call 8
+value 5 6
+text4t4
+4 7
+
+=== type_called  variables of procedural types named like standard types are called, not cast to
+--- type_called.pas
+program type_called;
+{$mode objfpc}{$H+}
+type TF = function(x: integer): integer; TB = function(x: integer): boolean; TS = function(x: integer): string; TP = procedure(x: integer);
+function twice(x: integer): integer; begin twice := 2 * x end;
+function odd2(x: integer): boolean; begin odd2 := odd(x) end;
+function text2(x: integer): string; begin str(x, result); result := '<' + result + '>' end;
+procedure show(x: integer); begin writeln('show ', x) end;
+type TR = record int64, cardinal: TF; string2: TS; procedure go; end;
+procedure TR.go; begin writeln(int64(4), ' ', cardinal(5)) end;
+var shortint, byte, integer2: TF; char: TB; ansistring: TS; word: TP; r: TR;
+procedure local(cardinal: TF; const boolean: TB); var int64: TF; real: TS;
+begin int64 := cardinal; real := @text2; writeln(cardinal(1), ' ', int64(2), ' ', boolean(3), ' ', real(4)) end;
+begin
+  shortint := @twice; byte := @twice; integer2 := @twice; char := @odd2; ansistring := @text2; word := @show;
+  writeln(shortint(4), ' ', byte(4), ' ', integer2(4), ' ', char(4), ' ', ansistring(4)); word(4);
+  writeln(shortint(300) + byte(300));
+  local(@twice, @odd2);
+  r.int64 := @twice; r.cardinal := @twice; r.go; writeln(r.int64(6), ' ', r.cardinal(7)); with r do writeln(int64(6), ' ', cardinal(7));
+end.
+--- out
+8 8 8 FALSE <4>
+show 4
+1200
+2 4 TRUE <4>
+8 10
+12 14
+12 14
+
+=== builtin_called  the same for names of built-in functions
+--- builtin_called.pas
+program builtin_called;
+{$mode objfpc}{$H+}
+type TF = function(x: integer): integer; TD = function(x: integer; y: integer = 5): integer; TA = array[0..1] of TF;
+function twice(x: integer): integer; begin twice := 2 * x end;
+function add(x: integer; y: integer = 5): integer; begin add := x + y end;
+var sqr, abs, length, trunc, chr: TF; ord: TD; word: TA;
+procedure nested; var round: TF; procedure inner; begin writeln('inner ', round(3)) end; begin round := @twice; inner; writeln(round(7)) end;
+begin
+  sqr := @twice; abs := @twice; length := @twice; trunc := @twice; chr := @twice; ord := @add; word[1] := @twice;
+  writeln(sqr(4), ' ', abs(-4), ' ', length(4), ' ', trunc(4), ' ', chr(4), ' ', ord(4), ' ', ord(4, 4), ' ', word[1](9)); nested;
+end.
+--- out
+8 -8 8 8 8 9 8 18
+inner 6
+14
+
+=== plus_sign  a plus sign before a value
+--- plus_sign.pas
+program plus_sign; var a: integer; r: real; s: set of 0..7; begin a := 5; r := 1.5; writeln(+a, ' ', -a, ' ', +r:0:1, ' ', +a * 2, ' ', 3 - +a, ' ', +(a + 1)); if +a > 3 then writeln('yes'); a := +a; writeln(a + +a) end.
+--- out
+5 -5 1.5 10 -2 6
+yes
+10
+
+=== cached_nested  routines of the same name, each with routines of its own, from a saved program too
+--- cached_nested.pas
+program cached_nested;
+type TP = procedure; TF = function(n: integer): integer;
+var p, q: TP; f, g: TF;
+procedure run(p: TP); begin p() end;
+procedure one; var n: integer; procedure x; procedure y; begin inc(n); writeln('one ', n) end; begin y end; begin n := 1; run(@x); run(@x) end;
+procedure two; var n: string; procedure x; procedure y; begin n := n + '!'; writeln('two ', n) end; begin y; run(@y) end; begin n := 'a'; run(@x); x end;
+function make(by: integer): TF; function x(n: integer): integer; function y: integer; begin y := by * n end; begin x := y end; begin make := @x end;
+function other(by: integer): TF; function x(n: integer): integer; function y: integer; begin y := by + n end; begin x := y end; begin other := @x end;
+procedure five; procedure five; procedure five; begin writeln('five') end; begin five end; begin five end;
+begin
+  one; two; f := make(3); g := other(3); writeln(f(5), ' ', g(5)); f := make(4); writeln(f(5), ' ', g(6)); five
+end.
+--- out
+one 2
+one 3
+two a!
+two a!!
+two a!!!
+two a!!!!
+15 8
+20 9
+five
+
+=== cached_deep  the same, three and four deep
+--- cached_deep.pas
+program cached_deep;
+procedure one; procedure x; begin writeln('one') end; begin x end;
+procedure two; procedure x; begin writeln('two') end; begin x end;
+procedure three; procedure x; procedure y; begin writeln('three') end; begin y end; begin x end;
+procedure four; procedure x; procedure y; procedure z; begin writeln('four') end; begin z end; begin y end; begin x end;
+begin one; two; three; four end.
+--- out
+one
+two
+three
+four
+
+=== range_members  under {$R+} letters, Booleans and members of enumerations are checked like numbers
+--- rm.pas
+program rm;
+{$mode objfpc}{$R+}
+uses SysUtils;
+type
+  TColor = (Red, Green, Blue, White);
+  TWarm = Red..Green;
+  TLetter = 'a'..'e';
+  TSmall = 1..5;
+  TRec = record c: TColor; w: TWarm; h: TLetter; b: byte end;
+var
+  c: TColor; w: TWarm; h: TLetter; k: char; s: TSmall; i, j, bad: integer; r: TRec; a: array[1..2] of TWarm;
+  on1: boolean; p: ^TColor;
+
+procedure TakeWarm(x: TWarm); begin writeln('took ', x) end;
+procedure TakeLetter(const x: TLetter); begin writeln('took ', x) end;
+function Warm(x: TColor): TWarm; begin Warm := x end;
+function Letter(x: char): TLetter; begin Result := x end;
+procedure Next(var x: TColor); begin inc(x) end;
+procedure Try1(n: integer);
+begin
+  case n of
+    1: w := c;            { White does not fit }
+    2: TakeWarm(c);
+    3: w := Warm(c);
+    4: h := k;            { neither does z }
+    5: TakeLetter(k);
+    6: h := Letter(k);
+    7: r.w := c;
+    8: a[1] := c;
+    9: r.h := k;
+    10: inc(c);
+    11: begin c := Red; dec(c) end;
+    12: begin c := Red; inc(c, 4) end;
+    13: begin w := Green; inc(w) end;
+    14: begin h := 'e'; inc(h) end;
+    15: begin h := 'a'; dec(h, 2) end;
+    16: begin on1 := true; inc(on1) end;
+    17: begin on1 := false; dec(on1) end;
+    18: begin r.c := White; inc(r.c) end;
+    19: begin a[2] := Green; inc(a[2]) end;
+    20: begin new(p); p^ := White; inc(p^) end;
+    21: begin c := White; Next(c) end;
+    22: begin c := White; c := succ(c) end;
+    23: begin w := Green; c := succ(w) end;
+    24: begin s := 1; j := pred(s) end;
+    25: begin r.b := 0; j := pred(r.b) end;
+    26: begin j := 120; h := chr(j) end;
+    27: begin c := Green; w := succ(c) end;
+    28: w := High(TColor);
+  end
+end;
+
+begin
+  bad := 0;
+  for i := 1 to 28 do begin
+    c := White; k := 'z'; w := Red; h := 'a'; a[1] := Red; r.w := Red; r.h := 'b';
+    try Try1(i); writeln(i, ': no error') except on E: ERangeError do inc(bad) end;
+    if (w > Green) or (h > 'e') or (a[1] > Green) or (r.w > Green) or (r.h > 'e') then writeln(i, ': stored')
+  end;
+  writeln(bad, ' refused');
+  c := Green; w := c; TakeWarm(c); w := Warm(Red); k := 'b'; h := k; TakeLetter(k); h := Letter('c');
+  write(w, ' ', h); inc(w); inc(h, 2); write(' ', w, ' ', h); dec(w); dec(h); writeln(' ', w, ' ', h);
+  c := Red; inc(c, 3); write(c); dec(c, 2); writeln(' ', c, ' ', succ(c), ' ', pred(c));
+  on1 := false; inc(on1); write(on1); dec(on1); writeln(' ', on1);
+{$R-}
+  c := White; w := c; writeln(ord(w)); c := White; inc(c); writeln(ord(c))
+end.
+--- out
+28 refused
+took Green
+took b
+Red c Green e Red d
+White Green Blue Red
+TRUE FALSE
+3
+4
+
+=== new_pointers  New for a variable that points to an enumeration, a set, a subrange, a letter
+--- np.pas
+program np;
+type TC = (Red, Green, Blue); PC = ^TC; R = record p: ^TC; q: PC end; TS = 2..5; PS = ^TS; ST = set of TC; PST = ^ST;
+var p: ^TC; q: PC; r1: R; s: ^TS; t: PS; a: array[1..2] of PC; u: ^ST; v: PST; w: ^boolean; x: ^char;
+begin
+  new(q); q^ := Blue; writeln(q^);
+  new(r1.q); r1.q^ := Green; writeln(r1.q^);
+  new(a[2]); a[2]^ := Green; writeln(a[2]^);
+  new(t); t^ := 3; writeln(t^);
+  new(s); s^ := 4; writeln(s^);
+  new(v); v^ := [Red, Blue]; writeln(Blue in v^);
+  new(u); u^ := [Red]; writeln(Blue in u^);
+  new(w); w^ := true; writeln(w^);
+  new(x); x^ := 'k'; writeln(x^);
+  new(r1.p); r1.p^ := Blue; writeln(r1.p^);
+  new(p); p^ := Blue; writeln(p^)
+end.
+--- out
+Blue
+Green
+Green
+3
+4
+TRUE
+FALSE
+TRUE
+k
+Blue
+Blue
+
+=== literal_index  one character of a text written in the program
+--- li.pas
+program li;
+{$mode objfpc}{$H+}
+uses SysUtils;
+var n: integer; s: string; c: char;
+function hex(b: byte): string;
+begin
+  hex := '0123456789ABCDEF'[b shr 4 + 1] + '0123456789ABCDEF'[b and 15 + 1]
+end;
+begin
+  for n := 0 to 3 do write(hex(n * 77), ' '); writeln;
+  n := 2; c := 'abc'[n]; writeln(c, ' ', ord('xyz'[1]), ' ', 'abc'[1] = 'a', ' ', 'abc'[3] in ['a'..'c']);
+  s := 'no'[1] + 'yes'[2] + 'a'; writeln(s, ' ', length(s));
+  case 'qrs'[n] of 'q': writeln('q'); 'r': writeln('r') end;
+  writeln('ab'.PadRight(4) + '|', ' ', 'hello'.ToUpper[2], ' ', 'NY'[ord(n > 1) + 1]);
+  n := 9; writeln(ord('abc'[n]))
+end.
+--- out
+00 4D 9A E7 
+b 120 TRUE TRUE
+nea 3
+r
+ab  | E Y
+0
+
+=== for_bounds  a FOR loop whose bound its variable can't hold takes the values it can hold, and ends
+--- fb.pas
+program fb;
+type TSmall = 1..5;
+var k: integer;
+
+procedure Count; begin inc(k); if k > 5000 then begin writeln('no end'); halt(1) end end;
+
+procedure Inside(n, m: integer; far: int64);
+var b: byte; sh: shortint; w: word; sm: smallint; c: cardinal; i: integer; q: qword; r: int64; s: TSmall;
+begin
+  k := 0; for b := 0 to n do Count;            writeln('byte 0 to ', n, ': ', k, ' times, the last ', b);
+  k := 0; for b := n to m do Count;            writeln('byte ', n, ' to ', m, ': ', k);
+  k := 0; for b := -n to 5 do Count;           writeln('byte ', -n, ' to 5: ', k, ', ', b);
+  k := 0; for b := 3 downto -n do Count;       writeln('byte 3 downto ', -n, ': ', k, ', ', b);
+  k := 0; for b := n downto 250 do Count;      writeln('byte ', n, ' downto 250: ', k, ', ', b);
+  k := 0; for b := 0 to n - 301 do Count;      writeln('byte 0 to -1: ', k);
+  k := 0; for sh := 120 to n do Count;         writeln('shortint 120 to ', n, ': ', k, ', ', sh);
+  k := 0; for sh := -120 downto -n do Count;   writeln('shortint -120 downto ', -n, ': ', k, ', ', sh);
+  k := 0; for w := 65530 to far do Count;      writeln('word: ', k, ', ', w);
+  k := 0; for sm := -32765 downto -far do Count; writeln('smallint: ', k, ', ', sm);
+  k := 0; for c := 4294967290 to far do Count; writeln('cardinal: ', k, ', ', c);
+  i := maxint - 2;
+  k := 0; for i := i to i + 20 do Count;       writeln('integer: ', k, ', ', i);
+  k := 0; for i := -5 to n * -1 do Count;      writeln('integer -5 to ', -n, ': ', k);
+  k := 0; for q := 5 downto -n do Count;       writeln('qword 5 downto ', -n, ': ', k, ', ', q);
+  k := 0; for q := 0 to -n do Count;           writeln('qword 0 to ', -n, ': ', k);
+  k := 0; for q := high(qword) - 1 to high(qword) do Count; writeln('qword: ', k, ', ', q);
+  k := 0; for r := high(int64) - 2 to high(int64) do Count; writeln('int64: ', k, ', ', r);
+  q := high(qword);
+  k := 0; for r := high(int64) - 2 to q do Count; writeln('int64 to a qword: ', k, ', ', r);
+  k := 0; for s := 1 to m - 307 do Count;      writeln('1..5, 1 to 3: ', k, ', ', s);
+end;
+
+var b: byte; n: integer; q: qword; low: int64;
+begin
+  Inside(300, 310, 5000000000);
+  n := 300; low := -2;
+  k := 0; for b := 0 to n do Count;            writeln('byte 0 to ', n, ': ', k, ', ', b);
+  k := 0; for b := 10 downto low do Count;     writeln('byte 10 downto -2: ', k, ', ', b);
+  k := 0; for q := 5 downto low do Count;      writeln('qword 5 downto -2: ', k, ', ', q);
+  k := 0; for q := 0 to low do Count;          writeln('qword 0 to -2: ', k);
+  k := 0; for b := 250 to 255 do Count;        writeln('byte 250 to 255: ', k, ', ', b);
+end.
+--- out
+byte 0 to 300: 256 times, the last 255
+byte 300 to 310: 0
+byte -300 to 5: 6, 5
+byte 3 downto -300: 4, 0
+byte 300 downto 250: 6, 250
+byte 0 to -1: 0
+shortint 120 to 300: 8, 127
+shortint -120 downto -300: 9, -128
+word: 6, 65535
+smallint: 4, -32768
+cardinal: 6, 4294967295
+integer: 3, 2147483647
+integer -5 to -300: 0
+qword 5 downto -300: 6, 0
+qword 0 to -300: 0
+qword: 2, 18446744073709551615
+int64: 3, 9223372036854775807
+int64 to a qword: 3, 9223372036854775807
+1..5, 1 to 3: 3, 3
+byte 0 to 300: 256, 255
+byte 10 downto -2: 11, 0
+qword 5 downto -2: 6, 0
+qword 0 to -2: 0
+byte 250 to 255: 6, 255
+
+=== for_literal  such a bound written as a number is named when compiling
+--- fl.pas
+program fl;
+type TSmall = 1..5;
+var b: byte; s: TSmall; k: integer;
+begin
+  k := 0;
+  for b := 0 to 300 do inc(k);
+  writeln(k, ' ', b);
+  for s := 1 to 7 do inc(k);
+  writeln(k, ' ', s);
+end.
+--- out
+256 255
+263 7
+--- messages
+L6: Compiler warning: range check error while evaluating constants (300 must be between 0 and 255)
+L8: Compiler warning: range check error while evaluating constants (7 must be between 1 and 5)
+
+=== for_checked  under {$R+} a bound outside the variable's type is an error, once the loop runs
+--- fc.pas
+{$R+}
+program fc;
+uses SysUtils;
+type TDay = (mon, tue, wed, thu); TWork = mon..wed; TSmall = 1..5; TLow = 'a'..'e';
+var b: byte; k, i, n, m: integer; q: qword; e: int64; w: TWork; d: TDay; s: TSmall; l: TLow; c: char; g: cardinal;
+
+procedure Loop(which: integer);
+begin
+  k := 0;
+  try
+    case which of
+      1: for b := 0 to n do inc(k);
+      2: for b := m to 5 do inc(k);
+      3: for b := 5 downto m do inc(k);
+      4: for w := mon to d do inc(k);
+      5: for s := 1 to n do inc(k);
+      6: for s := n - 300 to 3 do inc(k);
+      7: for l := 'a' to c do inc(k);
+      8: for q := 3 downto e do inc(k);
+      9: for b := n downto 290 do inc(k);
+      { these are inside, or don't run }
+      11: for b := 0 to m do inc(k);
+      12: for b := 0 to 255 do inc(k);
+      13: for w := mon to pred(d) do inc(k);
+      14: for s := low(s) to high(s) do inc(k);
+      15: for q := 0 to e do inc(k);
+      16: for g := 0 to m do inc(k);
+      17: for l := 'a' to pred(pred(c)) do inc(k);
+    end;
+    writeln(which, ': ', k);
+  except
+    on x: ERangeError do writeln(which, ': ', x.message, ', ', k);
+  end;
+end;
+
+begin
+  n := 300; m := -1; d := thu; c := 'g'; e := -4;
+  for i := 1 to 17 do if i <> 10 then Loop(i);
+end.
+--- out
+1: Range check error, 0
+2: Range check error, 0
+3: Range check error, 0
+4: Range check error, 0
+5: Range check error, 0
+6: Range check error, 0
+7: Range check error, 0
+8: Range check error, 0
+9: Range check error, 0
+11: 0
+12: 256
+13: 3
+14: 5
+15: 0
+16: 0
+17: 5
+--- messages
+L20: Compiler warning: range check error while evaluating constants (290 must be between 0 and 255)
+
+=== for_in_checked  for x in ... assigns like any other statement, with the checks of {$R+}
+--- fi.pas
+program fi;
+uses SysUtils;
+type
+  TDay = (mon, tue, wed); TWork = mon..tue; TLow = 'a'..'e'; TSmall = 1..5;
+  TGrid = array[1..2, 1..2] of integer; TRow = array[1..2] of integer; TRows = array[1..2] of TRow;
+  TRec = record n: integer; s: string end;
+var
+  a: array[1..3] of integer; d: array[1..3] of TDay; g: TGrid; rs: TRows; recs: array of TRec; small: array of byte;
+  b: byte; l: TLow; w: TWork; s: TSmall; row: TRow; r: TRec; q: int64; x: double; c: char; i: integer; t: string;
+
+{$R+}
+procedure Checked(k: integer);
+begin
+  try
+    case k of
+      1: for b in a do write(b, ' ');
+      2: for l in 'abf' do write(l, ' ');
+      3: for w in d do write(w, ' ');
+      4: for s in a do write(s, ' ');
+      5: for b in g[2] do write(b, ' ');
+      6: for b in rs do write(b, ' ');
+      7: for b in rs[2] do write(b, ' ');
+      8: for q in small do write(q, ' ');
+    end;
+    writeln;
+  except on e: ERangeError do writeln('-> ', e.message) end;
+end;
+{$R-}
+procedure Cut;
+begin
+  for b in a do write(b, ' ');
+  for b in g[2] do write(b, ' ');
+  for b in rs do write(b, ' ');
+  writeln;
+end;
+
+begin
+  a[1] := 1; a[2] := 300; a[3] := -1; d[1] := mon; d[2] := wed; d[3] := tue;
+  g[2, 1] := 7; g[2, 2] := 700; rs[1][1] := 1; rs[1][2] := 2; rs[2][1] := 3; rs[2][2] := 1000;
+  setlength(recs, 2); recs[0].n := 1; recs[0].s := 'a'; recs[1].n := 2; recs[1].s := 'b';
+  setlength(small, 2); small[0] := 200; small[1] := 5; t := 'xyz';
+  for i := 1 to 8 do Checked(i);
+  Cut;
+  { the variable is a copy of the element }
+  for row in rs do begin row[1] := row[1] * 10; write(row[1], ' ', row[2], ' ') end; writeln(rs[1][1], ' ', rs[2][1]);
+  for r in recs do begin inc(r.n); r.s := r.s + '!'; write(r.n, r.s, ' ') end; writeln(recs[0].n, recs[0].s, recs[1].n, recs[1].s);
+  for x in a do write(x:0:1, ' '); for c in t do write(c); writeln;
+end.
+--- out
+1 -> Range check error
+a b -> Range check error
+mon -> Range check error
+1 -> Range check error
+7 -> Range check error
+1 2 3 -> Range check error
+3 -> Range check error
+200 5 
+1 44 255 7 188 1 2 3 232 
+10 2 30 1000 1 3
+2a! 3b! 1a2b
+1.0 300.0 -1.0 xyz
+
+=== with_replaced  a WITH goes on with the element it began with when a routine gives the array another value
+--- with_replaced.pas
+program with_replaced;
+type TR = record id: integer; tag: string; s: array[1..3] of integer end; TD = array of TR; TQ = record d: TD; n: integer end; PQ = ^TQ;
+var k2: PQ; l1, m1: TQ; g, h: TD;
+procedure swap1; begin k2^ := l1; end;
+procedure swap2; begin k2^.d := l1.d; end;
+procedure swap3; begin m1 := l1; end;
+procedure fresh; begin new(k2); k2^.d := nil; setlength(k2^.d, 3); l1.d := nil; setlength(l1.d, 3); m1.d := nil; setlength(m1.d, 3); end;
+procedure byvar(var r: TR); begin swap1; r.id := 21; end;
+procedure byvar2(var r: TR); begin swap2; r.id := 22; end;
+var p: ^TR;
+begin
+  fresh; with k2^.d[1] do begin swap1; id := 17; end; writeln('a ', k2^.d[1].id);
+  fresh; with k2^.d[1] do begin swap2; id := 17; end; writeln('b ', k2^.d[1].id);
+  fresh; with m1.d[1] do begin swap3; id := 17; end; writeln('c ', m1.d[1].id);
+  fresh; with m1.d[1] do begin m1 := l1; id := 17; end; writeln('d ', m1.d[1].id);
+  setlength(g, 3); setlength(h, 3);
+  with g[1] do begin g := h; id := 5 end; writeln('e ', g[1].id, h[1].id);
+  fresh; byvar(k2^.d[1]); writeln('f ', k2^.d[1].id);
+  fresh; byvar2(k2^.d[1]); writeln('g ', k2^.d[1].id);
+  fresh; p := @k2^.d[1]; swap1; p^.id := 9; writeln('h ', k2^.d[1].id);
+  fresh; with k2^.d[1] do begin id := 3; swap1; insert('d', tag, 1); id := id + 14; s[1] := 5; end; writeln('i ', k2^.d[1].id, k2^.d[1].tag, k2^.d[1].s[1]);
+  fresh; with k2^ do with d[1] do begin id := 3; swap1; insert('d', tag, 1); id := id + 14; end; writeln('j ', k2^.d[1].id, k2^.d[1].tag);
+end.
+--- out
+a 0
+b 0
+c 0
+d 0
+e 00
+f 0
+g 0
+h 0
+i 00
+j 0
+
+=== length_called  SetLength in a routine keeps what VAR parameters, pointers and a WITH lead to
+--- length_called.pas
+program length_called;
+type TR = record id: integer; tag: string; end; TD = array of TR; PR = ^TR;
+var g, h: TD; i: integer; p: PR; n: array of integer; q: ^integer;
+procedure size(k: integer); begin setlength(g, k) end;
+procedure fresh; begin g := nil; setlength(g, 4); for i := 0 to 3 do g[i].id := i; end;
+procedure v1(var r: TR; k: integer); begin size(k); r.id := r.id + 50; end;
+procedure v2(var x: integer; k: integer); begin setlength(n, k); x := x + 50; end;
+begin
+  fresh; with g[1] do begin size(3); id := id + 50 end; writeln('with shrink ', g[1].id);
+  fresh; with g[1] do begin size(9); id := id + 50 end; writeln('with grow   ', g[1].id);
+  fresh; with g[1] do begin setlength(g, 3); id := id + 50 end; writeln('with own    ', g[1].id);
+  fresh; v1(g[1], 3); writeln('var shrink  ', g[1].id);
+  fresh; v1(g[1], 9); writeln('var grow    ', g[1].id);
+  fresh; v1(g[1], 4); writeln('var same    ', g[1].id);
+  fresh; p := @g[1]; size(3); p^.id := p^.id + 50; writeln('ptr shrink  ', g[1].id);
+  fresh; p := @g[1]; size(9); p^.id := p^.id + 50; writeln('ptr grow    ', g[1].id);
+  fresh; h := g; size(3); g[1].id := 77; writeln('shared      ', h[1].id, ' ', length(h));
+  setlength(n, 4); n[1] := 1; v2(n[1], 3); writeln('int shrink  ', n[1]);
+  setlength(n, 4); n[1] := 1; v2(n[1], 300); writeln('int grow    ', n[1]);
+  setlength(n, 4); n[1] := 1; q := @n[1]; setlength(n, 2); q^ := 9; writeln('int ptr     ', n[1]);
+end.
+--- out
+with shrink 51
+with grow   51
+with own    51
+var shrink  51
+var grow    51
+var same    51
+ptr shrink  51
+ptr grow    51
+shared      1 4
+int shrink  51
+int grow    51
+int ptr     9
+
+=== length_addresses  addresses into an array that gets shorter, longer and moves, and into its rows, bytes and fields
+--- length_addresses.pas
+program length_addresses;
+{$mode objfpc}
+type TR = record id: integer; tag: string; s: array[0..1] of string; end; TD = array of TR; PR = ^TR; PS = ^string;
+  THold = record p: PR end;
+var g, h: TD; i, k: integer; p, q: PR; m: array of array of integer; w: ^integer; hold: THold; b: array of byte; pb: ^byte; pt: PS;
+procedure fresh(n: integer); begin g := nil; setlength(g, n); for i := 0 to n - 1 do begin g[i].id := i; g[i].tag := 't' + chr(48 + i); g[i].s[1] := 's' + chr(48 + i) end; end;
+procedure v(var r: TR; var t: string; var u: string; k: integer);
+begin setlength(g, k); r.id := r.id + 50; t := t + '!'; u := u + '?'; setlength(g, 40); r.id := r.id + 100; t := t + '!'; end;
+procedure last(var r: TR); begin setlength(g, length(g) - 1); write(r.id, r.tag, r.s[1], ' '); r.tag := r.tag + 'x'; setlength(g, length(g) + 1); writeln('[', r.id, r.tag, ']'); end;
+procedure deep(n: integer; var r: TR); begin if n = 0 then exit; setlength(g, length(g) + 3); r.id := r.id + 1; deep(n - 1, g[1]); r.id := r.id + 1; end;
+begin
+  fresh(4); v(g[1], g[1].tag, g[1].s[1], 3); writeln(g[1].id, g[1].tag, g[1].s[1], ' ', length(g), ' ', g[3].id, '[', g[3].tag, ']');
+  fresh(4); v(g[1], g[1].tag, g[1].s[1], 90); writeln(g[1].id, g[1].tag, g[1].s[1], ' ', length(g));
+  fresh(3); last(g[2]); writeln(g[2].id, '[', g[2].tag, ']');
+  fresh(2); deep(6, g[0]); writeln(g[0].id, ' ', g[1].id, ' ', length(g));
+  fresh(3); p := @g[1]; q := @g[2]; pt := @g[1].tag; for i := 1 to 200 do setlength(g, length(g) + 1); p^.id := 8; pt^ := 'far'; writeln(g[1].id, g[1].tag, q^.id);
+  setlength(g, 0); setlength(g, 3); p^.id := 9; writeln(g[1].id, '[', g[1].tag, '][', pt^, ']'); pt^ := 'gone'; writeln('[', g[1].tag, ']');
+  p := nil; q := nil; pt := nil; fresh(2);
+  hold.p := @g[1]; setlength(g, 100); hold.p^.id := 31; writeln('heap ', g[1].id, ' ', hold.p^.id); fresh(2); hold.p := @g[1]; setlength(g, 2); hold.p^.id := 32; writeln('heap ', g[1].id);
+  setlength(m, 2, 3); m[1, 2] := 5; w := @m[1, 2]; setlength(m, 4, 5); w^ := 6; writeln(m[1, 2], ' ', length(m), length(m[1]), length(m[3])); setlength(m, 2, 3); w^ := 7; writeln(m[1, 2]);
+  setlength(b, 5); b[2] := 7; pb := @b[2]; setlength(b, 3); pb^ := 8; setlength(b, 5000); inc(pb^); writeln(b[2], ' ', pb^, ' ', b[4]);
+  fresh(3); h := g; p := @g[1]; setlength(g, 5); p^.id := 77; writeln('shared ', g[1].id, ' ', h[1].id);
+end.
+--- out
+151t1!!s1? 40 0[]
+151t1!!s1? 40
+2t2s2 [0]
+0[]
+2 11 20
+8far2
+9[][far]
+[]
+heap 31 31
+heap 32
+6 455
+7
+9 9 0
+shared 1 77
+
+=== length_heap  a pointer in a record or an array: right while the elements stay, safe when they move
+--- length_heap.pas
+program length_heap;
+type TR = record id: integer; tag: string; end; TD = array of TR; PR = ^TR; THold = record p: PR end;
+var g: TD; hold: THold; list: array of PR; i: integer;
+begin
+  setlength(g, 2); hold.p := @g[1]; setlength(g, 100); hold.p^.id := 31; writeln('heap ', g[1].id, ' ', hold.p^.id);
+  hold.p := @g[1]; setlength(g, 50); hold.p^.id := 32; writeln('heap ', g[1].id, ' ', hold.p^.id);
+  setlength(list, 100); for i := 0 to 99 do list[i] := @g[i mod 50]; setlength(g, 20); list[7]^.id := 7; list[40]^.id := 40; writeln(g[7].id, ' ', list[40]^.id);
+  setlength(g, 60); writeln(g[7].id, ' ', g[40].id, ' ', list[40]^.id); setlength(g, 6000); list[7]^.id := 8; writeln(g[7].id, ' ', g[40].id, ' ', list[40]^.id, ' ', length(g));
+end.
+--- out
+heap 0 31
+heap 32 32
+7 40
+7 0 40
+7 0 40 6000
+
+=== blockio_pointer  BlockRead and BlockWrite through a pointer reach to the end of the array as it is now
+--- blockio_pointer.pas
+program blockio_pointer;
+{$mode objfpc}
+type TB = array of byte; TI = array of longint;
+var b: TB; pb: ^byte; n: TI; pn: ^longint; f: file; got, i: integer; s: longint;
+begin
+  setlength(b, 4); for i := 0 to 3 do b[i] := i + 1; pb := @b[1]; setlength(b, 300); for i := 4 to 299 do b[i] := i mod 200;
+  assign(f, 'w5.bin'); rewrite(f, 1); blockwrite(f, pb^, 299, got); writeln('written ', got); close(f);
+  setlength(b, 3); assign(f, 'w5.bin'); reset(f, 1); blockread(f, pb^, 299, got); writeln('read ', got, ' ', b[0], b[1], b[2]); close(f);
+  setlength(b, 0); setlength(b, 300); pb := @b[0]; assign(f, 'w5.bin'); reset(f, 1); blockread(f, pb^, 299, got); s := 0; for i := 0 to 299 do s := s + b[i]; writeln('read ', got, ' ', s); close(f);
+  setlength(n, 2); pn := @n[0]; setlength(n, 50); for i := 0 to 49 do n[i] := i; assign(f, 'w5.bin'); rewrite(f, 1); blockwrite(f, pn^, 200, got); writeln('written ', got); close(f);
+  setlength(n, 60); assign(f, 'w5.bin'); reset(f, 4); blockread(f, pn^, 60, got); writeln('read ', got, ' ', n[49], ' ', n[50]); close(f); erase(f);
+end.
+--- out
+written 299
+read 2 123
+read 299 24853
+written 200
+read 50 49 0
+
+=== move_pointer  Move and FillChar through p^ and p[i]: bytes, a word over bytes, a PChar, typed elements
+--- move_pointer.pas
+program move_pointer;
+{$mode objfpc}
+type PB = ^byte; TA = array[0..7] of byte;
+var b: TA; d: array of byte; q: PB; w: ^word; pa: ^TA; i: integer; s: string; pc: PChar; n: array[0..3] of longint; pn: ^longint;
+procedure show(const t: string); var k: integer; begin write(t, ': '); for k := 0 to 7 do write(b[k], ' '); writeln end;
+procedure fill(p: PB; n: integer); begin fillchar(p^, n, 9) end;
+procedure copy3(src, dst: PB); begin move(src^, dst^, 3) end;
+begin
+  setlength(d, 8); for i := 0 to 7 do begin b[i] := i; d[i] := 10 + i end;
+  q := @b[1]; fillchar(q^, 3, 7); show('fill stored');
+  fill(@b[5], 2); show('fill param');
+  q := @d[2]; move(q^, b[0], 3); show('move from stored');
+  q := @b[4]; move(d[0], q^, 3); show('move to stored');
+  copy3(@d[5], @b[0]); show('move params');
+  copy3(@b[0], @b[1]); show('overlap');
+  w := @b[2]; w^ := $0102; show('word view'); fillchar(w^, 2, 1); show('fill view');
+  pa := @b; fillchar(pa^, 4, 3); show('fill array ptr'); move(d[0], pa^[2], 2); show('move into p^[i]');
+  q := @b[0]; for i := 0 to 7 do begin q^ := i * 2; inc(q) end; show('walk');
+  s := 'hello'; pc := @s[1]; move(pc^, b[0], 5); show('from pchar'); q := @b[0]; move(q^, s[1], 1); writeln(s);
+  pn := @n[1]; fillchar(pn^, 8, 0); for i := 0 to 3 do n[i] := i + 1; move(pn^, n[0], 8); for i := 0 to 3 do write(n[i], ' '); writeln;
+  q := @b[0]; inc(q, 2); fillchar(q^, 2, 5); show('stepped'); fillchar((q + 2)^, 1, 6); show('p + n'); fillchar(q[3], 1, 8); show('p[n]');
+end.
+--- out
+fill stored: 0 7 7 7 4 5 6 7 
+fill param: 0 7 7 7 4 9 9 7 
+move from stored: 12 13 14 7 4 9 9 7 
+move to stored: 12 13 14 7 10 11 12 7 
+move params: 15 16 17 7 10 11 12 7 
+overlap: 15 15 16 17 10 11 12 7 
+word view: 15 15 2 1 10 11 12 7 
+fill view: 15 15 1 1 10 11 12 7 
+fill array ptr: 3 3 3 3 10 11 12 7 
+move into p^[i]: 3 3 10 11 10 11 12 7 
+walk: 0 2 4 6 8 10 12 14 
+from pchar: 104 101 108 108 111 10 12 14 
+hello
+2 3 3 4 
+stepped: 104 101 5 5 111 10 12 14 
+p + n: 104 101 5 5 6 10 12 14 
+p[n]: 104 101 5 5 6 8 12 14 
+
+=== move_elements  Move and FillChar from p^ on into the array it leads into, untyped parameters included
+--- move_elements.pas
+program move_elements;
+{$mode objfpc}
+type TR = record a, b: longint end; PR = ^TR;
+var s: string; pc: PChar; b: array[0..7] of byte; n: array[0..5] of longint; pn: ^longint; r: array of TR; pr1: PR; k: integer; ca: array[0..5] of char; ps: ^string;
+procedure zero(var buf; size: integer); begin fillchar(buf, size, 0) end;
+procedure fresh;
+begin
+  for k := 0 to 7 do b[k] := 48 + k; for k := 0 to 5 do begin n[k] := k; ca[k] := chr(97 + k) end; setlength(r, 4); for k := 0 to 3 do begin r[k].a := k; r[k].b := -k end; s := 'hello';
+end;
+begin
+  fresh; pc := @s[1]; move(pc^, b[0], 5); for k := 0 to 4 do write(b[k], ' '); writeln;
+  fresh; pc := @s[1]; move(b[2], pc^, 2); writeln(s);
+  fresh; pc := @s[2]; fillchar(pc^, 2, 'x'); writeln(s);
+  fresh; pc := @ca[1]; fillchar(pc^, 2, 'x'); writeln(ca); move(pc^, s[1], 3); writeln(s);
+  fresh; pn := @n[1]; move(pn^, n[3], 8); for k := 0 to 5 do write(n[k], ' '); writeln; fillchar(pn^, 12, 0); for k := 0 to 5 do write(n[k], ' '); writeln;
+  fresh; pr1 := @r[1]; move(pr1^, r[2], sizeof(TR)); for k := 0 to 3 do write(r[k].a, r[k].b, ' '); writeln; move(pr1^, r[0], 2 * sizeof(TR)); for k := 0 to 3 do write(r[k].a, r[k].b, ' '); writeln; fillchar(pr1^, 2 * sizeof(TR), 0); for k := 0 to 3 do write(r[k].a, r[k].b, ' '); writeln;
+  fresh; pn := @n[1]; move(pn[1], n[4], 8); for k := 0 to 5 do write(n[k], ' '); writeln; fillchar(pn[2], 8, 0); for k := 0 to 5 do write(n[k], ' '); writeln;
+  fresh; ps := @s; move(b[0], ps^[2], 2); writeln(s);
+  fresh; new(pr1); fillchar(pr1^, sizeof(pr1^), 0); writeln(pr1^.a, pr1^.b); move(r[2], pr1^, sizeof(TR)); writeln(pr1^.a, pr1^.b);
+  fresh; pr1 := @r[1]; move(b[0], pr1^, 8); writeln(r[1].a, ' ', r[1].b); move(b[0], pr1^.b, 4); writeln(r[1].b);
+  fresh; pn := @r[1].b; move(b[0], pn^, 4); writeln(r[1].b); fillchar(pn^, 4, 0); writeln(r[1].b);
+  fresh; zero(b[1], 3); for k := 0 to 7 do write(b[k], ' '); zero(n[2], 12); for k := 0 to 5 do write(n[k], ' '); writeln;
+end.
+--- out
+104 101 108 108 111 
+23llo
+hxxlo
+axxdef
+xxdlo
+0 1 2 1 2 5 
+0 0 0 0 2 5 
+00 1-1 1-1 3-3 
+1-1 1-1 1-1 3-3 
+1-1 00 00 3-3 
+0 1 2 3 2 3 
+0 1 2 0 0 3 
+h01lo
+00
+2-2
+858927408 926299444
+858927408
+858927408
+0
+48 0 0 0 52 53 54 55 0 1 0 0 0 5 
+
+=== for_in_once  FOR ... IN takes a string or a set once; what the body does to it changes nothing for the loop
+--- for_in_once.pas
+program for_in_once;
+{$mode objfpc}
+type TC = (red, green, blue, white); TCS = set of TC; TW = green..white;
+var s: string; u: UnicodeString; c: char; w: widechar; cs: TCS; k: TC; n: integer; b: set of 1..20; calls: integer; h: string[5]; r: record s: string; b: TCS end; l: TW;
+function once: TCS; begin inc(calls); once := [red, blue] end;
+function f(x: integer): integer; begin inc(calls); f := x end;
+procedure inner; var t: string; c: char; q: set of char; begin t := 'pq'; for c in t do begin t := t + c; write(c) end; writeln(' ', t); q := ['a', 'z']; for c in q do begin q := []; write(c) end; writeln end;
+begin
+  s := 'abc'; for c in s do begin write(c); s := 'x' end; writeln(' ', s);
+  s := 'abc'; for c in s do begin write(c); s[3] := 'z' end; writeln(' ', s);
+  u := 'xyz'; for w in u do begin write(w); u := '' end; writeln(' ', length(u));
+  h := 'short'; for c in h do begin write(c); h := h + '!'; delete(h, 1, 1) end; writeln(' ', h);
+  cs := [red, blue, white]; for k in cs do begin write(ord(k)); exclude(cs, white); include(cs, green) end; writeln(' ', green in cs);
+  cs := [green, white]; for l in cs do write(ord(l)); writeln;
+  b := [2, 5, 19]; for n in b do begin write(n, ' '); b := [] end; writeln(b = []);
+  calls := 0; for k in once do write(ord(k)); writeln(' ', calls);
+  calls := 0; for n in [f(3), f(7)] do write(n); writeln(' ', calls);
+  for c in ['a'..'c', 'x'] do write(c); writeln; for n in [300, 5, -2] do write(n, ' '); writeln;
+  r.s := 'rec'; r.b := [blue]; for c in r.s do begin write(c); r.s := '' end; for k in r.b do write(ord(k)); writeln; for c in 'lit' + 'x' do write(c); writeln;
+  inner; inner;
+end.
+--- out
+abc x
+abc abz
+xyz 0
+short !!!!
+023 TRUE
+13
+2 5 19 TRUE
+02 1
+37 2
+abcx
+-2 5 300 
+rec2
+litx
+pq pqpq
+az
+pq pqpq
+az
+
+=== pointer_before  a pointer moved before the first element reads nothing
+--- pointer_before.pas
+program pointer_before;
+var a: array[0..3] of longint; p: ^longint; f: file;
+begin
+  a[3] := 7; p := @a[0]; dec(p); writeln(p^);
+end.
+--- out
+--- messages
+Runtime Error: reading through a pointer before the start of its array.
+[Error Location] Line: 4
+--- exit 1
+
+=== pointer_far  nor does one far past the last
+--- pointer_far.pas
+program pointer_far;
+var a: array[0..3] of longint; p: ^longint; f: file;
+begin
+  a[3] := 7; p := @a[2]; inc(p, 5); writeln(p^);
+end.
+--- out
+--- messages
+Runtime Error: reading through a pointer past the end of its array.
+[Error Location] Line: 4
+--- exit 1
+
+=== blockwrite_outside  BlockWrite through a pointer past the end
+--- blockwrite_outside.pas
+program blockwrite_outside;
+var a: array[0..3] of longint; p: ^longint; f: file;
+begin
+  a[3] := 7; p := @a[3]; inc(p); assign(f, 'none.bin'); rewrite(f, 1); blockwrite(f, p^, 4);
+end.
+--- out
+--- messages
+BlockWrite: the buffer's pointer is outside its array.
+[Error Location] Line: 4
+--- exit 1
+
+=== move_outside  Move of more bytes than there are from the pointer to the end
+--- move_outside.pas
+program move_outside;
+var a: array[0..3] of longint; p: ^longint; f: file;
+begin
+  a[3] := 7; p := @a[2]; move(p^, a[0], 12);
+end.
+--- out
+--- messages
+Move: 3 elements run past the end of the source.
+[Error Location] Line: 4
+--- exit 1
