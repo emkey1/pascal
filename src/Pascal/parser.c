@@ -2,6 +2,7 @@
 // The parsing routines for pscal
 
 #include "core/preproc.h"
+#include "Pascal/opt.h"
 #include "Pascal/semantic.h"
 #include "core/list.h"
 #include "compiler/compiler.h"
@@ -807,6 +808,16 @@ static AST *labelDeclarationBlock(Parser *parser) {
     return list;
 }
 
+/* FINALIZATION is a word only in a unit, where its last section can start. */
+static bool startsFinalization(const Parser *parser, const Token *token) {
+    return parser->current_unit_name_context && token && token->type == TOKEN_IDENTIFIER && token->value &&
+           strcasecmp(token->value, "finalization") == 0;
+}
+
+static bool atFinalization(const Parser *parser) {
+    return startsFinalization(parser, parser->current_token);
+}
+
 AST *declarations(Parser *parser, bool in_interface) {
     refuseDeepNesting(parser);
 #ifdef DEBUG
@@ -851,7 +862,7 @@ AST *declarations(Parser *parser, bool in_interface) {
         } else if (parser->current_token->type == TOKEN_CONST) {
             eat(parser, TOKEN_CONST);
             // Loop for multiple constant declarations within a single CONST block
-            while (currentTokenIsIdentifierLike(parser)) {
+            while (currentTokenIsIdentifierLike(parser) && !atFinalization(parser)) {
                 AST *constDecl = constDeclaration(parser); // Parses "identifier = value;"
                 if (!constDecl || constDecl->type == AST_NOOP) {
                     // constDeclaration should call errorParser if there's a syntax error.
@@ -874,7 +885,7 @@ AST *declarations(Parser *parser, bool in_interface) {
 #endif
             // Loop for multiple type alias lines within a single TYPE block
             parser->in_type_section = true;
-            while (currentTokenIsIdentifierLike(parser)) {
+            while (currentTokenIsIdentifierLike(parser) && !atFinalization(parser)) {
                 AST *typeDecl = typeDeclaration(parser); // Parses "TypeName = TypeSpecifier;"
                 if (!typeDecl || typeDecl->type == AST_NOOP) {
                     // typeDeclaration should call errorParser on syntax error.
@@ -889,7 +900,7 @@ AST *declarations(Parser *parser, bool in_interface) {
             // Loop for multiple variable declaration lines within a single VAR block
             // e.g., VAR a,b: integer; c: char;
             while (parser->current_token &&
-                   parser->current_token->type == TOKEN_IDENTIFIER) {
+                   parser->current_token->type == TOKEN_IDENTIFIER && !atFinalization(parser)) {
                 AST *vdecl_result = varDeclaration(parser, parser->current_unit_name_context == NULL);
                 if (!vdecl_result || vdecl_result->type == AST_NOOP) {
                     // varDeclaration should call errorParser on syntax error.
@@ -2687,7 +2698,7 @@ static AST *usesClause(Parser *parser, BytecodeChunk *chunk) {
         } else if (parser->current_token && parser->current_token->type == TOKEN_SEMICOLON) {
             /* `uses a; b;` */
             Token *next = peekToken(parser);
-            bool another = next && next->type == TOKEN_IDENTIFIER;
+            bool another = next && next->type == TOKEN_IDENTIFIER && !startsFinalization(parser, next);
             if (next) freeToken(next);
             if (!another) break;
             eat(parser, TOKEN_SEMICOLON);
@@ -2774,12 +2785,52 @@ static void readUnitInterface(PascalFile *unit, BytecodeChunk *chunk) {
     if (uses) addChild(unit->unit, uses);
 }
 
+/* The statements of an initialization or a finalization section, to FINALIZATION or END. */
+static void unitStatements(Parser *parser, AST *into) {
+    while (parser->current_token && parser->current_token->type != TOKEN_END && !atFinalization(parser)) {
+        if (parser->current_token->type == TOKEN_SEMICOLON) {
+            eat(parser, TOKEN_SEMICOLON);
+            continue;
+        }
+        addChild(into, statement(parser));
+        TokenType next = parser->current_token ? parser->current_token->type : TOKEN_EOF;
+        if (next != TOKEN_SEMICOLON && next != TOKEN_END && !atFinalization(parser)) {
+            errorParser(parser, "Expected ';' or END after a statement of the unit");
+        }
+    }
+}
+
+static AST *unitExitCall(const char *name, VarType type, int line, int column) {
+    Token *token = newToken(TOKEN_IDENTIFIER, name, line, column);
+    AST *call = newASTNode(AST_PROCEDURE_CALL, token);
+    freeToken(token);
+    setTypeAST(call, type);
+    return call;
+}
+
 static void readUnitImplementation(PascalFile *unit, BytecodeChunk *chunk) {
     Parser *parser = &unit->parser;
     setExtra(unit->unit, declarations(parser, false));
     if (parser->current_token && parser->current_token->type == TOKEN_BEGIN) {
         setRight(unit->unit, compoundStatement(parser));
     } else {
+        AST *body = newASTNode(AST_COMPOUND, NULL);
+        if (parser->current_token && parser->current_token->type == TOKEN_INITIALIZATION) {
+            eat(parser, TOKEN_INITIALIZATION);
+            unitStatements(parser, body);
+        }
+        if (atFinalization(parser)) {
+            int line = parser->current_token->line, column = parser->current_token->column;
+            eat(parser, TOKEN_IDENTIFIER);
+            AST *section = newASTNode(AST_COMPOUND, NULL);
+            unitStatements(parser, section);
+            addChild(section, unitExitCall("__pas_exit_done", TYPE_VOID, line, column));
+            AST *when = newASTNode(AST_IF, NULL);
+            setLeft(when, unitExitCall("__pas_at_exit", TYPE_BOOLEAN, line, column));
+            setRight(when, section);
+            addChild(body, when);
+        }
+        setRight(unit->unit, body);
         eat(parser, TOKEN_END);
     }
     eat(parser, TOKEN_PERIOD);
@@ -2795,6 +2846,8 @@ static void readUnitImplementation(PascalFile *unit, BytecodeChunk *chunk) {
     annotateTypes(unit->unit, NULL, unit->unit);
     pascalLowerUnit(unit->unit);
     annotateTypes(unit->unit, NULL, unit->unit);
+    // As main.c does with the program: `not` of an integer gets its meaning there.
+    optimizePascalAST(unit->unit);
     // The routines get their addresses here, which the names linkUnit enters refer to.
     if (!unit->linked) compileUnitInterface(unit->unit, chunk);
     compileUnitImplementation(unit->unit, chunk);
@@ -4123,6 +4176,16 @@ AST *constDeclaration(Parser *parser) {
 // typeSpecifier: Calls expression for string length
 // Replace the existing typeSpecifier function with this one
 
+/* `string` without {$H+} is string[255]. */
+static void giveShortStringLength(AST *type) {
+    Token *token = newToken(TOKEN_INTEGER_CONST, "255", type->token->line, type->token->column);
+    AST *length = newASTNode(AST_NUMBER, token);
+    freeToken(token);
+    length->i_val = 255;
+    setTypeAST(length, TYPE_INTEGER);
+    setRight(type, length);
+}
+
 AST *typeSpecifier(Parser *parser, int allowAnonymous) {
     AST *node = NULL;
     refuseDeepNesting(parser);
@@ -4694,13 +4757,7 @@ AST *typeSpecifier(Parser *parser, int allowAnonymous) {
                  eat(parser, TOKEN_RBRACKET);
                  setRight(node, lengthNode);
             } else if (shortString) {
-                 Token *lenTok = newToken(TOKEN_INTEGER_CONST, "255",
-                                          node->token->line, node->token->column);
-                 AST *lengthNode = newASTNode(AST_NUMBER, lenTok);
-                 freeToken(lenTok);
-                 lengthNode->i_val = 255;
-                 setTypeAST(lengthNode, TYPE_INTEGER);
-                 setRight(node, lengthNode);
+                 giveShortStringLength(node);
             }
         } else if (strcasecmp(typeNameCopy, "textfile") == 0) {
             node = newASTNode(AST_VARIABLE, initialToken);
@@ -6429,6 +6486,25 @@ AST *statement(Parser *parser) {
             node = newASTNode(AST_NOOP, NULL);
             break;
 
+        case TOKEN_LPAREN: { /* (p + 1)^ := 'x', (r).Show */
+            AST *target = factor(parser);
+            TokenType next = parser->current_token ? parser->current_token->type : TOKEN_UNKNOWN;
+            if (target && target->type == AST_PROCEDURE_CALL) {
+                node = target;
+            } else if (target && (next == TOKEN_ASSIGN || next == TOKEN_PLUS_EQUAL || next == TOKEN_MINUS_EQUAL ||
+                                  next == TOKEN_MUL_EQUAL || next == TOKEN_SLASH_EQUAL ||
+                                  next == TOKEN_PERCENT_EQUAL) &&
+                       (target->type == AST_VARIABLE || target->type == AST_DEREFERENCE ||
+                        target->type == AST_FIELD_ACCESS || target->type == AST_ARRAY_ACCESS)) {
+                node = assignmentStatement(parser, target);
+            } else {
+                errorParserHere(parser, "a statement that begins with '(' has to assign to what the parentheses lead to, "
+                                        "as in (p + 1)^ := x");
+                node = newASTNode(AST_NOOP, NULL);
+            }
+            break;
+        }
+
         default:
             // Error for unexpected token starting a statement.
             errorParser(parser, "Unexpected token starting statement");
@@ -7912,6 +7988,33 @@ AST *factor(Parser *parser) {
     /* Addr(x) is @x and BitSizeOf(x) is 8 * SizeOf(x) (Free Pascal's
      * System; a bitpacked member's own bits), unless the program declares
      * a routine of that name. */
+    if (tokenTypeIsIdentifierLike(initialTokenType) && initialToken->value && strcasecmp(initialToken->value, "string") == 0) {
+        /* SizeOf(string): which of the two it is depends on {$H} here. */
+        Token *next = peekToken(parser);
+        if (next && next->type == TOKEN_RPAREN) {
+            free(initialToken->value);
+            initialToken->value = strdup(parser->lexer && parser->lexer->long_strings ? "ansistring" : "shortstring");
+            initialToken->length = strlen(initialToken->value);
+        }
+        if (next) freeToken(next);
+    }
+    if (tokenTypeIsIdentifierLike(initialTokenType) && initialToken->value &&
+        strcasecmp(initialToken->value, "default") == 0 && !lookupProcedure(initialToken->value)) {
+        /* Default(T): the value a variable of type T starts with. */
+        Token *next = peekToken(parser);
+        bool call = next && next->type == TOKEN_LPAREN;
+        if (next) freeToken(next);
+        if (call) {
+            node = newASTNode(AST_PROCEDURE_CALL, initialToken);
+            eat(parser, initialTokenType);
+            eat(parser, TOKEN_LPAREN);
+            setRight(node, typeSpecifier(parser, 0));
+            node->type_def = node->right;
+            setTypeAST(node, node->right ? node->right->var_type : TYPE_VOID);
+            eat(parser, TOKEN_RPAREN);
+            return node;
+        }
+    }
     if (tokenTypeIsIdentifierLike(initialTokenType) && initialToken->value &&
         (strcasecmp(initialToken->value, "addr") == 0 || strcasecmp(initialToken->value, "bitsizeof") == 0) &&
         !lookupProcedure(initialToken->value)) {
@@ -8555,6 +8658,10 @@ AST *parsePointerType(Parser *parser) {
     else {
         AST* lookedUpType = lookupType(baseTypeNameNode->token->value);
         if (lookedUpType) baseVt = lookedUpType->var_type;
+    }
+    if (baseVt == TYPE_VOID && strcasecmp(baseTypeNameNode->token->value, "string") == 0) {
+        baseVt = TYPE_STRING;
+        if (parser->lexer && !parser->lexer->long_strings) giveShortStringLength(baseTypeNameNode);
     }
     setTypeAST(baseTypeNameNode, baseVt); // Set tentative base type
 

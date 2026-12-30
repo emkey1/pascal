@@ -229,7 +229,7 @@ Provides geometry helpers.
 ### CRT
 ANSI terminal control compatible with Turbo Pascal’s CRT unit.
 
-* Screen and cursor routines: `ClrScr`, `GotoXY`, `ClrEol`, `Window`, `WhereX`, `WhereY`.
+* Screen and cursor routines: `ClrScr`, `GotoXY`, `ClrEol`, `InsLine`, `DelLine`, `Window`, `WhereX`, `WhereY`.
 * Text attributes: `TextColor`, `TextBackground`, `TermBackground`, `NormVideo`, `HighVideo`, `LowVideo`, `InvertColors`, `BoldText`, `BlinkText`.
 * Miscellaneous: `Delay`, `Beep`, `KeyPressed`, `SaveCursor`, `RestoreCursor`.
 
@@ -240,9 +240,9 @@ Provides DOS‑style file and environment operations by wrapping builtins.
   `findNext: string` the next, `''` at the end, in the directory's own order
   (not sorted), subdirectories included, `.` and `..` left out. These are the
   same built-ins as SysUtils' `FindFirst`/`FindNext` (also reachable as
-  `dosFindfirst`, `dosGetenv` and the like). Free Pascal's
-  `FindFirst(Path, Attr, SearchRec)` form is refused with a compile error: the
-  unit declares `SearchRec`, but no routine takes it.
+  `dosFindfirst`, `dosGetenv` and the like).
+* `FindFirst(Path, Attr, Info)`, `FindNext(Info)` and `FindClose(Info)` with a
+  `SearchRec`, as in Free Pascal; `DosError` is 0, or 18 at the end.
 * `getFAttr(Path)`: 16 for a directory, 0 otherwise, also for a missing path.
 * `mkDir(Dir)`, `rmDir(Dir)`
 * `getEnv(Name): string`

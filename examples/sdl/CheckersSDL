@@ -1333,7 +1333,7 @@ begin
     { Handle input }
     if humanVsComputer then
     begin
-      if pollkey() then
+      if pollkey() <> 0 then
       begin
         case readkey() of
           'q', 'Q': running := false;

@@ -1,5 +1,7 @@
 program RealIntOverflowTest;
 
+{ A real goes into a whole number only through Trunc or Round. }
+
 type
   PInt = ^integer;
 
@@ -10,19 +12,17 @@ var
 
 begin
   g := 65;
-  g := g + 1.5;
+  g := trunc(g + 1.5);
   writeln(upcase(chr(g)));
-  g := 1e20;
   New(p);
   p^ := 65;
-  p^ := p^ + 1.5;
+  p^ := round(p^ + 1.4);
   writeln(upcase(chr(p^)));
-  p^ := 1e20;
   Dispose(p);
-  b := 255.0;
+  b := trunc(255.0);
   writeln(b);
-  b := 1e20;
+  b := trunc(300.0);
   writeln(b);
-  b := 300.0;
-  halt(1);
+  g := trunc(1e20);
+  writeln(g)
 end.

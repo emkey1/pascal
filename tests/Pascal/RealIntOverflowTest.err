@@ -1,8 +1,2 @@
-Warning: Range check error assigning REAL 100000000000000000000.000000 to INTEGER.
-[Warning Location] Offset: 74, Line: 15
-Warning: Range check error assigning REAL 100000000000000000000.000000 to INTEGER.
-[Warning Location] Offset: 134, Line: 0
-Warning: Range check error assigning REAL 100000000000000000000.000000 to BYTE.
-[Warning Location] Offset: 173, Line: 24
-Warning: Range check error assigning REAL 300.000000 to BYTE.
-[Warning Location] Offset: 196, Line: 26
+Runtime Error: trunc(1e+20) has no 64-bit integer value.
+[Error Location] Offset: 194, Line: 26

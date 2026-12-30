@@ -750,12 +750,55 @@ static AST *asField(AST *node, AST *recordType, AST *record) {
     access->type_def = field->right;
     access->parent = node->parent;
     freeAST(node);
-    /* A sign has the type of what it took for its operand. */
-    for (AST *up = access->parent; up && up->type == AST_UNARY_OP && up->token->type != TOKEN_NOT; up = up->parent) {
+    /* What it is an operand of has the type of what the name was taken for. */
+    for (AST *up = access->parent; up && (up->type == AST_UNARY_OP || up->type == AST_BINARY_OP); up = up->parent) {
         setTypeAST(up, TYPE_VOID);
+        up->type_def = NULL;
     }
     return access;
 }
+
+/* The routine written in place of the expression `node`, or NULL: the parser gave it a name of its own and put it
+ * among the declarations of the routine around it. */
+static AST *anonymousRoutine(AST *node) {
+    const char *name = node->type == AST_PROCEDURE_CALL && node->token ? node->token->value : NULL;
+    if (!name || (strncmp(name, "__anon_", 7) != 0 && strncmp(name, "__spawn_anon_", 13) != 0)) return NULL;
+    for (AST *up = node->parent; up; up = up->parent) {
+        AST *block = up->type == AST_BLOCK ? up : NULL;
+        AST *decls = block && block->child_count > 0 ? block->children[0] : NULL;
+        for (int i = 0; decls && i < decls->child_count; i++) {
+            AST *decl = decls->children[i];
+            if (decl && (decl->type == AST_FUNCTION_DECL || decl->type == AST_PROCEDURE_DECL) && decl->token &&
+                decl->token->value && strcmp(decl->token->value, name) == 0) return decl;
+        }
+    }
+    return NULL;
+}
+
+/* Whether `name` is a parameter or a declaration of the anonymous routine itself, which hides the fields of a with
+ * around it. */
+static bool literalDeclares(const AST *literal, const char *name) {
+    const AST *block = literal->type == AST_FUNCTION_DECL ? literal->extra : literal->right;
+    const AST *lists[] = {literal, block && block->child_count > 0 ? block->children[0] : NULL};
+    for (int l = 0; l < 2; l++) {
+        for (int i = 0; lists[l] && i < lists[l]->child_count; i++) {
+            const AST *decl = lists[l]->children[i];
+            if (!decl) continue;
+            if (decl->type != AST_VAR_DECL) {
+                if (decl->token && decl->token->value && strcasecmp(decl->token->value, name) == 0) return true;
+                continue;
+            }
+            for (int j = 0; j < decl->child_count; j++) {
+                const AST *var = decl->children[j];
+                if (var && var->token && var->token->value && strcasecmp(var->token->value, name) == 0) return true;
+            }
+        }
+    }
+    return false;
+}
+
+/* The anonymous routine whose body is being rewritten for a with around it. */
+static PSCAL_THREAD_LOCAL AST *gWithLiteral = NULL;
 
 static AST *rewriteWithFieldReferences(AST *node, AST *recordExpr, AST *recordType) {
     if (!node || astNoRoomFor(node)) {
@@ -763,6 +806,24 @@ static AST *rewriteWithFieldReferences(AST *node, AST *recordExpr, AST *recordTy
     }
 
     if (node->type == AST_FUNCTION_DECL || node->type == AST_PROCEDURE_DECL) {
+        return node;
+    }
+    AST *literal = anonymousRoutine(node);
+    if (literal) {
+        AST **block = literal->type == AST_FUNCTION_DECL ? &literal->extra : &literal->right;
+        AST *kept = gWithLiteral;
+        gWithLiteral = literal;
+        rewriteWithFieldReferences(*block, recordExpr, recordType);
+        gWithLiteral = kept;
+        return node;
+    }
+    if (gWithLiteral && node->token && node->token->value &&
+        (node->type == AST_VARIABLE || (node->type == AST_PROCEDURE_CALL && !node->left)) &&
+        literalDeclares(gWithLiteral, node->token->value)) {
+        if (node->type == AST_VARIABLE) return node;
+        for (int i = 0; i < node->child_count; i++) {
+            node->children[i] = rewriteWithFieldReferences(node->children[i], recordExpr, recordType);
+        }
         return node;
     }
     if (node->type == AST_ADDR_OF && node->bare_name && node->left && findRecordFieldDecl(recordType, memberName(node->left))) {
@@ -1328,6 +1389,7 @@ static AST *createRaiseCheck(int line) {
 
 static AST *forInScopeDecls(AST *node);
 static bool forInDeclareHidden(AST *decls, const char *name, VarType type, AST *declared, int line);
+static AST *pasCallParams(AST *call);
 static PSCAL_THREAD_LOCAL int gFinallyCounter = 0;
 
 static AST *desugarTryNode(AST *node, VarType currentFunctionType, ThrowDesugarMode throwMode) {
@@ -2485,17 +2547,44 @@ static AST *desugarNodeInner(AST *node, VarType currentFunctionType, ThrowDesuga
         }
     }
 
-    /* PSCAL's FindFirst/FindNext take a directory and give back names;
-     * Free Pascal's search-record forms would run as something else. */
-    if (node->type == AST_PROCEDURE_CALL && !node->left && node->token && node->token->value &&
+    /* FindFirst(Path, Attr, Rec), FindNext(Rec) and FindClose(Rec) are the unit's whose record it is: SysUtils'
+     * TSearchRec or Dos' SearchRec. PSCAL's own FindFirst(Dir) and FindNext give back names. */
+    const char *of_unit = node->type == AST_PROCEDURE_CALL && node->left && node->left->type == AST_VARIABLE &&
+                          node->left->token && node->left->token->value ? node->left->token->value : NULL;
+    if (of_unit && strcasecmp(of_unit, "sysutils") != 0 && strcasecmp(of_unit, "dos") != 0) of_unit = NULL;
+    if (node->type == AST_PROCEDURE_CALL && (!node->left || of_unit) && node->token && node->token->value &&
         ((strcasecmp(node->token->value, "findfirst") == 0 && node->child_count >= 2) ||
          (strcasecmp(node->token->value, "findnext") == 0 && node->child_count == 1 &&
           node->children[0] && node->children[0]->var_type == TYPE_RECORD) ||
          (strcasecmp(node->token->value, "findclose") == 0 && node->child_count == 1)) &&
-        !findStaticDeclarationInAST(node->token->value, node, gProgramRoot)) {
+        (of_unit || !findStaticDeclarationInAST(node->token->value, node, gProgramRoot))) {
+        AST *last = node->children[node->child_count - 1];
+        AST *record = last && last->type_def ? resolveTypeAliasLocal(last->type_def) : NULL;
+        const char *plain = strcasecmp(node->token->value, "findfirst") == 0 ? "First"
+                            : strcasecmp(node->token->value, "findnext") == 0 ? "Next" : "Close";
+        const bool counts = node->child_count == (plain[0] == 'F' ? 3 : 1);
+        char unit = 0;
+        if (counts && record && record->type == AST_RECORD_TYPE && findRecordFieldDecl(record, "_names"))
+            unit = findRecordFieldDecl(record, "mode") ? 's' : 'd';
+        if (unit) {
+            char name[24];
+            snprintf(name, sizeof(name), "_%cfind%s", unit, plain);
+            toLowerString(name);
+            Token *renamed = newToken(TOKEN_IDENTIFIER, name, nodeLine(node), 0);
+            AST *call = newASTNode(AST_PROCEDURE_CALL, renamed);
+            freeToken(renamed);
+            for (int i = 0; i < node->child_count; i++) {
+                addChild(call, node->children[i]);
+                node->children[i] = NULL;
+            }
+            node->child_count = 0;
+            call->parent = node->parent;
+            freeAST(node);
+            return call;
+        }
         fprintf(stderr,
-                "%s: %s with a search record is Free Pascal's, which PSCAL does not have. "
-                "PSCAL's FindFirst(Dir) gives the first name in a directory and FindNext "
+                "%s: %s takes a search record of the unit SysUtils (TSearchRec) or Dos (SearchRec). "
+                "PSCAL's own FindFirst(Dir) gives the first name in a directory and FindNext "
                 "the next ('' at the end).\n",
                 pscalLineName(nodeLine(node)),
                 strcasecmp(node->token->value, "findfirst") == 0 ? "FindFirst"
@@ -2819,6 +2908,13 @@ static AST *forInError(AST *node, const char *msg) {
     return newASTNode(AST_NOOP, NULL);
 }
 
+static bool listHasReal(const AST *list) {
+    for (int i = 0; i < list->child_count; i++) {
+        if (list->children[i] && isRealType(list->children[i]->var_type)) return true;
+    }
+    return false;
+}
+
 static bool forInSetBounds(AST *loopVar, AST *collection, int line, AST **first, AST **last) {
     VarType vt = loopVar->var_type;
     /* A subrange variable (`wd: Mon..Fri`) is walked over its own range. */
@@ -3007,40 +3103,20 @@ static AST *desugarForInNode(AST *node) {
         if (first) freeAST(first);
         if (last) freeAST(last);
     }
-    /* A row of a multi-dimensional array, grid[2] of array[1..3, 1..3]:
-     * for i := Low to High of the next dimension do x := grid[2, i]. */
-    if (ct != TYPE_ARRAY && ct != TYPE_SET && !isString && collection->type == AST_ARRAY_ACCESS &&
-        collection->left && collection->child_count > 0) {
-        AST *at = resolveTypeAliasLocal(collection->left->type_def);
-        if (!at) at = resolveTypeAliasLocal(withTargetDeclaredType(collection->left, 0));
-        if (at && at->type == AST_TYPE_DECL && at->left) at = resolveTypeAliasLocal(at->left);
-        int used = collection->child_count;
-        AST *range = (at && at->type == AST_ARRAY_TYPE && at->child_count > used) ? at->children[used] : NULL;
-        if (range && range->type == AST_SUBRANGE && range->left && range->right) {
-            AST *decls = forInScopeDecls(node);
-            char indexName[48];
-            snprintf(indexName, sizeof(indexName), "__forin_index_%d", ++gForInCounter);
-            if (!forInDeclareHidden(decls, indexName, TYPE_INTEGER, NULL, line)) {
-                return forInError(node, "FOR ... IN is not supported here.");
-            }
-            node->left = NULL;
-            AST *element = collection;
-            addChild(element, createVarRef(indexName, TYPE_INTEGER, NULL, line));
-            AST *loopBody = newASTNode(AST_COMPOUND, NULL);
-            addChild(loopBody, forInTake(node, loopVar, element, at->child_count == used + 1 ? at->right : NULL, line));
-            addChild(loopBody, body);
-            AST *loop = newASTNode(AST_FOR_TO, NULL);
-            setLeft(loop, copyAST(range->left));
-            setRight(loop, copyAST(range->right));
-            setExtra(loop, loopBody);
-            addChild(loop, createVarRef(indexName, TYPE_INTEGER, NULL, line));
-            node->extra = NULL; node->children[0] = NULL; node->child_count = 0;
-            freeAST(node);
-            return loop;
-        }
-    }
     if (ct != TYPE_ARRAY && ct != TYPE_SET && !isString) {
         return forInError(node, "FOR ... IN needs an array, a set or a string to go through.");
+    }
+
+    if (collection->type == AST_SET && collection->child_count > 0 &&
+        (isPascalStringType(loopVar->var_type) || (isRealType(loopVar->var_type) && listHasReal(collection)) ||
+         loopVar->var_type == TYPE_RECORD || loopVar->var_type == TYPE_POINTER)) {
+        /* for s in ['a', 'bc']: no set can hold those, so it is an array. [1, 2] stays a set. */
+        AST *type = newASTNode(AST_ARRAY_TYPE, NULL);
+        setTypeAST(type, TYPE_ARRAY);
+        setRight(type, loopVar->type_def ? copyAST(loopVar->type_def)
+                       : createVarRef(isRealType(loopVar->var_type) ? "double" : "string", loopVar->var_type, NULL, line));
+        pascalGiveArrayType(collection, type);
+        if (collection->type != AST_SET) ct = TYPE_ARRAY;
     }
 
     if (ct == TYPE_SET) {
@@ -3081,20 +3157,35 @@ static AST *desugarForInNode(AST *node) {
     bool indexable = (collection->type == AST_VARIABLE || collection->type == AST_FIELD_ACCESS ||
                       collection->type == AST_ARRAY_ACCESS || collection->type == AST_DEREFERENCE);
     if (ct == TYPE_ARRAY && !indexable) {
-        return forInError(node, "FOR ... IN over an array needs a variable, a field or an element, not a computed value.");
+        /* for x in F(3), for x in a + b: the array is worked out once, before the loop. */
+        char arrayName[48];
+        snprintf(arrayName, sizeof(arrayName), "__forin_array_%d", ++gForInCounter);
+        AST *type = collection->type_def;
+        AST *callee = !type && collection->type == AST_PROCEDURE_CALL ? pasCallParams(collection) : NULL;
+        if (callee && callee->type == AST_FUNCTION_DECL) type = callee->right;
+        if (!type || !forInDeclareHidden(forInScopeDecls(node), arrayName, TYPE_ARRAY, type, line)) {
+            return forInError(node, "FOR ... IN over an array needs a variable, a field or an element, not a computed value.");
+        }
+        AST *both = newASTNode(AST_COMPOUND, NULL);
+        both->parent = node->parent;
+        node->left = NULL;
+        addChild(both, createAssignment(createVarRef(arrayName, TYPE_ARRAY, type, line), collection, line));
+        setLeft(node, createVarRef(arrayName, TYPE_ARRAY, type, line));
+        addChild(both, desugarForInNode(node));
+        return both;
     }
     if (ct == TYPE_ARRAY) {
         AST *arrType = resolveTypeAliasLocal(collection->type_def);
         if (arrType && arrType->type == AST_TYPE_DECL && arrType->left) {
             arrType = resolveTypeAliasLocal(arrType->left);
         }
-        if (arrType && arrType->type == AST_ARRAY_TYPE && arrType->child_count > 1) {
-            return forInError(node, "FOR ... IN goes through one dimension; index the array down to one first.");
-        }
         /* An array of arrays walked with a variable of the inner element
          * type visits every element, row by row, as in Free Pascal:
          * for __i := Low(c) to High(c) do for x in c[__i] do body. */
-        AST *elemType = (arrType && arrType->type == AST_ARRAY_TYPE) ? resolveTypeAliasLocal(arrType->right) : NULL;
+        AST *elemType = NULL;
+        if (arrType && arrType->type == AST_ARRAY_TYPE) {
+            elemType = arrType->child_count > 1 ? pascalRowType(arrType, 1) : resolveTypeAliasLocal(arrType->right);
+        }
         if (elemType && elemType->type == AST_TYPE_DECL && elemType->left) {
             elemType = resolveTypeAliasLocal(elemType->left);
         }
@@ -3111,7 +3202,7 @@ static AST *desugarForInNode(AST *node) {
             setLeft(row, collection);
             addChild(row, createVarRef(indexName, TYPE_INTEGER, NULL, line));
             setTypeAST(row, TYPE_ARRAY);
-            row->type_def = arrType->right;
+            row->type_def = arrType->child_count > 1 ? elemType : arrType->right;
             AST *inner = newASTNode(AST_FOR_IN, NULL);
             inner->pas_checks = node->pas_checks;
             addChild(inner, loopVar);
@@ -4025,8 +4116,9 @@ static void pasLowerUntypedAt(AST **slot, PasUntypedScope *sc) {
              * buf, n): the variable itself */
             int bufs[2] = {-1, -1};
             int written = -1;
-            if (strcasecmp(name, "move") == 0) { bufs[0] = 0; bufs[1] = 1; written = 1; }
-            else if (strcasecmp(name, "fillchar") == 0) { bufs[0] = 0; written = 0; }
+            bool gives = false;
+            int sides = pascalByteRoutineSides(name, &gives);
+            if (sides > 0) { bufs[0] = 0; if (sides > 1) bufs[1] = 1; written = gives ? -1 : sides - 1; }
             else if (strcasecmp(name, "blockread") == 0) { bufs[0] = 1; written = 1; }
             else if (strcasecmp(name, "blockwrite") == 0) { bufs[0] = 1; }
             for (int b = 0; b < 2; b++) {

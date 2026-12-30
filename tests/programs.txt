@@ -1453,8 +1453,9 @@ TRUE TRUE 15 5
 program large2; var i: int64; begin i := 18446744073709551616 end.
 --- out
 --- messages
-Warning: Range check error assigning REAL 18446744073709551616.000000 to INT64.
-[Warning Location] Line: 1
+L1: Compiler Error: the variable assigned to expects type INT64 but got REAL.
+Compilation failed with errors.
+--- exit 1
 
 === large3
 --- large3.pas
@@ -1858,7 +1859,7 @@ An unhandled exception occurred (line 6 of uraise.pas):
 Exception: a unit's own
 --- exit 217
 
-=== unitrun6  a warning at run time
+=== unitrun6  numbers that a byte and an integer have no room for
 --- uwarn.pas
 unit uwarn; interface
 procedure Cuts(r: real);
@@ -1867,7 +1868,7 @@ procedure Cuts(r: real);
 var b: byte;
 begin
   b := trunc(r); writeln(b);
-  b := r * 100; writeln(b)
+  b := round(r * 100); writeln(b)
 end;
 end.
 --- unitrun6.pas
@@ -1879,10 +1880,8 @@ begin
 end.
 --- out
 7
-255
+188
 --- messages
-uwarn.pas: Warning: Range check error assigning REAL 700.000000 to BYTE.
-[Warning Location] Line: 8
 Runtime Error: trunc(1e+30) has no 64-bit integer value.
 [Error Location] Line: 5
 --- exit 1
@@ -4629,3 +4628,942 @@ end.
 Move: 3 elements run past the end of the source.
 [Error Location] Line: 4
 --- exit 1
+=== unit_sections  INITIALIZATION and FINALIZATION, the last unit used finishing first
+--- u1.pas
+unit u1;
+interface
+var n: integer;
+procedure Bye(s: string);
+implementation
+uses SysUtils;
+var log: array of string;
+procedure Bye(s: string);
+begin SetLength(log, length(log) + 1); log[high(log)] := s end;
+initialization
+  n := 42; writeln('init u1');
+finalization
+  for n := 0 to high(log) do writeln('  ', log[n]);
+  try raise Exception.Create('in fini') except on e: Exception do writeln('caught ', e.message) end;
+  writeln('fini u1')
+end.
+--- u2.pas
+unit u2;
+interface
+implementation
+uses u1;
+finalization
+  writeln('fini u2'); Bye('from u2'); if n = 7 then halt(9)
+end.
+--- u3.pas
+unit u3;
+interface
+implementation
+var a: integer; b: integer;
+finalization
+  a := 1; b := 2; writeln(a + b)
+end.
+--- unit_sections.pas
+program unit_sections;
+uses u1, u2, u3;
+begin writeln(n); Bye('one'); end.
+--- out
+init u1
+42
+3
+fini u2
+  one
+  from u2
+caught in fini
+fini u1
+=== unit_halt  finalization after a Halt in a routine; the status stays
+--- unit_halt.pas
+program unit_halt;
+uses u1, u2;
+procedure p; begin n := 5; halt(3); end;
+begin p; end.
+--- out
+init u1
+fini u2
+  from u2
+caught in fini
+fini u1
+--- exit 3
+=== unit_error  finalization after a run-time error; a Halt in one gives the status
+--- unit_error.pas
+program unit_error;
+uses u1, u2;
+var a: array of integer;
+procedure p(x: integer); begin a[x] := 1; end;
+begin n := 7; p(3); end.
+--- out
+init u1
+fini u2
+  from u2
+caught in fini
+fini u1
+--- messages
+An unhandled exception occurred (line 4):
+ERangeError: Range check error
+--- exit 9
+=== unit_exception  finalization after an exception nobody caught; a variable may be called Finalization
+--- unit_exception.pas
+program unit_exception;
+uses u1, u2, sysutils;
+var finalization: integer;
+begin finalization := 2; writeln(finalization); raise Exception.Create('out'); end.
+--- out
+init u1
+2
+fini u2
+  from u2
+caught in fini
+fini u1
+--- messages
+An unhandled exception occurred (line 4):
+Exception: out
+--- exit 217
+=== read_str  ReadStr takes values from a string as Read does from a line
+--- read_str.pas
+program read_str;
+type TC = (red, green);
+var i, code: integer; r: real; s: string; c: char; e: TC; b: byte; a: array[1..2] of integer;
+begin
+  ReadStr('12 3.5 abc', i, r, s); writeln(i, ' ', r:0:2, ' [', s, ']');
+  s := '7 8'; ReadStr(s, a[1], a[2]); writeln(a[1] + a[2]);
+  ReadStr('xy', c, s); writeln(c, s); ReadStr('green', e); writeln(e); ReadStr('', s); writeln('[', s, ']'); ReadStr('', i); writeln(i);
+  {$I-} ReadStr('12x', i); writeln(IOResult); {$I+}
+  ReadStr('oops', i); writeln('not here');
+end.
+--- out
+12 3.50 [ abc]
+15
+xy
+green
+[]
+0
+106
+--- messages
+Runtime error 106 (line 9): Invalid input
+--- exit 106
+=== byte_routines  FillByte and its wider relatives, IndexByte, CompareByte, memory from GetMem for a PChar
+--- byte_routines.pas
+program byte_routines;
+type TR = packed record x: word; y: longint; end; PR = ^TR;
+var b: array[0..7] of byte; w: array[0..3] of word; d: array[0..3] of longword; q: array[0..1] of qword; i: integer; p, p2: PChar; s: string; r: TR;
+    m: array[0..1, 0..2] of word; pr: PR; pw: PWord;
+begin
+  FillByte(b, 8, 7); writeln(b[0], ' ', b[7]); FillWord(w, 4, 513); writeln(w[3]); FillDWord(d, 4, 70000); writeln(d[3]);
+  FillQWord(q, 2, 1234567890123); writeln(q[1]); FillWord(w[2], 2, 9); writeln(w[1], ' ', w[2], ' ', w[3]);
+  b[3] := 9; writeln(IndexByte(b, 8, 9), ' ', IndexByte(b, 8, 1)); writeln(CompareByte(b, b, 8));
+  s := 'hello world'; writeln(IndexChar(s[1], length(s), 'w'), ' ', IndexByte(s[3], 9, ord('l')), ' ', IndexChar(s[1], length(s), 'z'));
+  writeln(IndexWord(w, 4, 9), ' ', IndexDWord(d, 4, 70000), ' ', IndexQWord(q, 2, 5));
+  w[1] := 3; writeln(CompareWord(w, w[1], 1) , ' ', CompareWord(w[2], w[3], 1), ' ', CompareByte(w[1], w[0], 1), ' ', CompareDWord(d, d[1], 3));
+  FillWord(m, 6, 1); FillWord(m[1], 3, 2); writeln(m[0, 2], ' ', m[1, 0], ' ', m[1, 2]);
+  FillByte(r, sizeof(r), 1); writeln(r.x, ' ', r.y); FillWord(r, 1, 77); writeln(r.x, ' ', r.y);
+  IndexByte(b, 8, 1);
+  FillWord(s[1], 2, $4141); writeln(s);
+  GetMem(p, 10); p[0] := 'h'; p[1] := 'i'; p[2] := #0; writeln(p, ' ', strlen(p)); p2 := p + 1; writeln(p2); FreeMem(p);
+  p := GetMem(5); p^ := 'x'; (p + 1)^ := #0; writeln(p); FreeMem(p);
+  StrPCopy(p, 'abc'); writeln(p); (p + 1)^ := 'B'; writeln(p);
+  GetMem(pr, 3 * sizeof(TR)); pr[2].x := 5; (pr + 2)^.y := 8; writeln(pr[2].x, ' ', pr[2].y, ' ', pr^.x); Dispose(pr); writeln(pr = nil);
+  GetMem(pw, 6); FillWord(pw^, 3, 258); writeln(pw[2]); FillChar(pw^, 6, 1); writeln(pw[1]); Move(w, pw^, 6); writeln(pw[2]); FreeMem(pw);
+end.
+--- out
+7 7
+513
+70000
+1234567890123
+513 9 9
+3 -1
+0
+6 0 -1
+2 0 -1
+1 0 1 0
+1 2 2
+257 16843009
+77 16843009
+AAAAo world
+hi 2
+i
+x
+abc
+aBc
+5 8 0
+TRUE
+258
+257
+9
+=== memory_blocks  GetMem, ReallocMem and FreeMem for arrays, records and single values
+--- memory_blocks.pas
+program memory_blocks;
+type PI = ^integer; PR = ^TR; TR = record a: integer; s: string; end; TA = array[0..99] of integer; PA = ^TA;
+  TOne = array[0..0] of longint; POne = ^TOne; TBig = array[0..MaxInt div 8] of longint; PBig = ^TBig;
+var p: PI; q: PA; i: integer; r: PR; b, b2: PByte; o: POne; g: PBig; c: PChar; bb: array[0..3] of byte; u: Pointer; d: ^double;
+begin
+  GetMem(q, 10 * SizeOf(integer)); q^[3] := 5; writeln(q^[3]); FreeMem(q);
+  GetMem(p, 5 * SizeOf(integer)); for i := 0 to 4 do p[i] := i * i; writeln(p[4], ' ', p^); 
+  ReallocMem(p, 9 * SizeOf(integer)); p[8] := 3; writeln(p[4], ' ', p[8]); ReallocMem(p, 2 * SizeOf(integer)); writeln(p[1]); ReallocMem(p, 0); writeln(p = nil);
+  ReallocMem(p, 4); p^ := 6; ReallocMem(p, 12); p[2] := 1; writeln(p^, ' ', p[2]); FreeMem(p, 20);
+  GetMem(r, SizeOf(TR)); r^.a := 7; r^.s := 'x'; writeln(r^.a, r^.s); ReallocMem(r, 4 * SizeOf(TR)); r[3].s := 'four'; writeln(r^.a, r[3].s, r[1].s); FreeMem(r);
+  b := GetMem(4); b[0] := 1; b[3] := 9; writeln(b[3]); b2 := ReallocMem(b, 8); writeln(b2[3], ' ', b2[7]); FreeMem(b);
+  i := 20; GetMem(o, i * SizeOf(longint)); i := 15; o^[i] := 4; writeln(o^[i]); ReallocMem(o, 40 * SizeOf(longint)); i := 39; o^[i] := 2; writeln(o^[15], ' ', o^[i]); FreeMem(o);
+  GetMem(g, 100 * SizeOf(longint)); g^[99] := 77; writeln(g^[99]); FreeMem(g);
+  b := @bb[0]; new(b); b^ := 3; writeln(b^); c := 'abc'; new(c); c^ := 'z'; writeln(c^);
+  GetMem(u, 4); FreeMem(u); GetMem(d, 3 * SizeOf(double)); d[2] := 1.5; writeln(d[2]:0:2); 
+  AllocMem(3); c := AllocMem(4); writeln(ord(c[3])); 
+end.
+--- out
+5
+16 0
+16 3
+1
+TRUE
+6 1
+7x
+7four
+9
+9 0
+4
+4 2
+77
+3
+z
+1.50
+0
+=== memory_again  GetMem and ReallocMem on a pointer that already has bytes
+--- memory_again.pas
+program memory_again;
+var b, b2: PByte;
+begin GetMem(b, 4); GetMem(b, 8); b[7] := 1; writeln(b[7]); b2 := b; GetMem(b, 5); writeln(b2[7]); ReallocMem(b, 9); writeln('r'); b[8] := 4; writeln(b[8]); end.
+--- out
+1
+1
+r
+4
+=== default_value  Default(T)
+--- default_value.pas
+program default_value;
+type R = record a: integer; s: string; x: array[1..3] of real; end;
+var v: R; i: integer; p: ^integer; e: (x1, y1);
+begin
+  v.a := 5; v.s := 'q'; v.x[2] := 3; v := Default(R); writeln(v.a, '[', v.s, ']', v.x[2]:0:1);
+  i := 4; i := Default(integer); writeln(i); p := Default(PInteger); writeln(p = nil); writeln('[', Default(string), ']');
+  e := y1; writeln(ord(Default(char)));
+end.
+--- out
+0[]0.0
+0
+TRUE
+[]
+0
+=== array_values  [a, b, c], Insert, Delete, Concat, + and T.Create on dynamic arrays
+--- array_values.pas
+program array_values;
+type TA = array of integer; TM = array of TA; TS = array of string; TR = array of real; TB = array of byte; TC = array of char;
+  E = (red, green, blue); SE = set of E; TSE = array of SE; R = record n: integer; v: TA end; TAR = array of R;
+var a, b: TA; m: TM; s: TS; f: TR; y: TB; c: TC; q: TSE; r1: R; rs: TAR; i: integer; x: real;
+procedure P(const t: string; const z: TA); var k: integer; begin write(t, ':'); for k := 0 to high(z) do write(' ', z[k]); writeln; end;
+function Mk(n: integer): TA; begin Mk := [n, n + 1]; end;
+function Mk2(n: integer): TA; begin if n > 0 then exit([n]); Result := Mk(n) + [7]; end;
+procedure Loc; var l: TA; k: integer; begin l := [1, 2] + [3]; for k in l + [4] do write(k, ' '); writeln; l := l + l; Insert(l, l, 1); P('self', l); end;
+begin
+  a := []; writeln(length(a)); a := [1, 2, 3]; b := a; Insert(9, a, 1); P('a', a); P('b', b); Delete(a, 1, 1); Delete(a, 5, 1); Delete(a, 2, 99); P('a', a);
+  a := Concat(b, a, [8]); P('concat', a); a := a + b + [5] + Mk(20); P('plus', a); P('arg', [4, 5]); P('fn', Mk2(3)); P('fn', Mk2(0)); Loc;
+  Insert([5, 6], b, 0); Insert(0, b, 99); P('ins', b);
+  m := [[1, 2], [], a]; writeln(length(m), ' ', length(m[1]), ' ', m[0][1]); Insert(b, m, 0); Insert([3], m, 0); Insert([[1], [2, 2]], m, 1); writeln(length(m)); P('m0', m[0]); P('m2', m[2]); P('m3', m[3]);
+  s := ['a', 'bcd']; Insert('zz', s, 1); s := s + ['q']; for i := 0 to high(s) do write(s[i], '.'); writeln;
+  x := 1.5; f := [1, x, 2]; f := f + [i]; for x in f do write(x:0:2, ' '); writeln;
+  y := [1, 255]; Insert(7, y, 1); Delete(y, 0, 1); for i in y do write(i, ' '); writeln(length(y));
+  c := ['a', 'b']; Insert('z', c, 1); for i := 0 to 2 do write(c[i]); writeln;
+  q := [[red], [green, blue]]; Insert([red, blue], q, 0); Insert([[green], []], q, 0); writeln(length(q), ' ', blue in q[2], ' ', green in q[2], green in q[0]);
+  r1.n := 4; r1.v := [1, 2]; rs := [r1]; r1.n := 5; rs := rs + [r1]; Insert(r1, rs, 0); writeln(rs[0].n, rs[1].n, rs[2].n, length(rs[2].v));
+  a := TA.Create(3, 4); P('create', a); a := TA.Create; writeln(length(a)); m := TM.Create([1], TA.Create(2, 3)); P('cr', m[1]);
+  a := nil; a := a + [1]; P('nil', a);
+end.
+--- out
+0
+a: 1 9 2 3
+b: 1 2 3
+a: 1 2
+concat: 1 2 3 1 2 8
+plus: 1 2 3 1 2 8 1 2 3 5 20 21
+arg: 4 5
+fn: 3
+fn: 0 1 7
+1 2 3 4 
+self: 1 1 2 3 1 2 3 2 3 1 2 3
+ins: 5 6 1 2 3 0
+3 0 2
+7
+m0: 3
+m2: 2 2
+m3: 5 6 1 2 3 0
+a.zz.bcd.q.
+1.00 1.50 2.00 3.00 
+7 255 2
+azb
+5 TRUE FALSETRUE
+5452
+create: 3 4
+0
+cr: 2 3
+nil: 1
+=== array_nested  the same with arrays of arrays
+--- array_nested.pas
+program array_nested;
+type TA = array of integer; TM = array of TA;
+var a: TA; m: TM;
+begin
+  a := [4]; m := [[1, 2], [], a]; writeln(length(m)); writeln(length(m[1])); writeln(m[0][1]);
+  Insert(a, m, 0); writeln(length(m), m[0][0]); Insert([3], m, 0); writeln(length(m), m[0][0]);
+  Insert([[1], [2, 2]], m, 1); writeln(length(m), m[2][1]);
+end.
+--- out
+3
+0
+2
+44
+53
+72
+=== array_open  [a, b] for open arrays, an empty one, and nil
+--- array_open.pas
+program array_open;
+type TA = array of integer; TM = array of TA; TS = array of string;
+var a, b: TA; s: TS;
+function Avg(const x: array of real): real; var i: integer; begin Avg := 0; for i := 0 to high(x) do Avg := Avg + x[i] / length(x); end;
+function J(const x: array of string): string; var i: integer; begin J := ''; for i := 0 to high(x) do J := J + x[i] + '.'; end;
+var i: integer;
+begin
+  writeln(Avg([1, 2.5]):0:3); i := 2; writeln(Avg([i, 2.5]):0:3); writeln(J(['a', 'bcd'])); 
+  a := nil; writeln(a = nil); a := []; writeln(length(a)); SetLength(a, 2); b := a; writeln(a = b); writeln(a <> nil);
+end.
+--- out
+1.750
+2.000
+a.bcd.
+TRUE
+0
+TRUE
+TRUE
+=== for_in_values  FOR IN over a function result and a sum of arrays, worked out once
+--- for_in_values.pas
+program for_in_values;
+type TA = array of integer; TG = array[1..2, 1..3] of integer; TW = array[1..3] of integer; TM = array of TA;
+var k: integer; g: TG; c: integer; m: TM; ws: array[0..1] of TW;
+function Mk(n: integer): TA; begin inc(c); Mk := [n, n + 1, n + 2]; end;
+function Fx: TW; begin Fx[1] := 7; Fx[2] := 8; Fx[3] := 9; end;
+procedure Q; var i, j: integer; begin for i in Mk(1) do for j in Mk(i) + [0] do begin if j = 2 then continue; if j = 4 then break; write(i, j, ' ') end; writeln; end;
+begin
+  for k in Mk(5) do write(k, ' '); writeln(c); Q; writeln(c);
+  for k in Fx do write(k, ' '); writeln;
+  for k in Copy(Mk(1), 1, 2) do write(k, ' '); writeln;
+end.
+--- out
+5 6 7 1
+11 13 10 23 33 
+5
+7 8 9 
+2 3 
+=== for_in_dimensions  FOR IN over an array of two and three dimensions, by element and by row
+--- for_in_dimensions.pas
+program for_in_dimensions;
+type W = array[1..2] of integer; var g: array[1..2, 1..2] of integer; i: integer; w1: W; n: array[1..2] of W; h: array[0..1, 0..1, 0..1] of char; c: char;
+procedure P; var l: array[0..1, 1..2] of real; x: real; begin l[0, 1] := 1; l[0, 2] := 2; l[1, 1] := 3; l[1, 2] := 4; for x in l do write(x:0:0, ' '); for x in l[1] do write(x:0:0, ' '); writeln; end;
+begin
+  g[1, 1] := 1; g[1, 2] := 2; g[2, 1] := 3; g[2, 2] := 4; for i in g do write(i, ' '); writeln; n[1] := g[2]; n[2] := g[1];
+  for i in n do write(i, ' '); for w1 in n do write(w1[1], ' '); for w1 in g do write(w1[2], ' '); writeln; P;
+  h[0] := h[1]; for c in h do write(ord(c)); writeln;
+end.
+--- out
+1 2 3 4 
+3 4 1 2 3 1 2 4 
+1 2 3 4 3 4 
+00000000
+=== rows  rows of larger arrays as arguments, in assignments and with Length, High and SizeOf
+--- rows.pas
+program rows;
+type T3 = array[1..2, 1..3, 1..2] of integer; TC = array[0..1, 0..3] of char; W = array[1..2] of integer; Q = array[1..3, 1..2] of integer;
+  R = record n: integer end; TB = array[1..2, 0..3] of byte; TS = array[1..2, 1..2] of string;
+var a: T3; c: TC; rr: array[1..2, 1..2] of R; w1: W; y: TB; i, j, k: integer; s: TS; f: file of W; st: string;
+function SumW(const x: W): integer; begin SumW := x[1] + x[2]; end;
+function SumO(const x: array of integer): integer; var i: integer; begin SumO := 0; for i := 0 to high(x) do SumO := SumO + x[i]; end;
+function SumQ(x: Q): integer; var i: integer; begin SumQ := 0; for i := 1 to 3 do begin SumQ := SumQ + SumW(x[i]); x[i, 1] := 0; end; end;
+procedure Z(var x: W); begin x[1] := -1; inc(x[2], 100); end;
+procedure ZQ(var x: Q); begin Z(x[2]); end;
+procedure ZO(var x: array of integer); begin x[0] := 55; end;
+function SR(const x: array of R): integer; begin SR := x[0].n + x[1].n; end;
+function SB(const x: array of byte): integer; begin SB := x[0] + x[high(x)]; end;
+function SS(const x: array of string): string; begin SS := x[0] + x[1]; end;
+begin
+  for i := 1 to 2 do for j := 1 to 3 do for k := 1 to 2 do a[i, j, k] := 100 * i + 10 * j + k;
+  writeln(SumW(a[2, 3]), ' ', SumW(a[2][1]), ' ', SumO(a[1, 2]), ' ', SumQ(a[1]), ' ', a[1, 1, 1]);
+  Z(a[1, 1]); ZQ(a[2]); ZO(a[1][3]); writeln(a[1, 1, 1], ' ', a[1, 1, 2], ' ', a[2, 2, 1], ' ', a[2, 2, 2], ' ', a[1, 3, 1]);
+  w1 := a[2, 3]; w1[1] := 0; writeln(a[2, 3, 1], ' ', w1[2]); a[1, 1] := w1; writeln(a[1, 1, 1], a[1, 1, 2]);
+  writeln(length(a), length(a[1]), length(a[1, 2]), high(a[1]), low(a[1, 1]), ' ', sizeof(a[1]), ' ', sizeof(a[1, 1]));
+  c[0] := 'abcd'; c[1] := 'wxyz'; writeln(c[0], ' ', c[1][2]); st := c[1]; writeln(st + c[0]);
+  rr[2, 1].n := 3; rr[2, 2].n := 4; writeln(SR(rr[2])); y[2, 0] := 200; y[2, 3] := 50; writeln(SB(y[2]));
+  s[1, 1] := 'p'; s[1, 2] := 'q'; writeln(SS(s[1]));
+  for i in a[2, 2] do write(i, ' '); for i in a[1] do write(i, ' '); writeln;
+end.
+--- out
+463 423 243 729 111
+-1 212 -1 322 55
+231 232
+0232
+23231 24 8
+abcd y
+wxyzabcd
+7
+250
+pq
+-1 322 0 232 121 122 55 132 
+=== rows_by_address  a row as VAR parameter and behind a pointer, while the array is copied
+--- rows_by_address.pas
+program rows_by_address;
+type W = array[1..2] of integer; Q = array[1..3, 1..2] of integer; PW = ^W; B = array[0..1, 0..3] of byte; RB = array[0..3] of byte;
+var g, h: Q; p: PW; w1: W; k: integer; bb: B; a: array of W; ss: array[1..2, 1..2] of string;
+procedure Z(var x: W; n: integer); var c: W; begin h := g; x[1] := n; c := x; c[2] := -5; if n > 0 then Z(x, n - 1); inc(x[2], n); w1 := x; x[2] := x[2] + 1; end;
+procedure ZB(var x: RB); begin x[1] := 9; x[3] := x[1] + 1; end;
+procedure ZS(var x: array of string); begin x[1] := x[1] + '!'; x[0] := 'new'; end;
+function F: PW; var l: Q; begin l[2, 1] := 77; F := @l[2]; end;
+begin
+  g[2, 1] := 5; g[2, 2] := 6; Z(g[2], 3); writeln(g[2, 1], ' ', g[2, 2], ' ', h[2, 1], ' ', h[2, 2], ' ', w1[1], ' ', w1[2]);
+  p := @g[3]; p^[2] := 8; h := g; p^[2] := 9; writeln(g[3, 2], h[3, 2]); g := h; writeln(p^[2]); p^[1] := 4; writeln(g[3, 1]); w1 := p^; w1[1] := 0; writeln(g[3, 1]);
+  ZB(bb[1]); writeln(bb[1, 0], bb[1, 1], bb[1, 3], bb[0, 3]); ss[2, 2] := 'q'; ZS(ss[2]); writeln(ss[2, 1], ss[2, 2]);
+  for k := 1 to 100000 do Z(g[1 + k mod 3], 0); writeln(g[1, 2], ' ', g[2, 2]); writeln(F^[1]);
+  k := 4; Z(g[k], 1);
+end.
+--- out
+0 16 1 6 0 15
+98
+8
+4
+4
+09100
+newq!
+33333 33350
+77
+--- messages
+VM Error: Array element index out of bounds.
+[Error Location] Line: 13
+--- exit 201
+
+=== wide_char  A WideChar has two bytes in a record, an array, a file and for Move
+--- wide_char.pas
+program wide_char;
+type V = packed record case byte of 0: (c: WideChar); 1: (w: word); 2: (b: array[0..1] of byte) end; A4 = array[0..3] of WideChar;
+var r: V; a: A4; b: array[0..7] of byte; f: file of WideChar; g: file of A4; c: WideChar; i: integer; w: word; bf: file; p: ^word; wa: array[0..3] of word; u: unicodestring;
+begin
+  writeln(sizeof(c), sizeof(a), sizeof(r), sizeof(WideChar), sizeof(A4), sizeof(V)); r.c := 'A'; writeln(r.w, ' ', r.b[0]); r.w := 233; writeln(ord(r.c)); r.b[1] := 1; writeln(ord(r.c));
+  for i := 0 to 3 do a[i] := WideChar(1000 + i); Move(a, b, 8); writeln(b[0], ' ', b[1], ' ', b[6]); b[0] := 65; b[1] := 0; Move(b, a[1], 2); writeln(ord(a[1]), ' ', ord(a[2]));
+  Move(a, wa, sizeof(a)); writeln(wa[0], ' ', wa[1], ' ', wa[3]); Move(a[0], a[2], 4); writeln(ord(a[2]), ord(a[3])); w := 90; Move(w, c, 2); writeln(c); FillChar(a, sizeof(a), 0); writeln(ord(a[3]));
+  FillWord(a, 4, 67); writeln(a[0], a[3]); writeln(IndexWord(a, 4, 67), ' ', CompareByte(a[0], a[1], 4));
+  Assign(f, 'wide.tmp'); Rewrite(f); for i := 1 to 3 do begin c := WideChar(i * 300); Write(f, c); end; writeln(FileSize(f)); Seek(f, 1); Read(f, c); writeln(ord(c)); Close(f);
+  Assign(bf, 'wide.tmp'); Reset(bf, 1); writeln(FileSize(bf)); BlockRead(bf, b, 6); writeln(b[0], ' ', b[1]); Seek(bf, 0); BlockRead(bf, a, 6); writeln(ord(a[0]), ' ', ord(a[2])); Close(bf);
+  Assign(g, 'wide.tmp'); Rewrite(g); a[3] := 'z'; Write(g, a); Reset(g); FillChar(a, 8, 1); writeln(ord(a[0])); Read(g, a); writeln(ord(a[0]), a[3]); writeln(FileSize(g)); Close(g); Erase(g);
+end.
+--- out
+282282
+65 65
+233
+489
+232 3 235
+65 1002
+1000 65 1003
+100065
+Z
+0
+CC
+0 0
+3
+600
+6
+44 1
+300 900
+257
+300z
+1
+
+=== string_room  What `string` has room for by itself, in arrays, records and behind a pointer
+--- string_room.pas
+program string_room;
+type R = record s: string; a: array[1..2] of string; end; TS = array of string; P = ^string;
+var t, u: ansistring; s: string; a: TS; b: array[1..2] of string; c: array[1..2, 1..2] of string; r1: R; q: P; l: array of ansistring; rs: array of R; m: array of TS;
+procedure V(var x: string); begin x := t; end;
+procedure W(var x: TS); begin x[0] := t; end;
+procedure Loc; var a: array[0..1] of string; d: TS; begin a[1] := t; SetLength(d, 1); d[0] := t; write(length(a[1]), ' ', length(d[0]), ' '); end;
+begin
+  t := StringOfChar('x', 300); s := t; write(length(s), ' '); SetLength(a, 2); a[0] := t; write(length(a[0]), ' '); b[1] := t; write(length(b[1]), ' '); c[1, 2] := t; write(length(c[1, 2]), ' ');
+  r1.s := t; r1.a[2] := t; write(length(r1.s), ' ', length(r1.a[2]), ' '); new(q); q^ := t; write(length(q^), ' '); V(b[2]); write(length(b[2]), ' '); W(a); write(length(a[0]), ' '); Loc;
+  SetLength(l, 1); l[0] := t; write(length(l[0]), ' '); SetLength(rs, 1); rs[0].s := t; write(length(rs[0].s), ' '); SetLength(m, 1, 1); m[0][0] := t; write(length(m[0][0]), ' ');
+  a := [t, 'b']; write(length(a[0]), ' '); Insert(t, a, 0); write(length(a[0]), ' '); u := t + t; a[1] := 'a' + u; writeln(length(a[1])); writeln(sizeof(string), ' ', sizeof(s), ' ', sizeof(b), ' ', sizeof(ansistring));
+end.
+--- out
+255 255 255 255 255 255 255 255 255 255 255 300 255 255 255 255 255
+256 256 512 8
+
+=== string_long  The same with {$H+}
+--- string_long.pas
+program string_long; {$H+}
+type R = record s: string; a: array[1..2] of string; end; TS = array of string; P = ^string;
+var t, u: ansistring; s: string; a: TS; b: array[1..2] of string; c: array[1..2, 1..2] of string; r1: R; q: P; l: array of ansistring; rs: array of R; m: array of TS;
+procedure V(var x: string); begin x := t; end;
+procedure W(var x: TS); begin x[0] := t; end;
+procedure Loc; var a: array[0..1] of string; d: TS; begin a[1] := t; SetLength(d, 1); d[0] := t; write(length(a[1]), ' ', length(d[0]), ' '); end;
+begin
+  t := StringOfChar('x', 300); s := t; write(length(s), ' '); SetLength(a, 2); a[0] := t; write(length(a[0]), ' '); b[1] := t; write(length(b[1]), ' '); c[1, 2] := t; write(length(c[1, 2]), ' ');
+  r1.s := t; r1.a[2] := t; write(length(r1.s), ' ', length(r1.a[2]), ' '); new(q); q^ := t; write(length(q^), ' '); V(b[2]); write(length(b[2]), ' '); W(a); write(length(a[0]), ' '); Loc;
+  SetLength(l, 1); l[0] := t; write(length(l[0]), ' '); SetLength(rs, 1); rs[0].s := t; write(length(rs[0].s), ' '); SetLength(m, 1, 1); m[0][0] := t; write(length(m[0][0]), ' ');
+  a := [t, 'b']; write(length(a[0]), ' '); Insert(t, a, 0); write(length(a[0]), ' '); u := t + t; a[1] := 'a' + u; writeln(length(a[1])); writeln(sizeof(string), ' ', sizeof(s));
+end.
+--- out
+300 300 300 300 300 300 300 300 300 300 300 300 300 300 300 300 601
+8 8
+
+=== string_pointers  Pointers to strings
+--- string_pointers.pas
+program string_pointers;
+type PS = ^string; PN = ^N; N = record s: string; next: PN; end;
+var p, q: PS; s: string; a: array[1..3] of string; n1: PN;
+begin new(p); p^ := 'abc'; q := p; q^[2] := 'X'; writeln(p^, length(p^)); s := p^ + 'd'; writeln(s); p := @a[2]; p^ := 'e'; inc(p); p^ := 'f'; writeln(a[2], a[3]); p := @s; p^ := 'zz'; writeln(s);
+ new(n1); n1^.s := 'in'; p := @n1^.s; writeln(p^); GetMem(p, sizeof(string)); p^ := 'mem'; writeln(p^); dispose(q); end.
+--- out
+aXc3
+aXcd
+ef
+zz
+in
+mem
+
+=== own_types  Low, High, Min and Max have the type of what they are given
+--- own_types.pas
+program own_types; {$mode objfpc}
+uses math;
+type c = (ka, kb, kc); d = kb..kc; ch = 'a'..'f';
+var a: array[c] of integer; b: array[d] of integer; e: array['b'..'d'] of integer; f: array[boolean] of integer; g: array[ch, 1..2] of integer; h: array[1..3] of char; k: c; x: char; i: integer; w: int64; r: real; t: boolean;
+begin for k := low(a) to high(a) do write(ord(k)); for k := low(b) to high(b) do write(ord(k)); for x := low(e) to high(e) do write(x); for t := low(f) to high(f) do write(t); for x := low(g) to high(g) do write(x); for i := low(g['a']) to high(g['a']) do write(i); for i := low(h) to high(h) do write(i); writeln;
+ i := max(3, 4) div 2; w := 5; w := min(w, i); r := max(1.5, 2); r := max(1, 2); writeln(i, ' ', w, ' ', r:0:1, ' ', max(i, 9) mod 4, ' ', high(e), ' ', high(b), ' ', low(f)); i := succ(high(h)); writeln(i) end.
+--- out
+01212bcdFALSETRUEabcdef12123
+2 2 2.0 1 d kc FALSE
+4
+
+=== fields_as_functions  Fields named like functions keep their type in expressions
+--- fields_as_functions.pas
+program fields_as_functions;
+type TP = record copy: integer; procedure go; end;
+procedure TP.go; var k: integer; begin copy := 3; k := copy; k := copy * 2; writeln(k); end;
+var p: TP; begin p.go; with p do begin copy := copy + 1; writeln(copy) end end.
+--- out
+6
+4
+
+=== unit_names  A unit's variable is not a record's field of that name
+--- ukl.pas
+unit ukl; interface
+type TP = record x: integer; end;
+var x: string;
+implementation
+begin x := 'text'; writeln(x + '!') end.
+--- k8.pas
+program k8; uses ukl;
+begin writeln(x); x := 'b' end.
+--- out
+text!
+text
+
+=== not_its_type  A value of another type is refused
+--- not_its_type.pas
+program not_its_type;
+type TI = array[1..2] of integer; E = (one, two);
+var i: integer; r: real; w: int64; t: TI; q: ^integer; c: char; b: boolean; k: E;
+function F: integer;
+begin
+  F := r;
+  exit(2.5)
+end;
+begin
+  i := r;
+  i := 2.5;
+  i := i / 2;
+  i := sqrt(4);
+  w := 18446744073709551616;
+  t[1] := r;
+  t[r] := 1;
+  i := t['x'];
+  q^ := r;
+  i := 'x';
+  i := true;
+  i := two;
+  i := nil;
+  i := t;
+  r := 'x';
+  r := 'text';
+  b := 1;
+  c := 65;
+  k := 1;
+  i += 0.5;
+  if r then i := 1;
+  while i do i := 1;
+  repeat until 1;
+  for i := 1 to 2.5 do;
+  for i := 'a' to 'z' do;
+end.
+--- out
+--- messages
+L6: Compiler Error: the variable assigned to expects type INTEGER but got REAL.
+L7: Compiler Error: the function's result expects type INTEGER but got REAL.
+L10: Compiler Error: the variable assigned to expects type INTEGER but got REAL.
+L11: Compiler Error: the variable assigned to expects type INTEGER but got REAL.
+L12: Compiler Error: the variable assigned to expects type INTEGER but got REAL.
+L13: Compiler Error: the variable assigned to expects type INTEGER but got REAL.
+L14: Compiler Error: the variable assigned to expects type INT64 but got REAL.
+L15: Compiler Error: the variable assigned to expects type INTEGER but got REAL.
+L16: Compiler Error: the index expects type INTEGER but got REAL.
+L18: Compiler Error: the variable assigned to expects type INTEGER but got REAL.
+L19: Compiler Error: the variable assigned to expects type INTEGER but got CHAR.
+L20: Compiler Error: the variable assigned to expects type INTEGER but got BOOLEAN.
+L21: Compiler Error: the variable assigned to expects type INTEGER but got ENUM.
+L22: Compiler Error: the variable assigned to expects type INTEGER but got NIL.
+L23: Compiler Error: the variable assigned to expects type INTEGER but got ARRAY.
+L24: Compiler Error: the variable assigned to expects type REAL but got CHAR.
+L25: Compiler Error: the variable assigned to expects type REAL but got STRING.
+L26: Compiler Error: the variable assigned to expects type BOOLEAN but got INTEGER.
+L27: Compiler Error: the variable assigned to expects type CHAR but got INTEGER.
+L28: Compiler Error: the variable assigned to expects type ENUM but got INTEGER.
+L29: Compiler Error: the variable assigned to expects type INTEGER but got REAL.
+L30: Compiler Error: the condition expects type BOOLEAN but got REAL.
+L31: Compiler Error: the condition expects type BOOLEAN but got INTEGER.
+L32: Compiler Error: the condition expects type BOOLEAN but got INTEGER.
+L33: Compiler Error: the loop's last value expects type INTEGER but got REAL.
+L34: Compiler Error: the loop's first value expects type INTEGER but got CHAR.
+L34: Compiler Error: the loop's last value expects type INTEGER but got CHAR.
+Compilation failed with errors.
+--- exit 1
+
+=== string_records  Strings in arrays that are written to files, changed in place and passed on
+--- string_records.pas
+program string_records;
+type R = record n: integer; names: array[1..3] of string; end; TA = array of string;
+var f: file of R; x: R; g: file of string; s: string; a: array[1..3] of string; d: TA; t: ansistring; i: integer; c: array[1..2] of string = ('one', 'two');
+procedure V(var z: string); begin z := z + 'v'; end; procedure O(const z: array of string); var i: integer; begin for i := 0 to high(z) do write(z[i], ','); writeln; end;
+begin assign(f, 'rg.tmp'); rewrite(f); x.n := 4; x.names[2] := 'two'; write(f, x); writeln(sizeof(x), ' ', filesize(f), ' ', sizeof(a), ' ', sizeof(c)); x.names[2] := ''; reset(f); read(f, x); writeln(x.n, x.names[2]); close(f); erase(f);
+ a[1] := 'x'; V(a[1]); V(a[1]); a[2] := a[1] + 'y'; a[2][1] := 'Z'; a[3] := 'c'; writeln(a[1], a[2], a[3], length(a[2])); O(a); O(c); c[1] := c[2] + '!'; O(c); setlength(d, 2); d[1] := 'q'; d := d + ['w']; O(d);
+ t := StringOfChar('z', 256); a[1] := t; insert('ab', a[1], 1); writeln(length(a[1])); a[1] := a[1] + a[1]; writeln(length(a[1])); delete(a[1], 2, 253); writeln(a[1]); for s in a do write(s, ' '); writeln; str(5, a[1]); val(a[1], i); writeln(i); readstr('hello', a[1]); writeln(a[1]);
+end.
+--- out
+772 1 768 512
+4two
+xvvZvvyc4
+xvv,Zvvy,c,
+one,two,
+two!,two,
+,q,w,
+255
+255
+az
+az Zvvy c 
+5
+hello
+
+=== array_types  Dynamic arrays of records, strings, pointers and rows keep the type of their elements
+--- array_types.pas
+program array_types;
+type R = record n: integer; s: string end; TR = array of R; TS = array of string; ST = array[1..2] of R; TP = array of ^integer; TT = array of array of string[3];
+var a: TR; s: TS; b: ST; x: R; p: TP; t: TT; i: integer; e: array[1..2] of string; procedure O(z: ST); begin writeln(z[1].n, z[2].s, '.') end;
+begin x.n := 3; x.s := StringOfChar('a', 99); a := [x]; a := a + [x, x]; insert(x, a, 0); a[1].s := 'new'; writeln(length(a), a[1].s, length(a[2].s), a[3].n); a := TR.Create(x); setlength(a, 3); a[2].s := 'z'; writeln(a[2].s, a[2].n);
+ b := default(ST); b[2].s := 'k'; b[1].n := 7; O(b); O(default(ST)); i := 9; p := [@i]; writeln(p[0]^); setlength(p, 2); writeln(p[1] = nil); t := [['abcd'], []]; writeln(t[0][0], length(t[1])); t[1] := ['xyzw', 'q']; writeln(t[1][0]); end.
+--- out
+4new993
+z0
+7k.
+0.
+9
+TRUE
+abc0
+xyz
+
+=== find_first  FindFirst, FindNext and FindClose with the unit SysUtils' TSearchRec
+--- find_first.pas
+program find_first; {$mode objfpc}{$H+}
+uses sysutils;
+var sr: TSearchRec; n, i, j: integer; names: array of string; t: string; f: text;
+procedure Show(const path: string; attr: longint);
+begin
+  names := nil;
+  if FindFirst(path, attr, sr) = 0 then repeat names := names + [sr.Name]; until FindNext(sr) <> 0;
+  FindClose(sr);
+  for i := 0 to high(names) do for j := i + 1 to high(names) do if names[j] < names[i] then begin t := names[i]; names[i] := names[j]; names[j] := t end;
+  write(path, ':'); for t in names do write(' ', t); writeln;
+end;
+procedure Make(const name, text: string); begin assign(f, name); rewrite(f); write(f, text); close(f) end;
+begin
+  mkdir('ff.dir'); mkdir('ff.dir/sub'); Make('ff.dir/a.txt', 'abc'); Make('ff.dir/b.txt', ''); Make('ff.dir/c.dat', 'x'); Make('ff.dir/.hid', 'y');
+  Show('ff.dir/*', faAnyFile); Show('ff.dir/*', 0); Show('ff.dir/*.txt', faAnyFile); Show('ff.dir/?.*', faArchive); Show('ff.dir/*', faDirectory); Show('ff.dir/*', faHidden); Show('ff.dir/none*', faAnyFile); Show('nowhere/*', faAnyFile); Show('ff.dir/c.dat', 0); Show('', 0);
+  if findfirst('ff.dir/a.txt', faAnyFile, sr) = 0 then writeln(sr.name, ' ', sr.size, ' ', sr.attr, ' ', sr.time = fileage('ff.dir/a.txt'), ' ', abs(filedatetodatetime(sr.time) - now) < 0.01, ' ', datetimetofiledate(filedatetodatetime(sr.time)) = sr.time, ' ', sr.timestamp = filedatetodatetime(sr.time)); findclose(sr);
+  if findfirst('ff.dir/sub', faDirectory, sr) = 0 then writeln(sr.name, ' ', (sr.attr and faDirectory) <> 0); writeln(findfirst('ff.dir/sub', 0, sr), ' ', findnext(sr), ' ', fileage('ff.dir'), ' ', fileage('none'));
+  for t in ['a.txt', 'b.txt', 'c.dat', '.hid'] do deletefile('ff.dir/' + t); rmdir('ff.dir/sub'); rmdir('ff.dir'); writeln(directoryexists('ff.dir'));
+end.
+--- out
+ff.dir/*: . .. .hid a.txt b.txt c.dat sub
+ff.dir/*: a.txt b.txt c.dat
+ff.dir/*.txt: a.txt b.txt
+ff.dir/?.*: a.txt b.txt c.dat
+ff.dir/*: . .. a.txt b.txt c.dat sub
+ff.dir/*: .hid a.txt b.txt c.dat
+ff.dir/none*:
+nowhere/*:
+ff.dir/c.dat: c.dat
+:
+a.txt 3 32 TRUE TRUE TRUE TRUE
+sub TRUE
+-1 -1 -1 -1
+FALSE
+
+=== find_first_dos  FindFirst, FindNext and FindClose with the unit Dos' SearchRec
+--- find_first_dos.pas
+program find_first_dos;
+uses dos;
+var sr: SearchRec; f: file; n: integer; t: DateTime; p: longint; y, m, d, w: word; b: array[1..5] of byte;
+begin
+  assign(f, 'fg.one'); rewrite(f, 1); blockwrite(f, b, 5); close(f); assign(f, 'fg.two'); rewrite(f, 1); close(f); n := 0;
+  FindFirst('fg.*', AnyFile, sr);
+  while DosError = 0 do begin if sr.name <> 'fg.pas' then n := n + 1; if sr.name = 'fg.one' then begin UnpackTime(sr.time, t); getdate(y, m, d, w); writeln(sr.name, ' ', sr.size, ' ', sr.attr, ' ', t.year = y, t.month = m, t.day = d); end; FindNext(sr); end;
+  FindClose(sr); writeln(n >= 2, ' ', DosError); findfirst('fg.none', 0, sr); writeln(doserror); t.year := 1999; t.month := 12; t.day := 31; t.hour := 23; t.min := 59; t.sec := 58; packtime(t, p); writeln(p); t.year := 0; unpacktime(p, t); writeln(t.year, '-', t.month, '-', t.day, ' ', t.hour, ':', t.min, ':', t.sec);
+  erase(f); assign(f, 'fg.one'); erase(f);
+end.
+--- out
+fg.one 5 0 TRUETRUETRUE
+TRUE 18
+18
+664780669
+1999-12-31 23:59:58
+
+=== for_in_list  for ... in over a list of strings, reals or records; the constants of a unit in its own routines
+--- fhu.pas
+unit fhu; interface
+const A = 1; B: integer = 2; C = A or 8; D = 2.5;
+function Flags(n: integer): integer;
+implementation
+const E = 16;
+function Flags(n: integer): integer; var x: integer; r: real; begin x := A or B; x := x or C; x := x or E; r := D; if r > 2 then Flags := x or n else Flags := A end;
+end.
+--- fh.pas
+program fh; {$H+}
+uses fhu;
+type R = record n: integer end; var s: string; r1, r2: R; d: double; q: shortstring; i: integer;
+begin for s in ['a.txt', 'b', s] do write(s, ';'); r1.n := 4; for r2 in [r1, r1] do write(r2.n); for d in [1, 2.5] do write(d:0:1, ' '); for q in ['x', 'yz'] do write(q); for i in [3, 1] do write(i); writeln; writeln(Flags(4)); end.
+--- out
+a.txt;b;;441.0 2.5 xyz13
+31
+
+=== unit_not  not of an integer in a unit is bitwise
+--- n4u.pas
+unit n4u; interface
+const M = 5;
+type T = record e: word; end;
+var G: byte = 1;
+procedure A(k: longint);
+implementation
+var h: T;
+procedure A(k: longint); var j: longint; b: boolean; begin j := 5; b := false; h.e := 7; writeln(not k, ' ', not j, ' ', (not k) and 3, ' ', not M, ' ', not b, ' ', not (k = 0), ' ', (not h.e) and 15, ' ', (not G) and 3); if not b and (j = 5) then writeln('ok') end;
+begin writeln(not length('ab')) end.
+--- n4.pas
+program n4; uses n4u; begin A(0) end.
+--- out
+-3
+-1 -6 3 -6 TRUE FALSE 8 2
+ok
+
+=== with_anonymous  an anonymous routine inside a with knows the record's fields
+--- with_anonymous.pas
+program with_anonymous;
+{$mode objfpc}{$modeswitch anonymousfunctions}{$modeswitch functionreferences}
+type R = record n, m: integer; end; P = procedure is nested;
+procedure Run(q: P); begin q() end;
+procedure Test;
+var v: R; k: integer;
+begin v.n := 5; k := 3; with v do begin Run(procedure begin writeln(n + k); m := 7; end); end; writeln(v.m); end;
+begin Test end.
+--- out
+8
+7
+
+=== unit_addresses  addresses of routines in units and in routines stay right, and numbers equal to them too, when the compiler takes code out
+--- acu.pas
+unit acu; {$modeswitch nestedprocvars} interface
+type N = procedure is nested;
+procedure Go;
+implementation
+procedure First; var b: byte; begin b := byte(200); b := byte(201); b := byte(202); writeln(b) end;
+procedure Run(p: N); begin p() end;
+procedure Go; var a: integer;
+procedure I0; begin a := a + 0; if a > 100000 then writeln(a) end;
+procedure I1; begin a := a + 1; if a > 100000 then writeln(a) end;
+procedure I2; begin a := a + 2; if a > 100000 then writeln(a) end;
+procedure I3; begin a := a + 3; if a > 100000 then writeln(a) end;
+procedure I4; begin a := a + 4; if a > 100000 then writeln(a) end;
+procedure I5; begin a := a + 5; if a > 100000 then writeln(a) end;
+procedure I6; begin a := a + 6; if a > 100000 then writeln(a) end;
+procedure I7; begin a := a + 7; if a > 100000 then writeln(a) end;
+procedure I8; begin a := a + 8; if a > 100000 then writeln(a) end;
+procedure I9; begin a := a + 9; if a > 100000 then writeln(a) end;
+procedure I10; begin a := a + 10; if a > 100000 then writeln(a) end;
+procedure I11; begin a := a + 11; if a > 100000 then writeln(a) end;
+begin First; a := 0; Run(@I0); Run(@I1); Run(@I2); Run(@I3); Run(@I4); Run(@I5); Run(@I6); Run(@I7); Run(@I8); Run(@I9); Run(@I10); Run(@I11); writeln(a) end;
+end.
+--- ac.pas
+program ac; {$modeswitch nestedprocvars} uses acu; var bad: integer;
+procedure T(n: int64; const s: string); var v: string; begin str(n, v); if v <> s then begin inc(bad); writeln(s, ' is ', v) end end;
+procedure First2; var b: byte; begin b := byte(200); b := byte(201); writeln(b) end;
+procedure Mine; var a: integer; p: N;
+procedure J0; begin a := a + 0 end;
+procedure J1; begin a := a + 1 end;
+procedure J2; begin a := a + 2 end;
+procedure J3; begin a := a + 3 end;
+procedure J4; begin a := a + 4 end;
+procedure J5; begin a := a + 5 end;
+procedure J6; begin a := a + 6 end;
+procedure J7; begin a := a + 7 end;
+procedure J8; begin a := a + 8 end;
+procedure J9; begin a := a + 9 end;
+procedure J10; begin a := a + 10 end;
+procedure J11; begin a := a + 11 end;
+begin First2; a := 0; p := @J0; p(); p := @J1; p(); p := @J2; p(); p := @J3; p(); p := @J4; p(); p := @J5; p(); p := @J6; p(); p := @J7; p(); p := @J8; p(); p := @J9; p(); p := @J10; p(); p := @J11; p(); writeln(a) end;
+begin Go; Mine;
+T(120, '120'); T(121, '121'); T(122, '122'); T(123, '123'); T(124, '124'); T(125, '125'); T(126, '126'); 
+T(127, '127'); T(128, '128'); T(129, '129'); T(130, '130'); T(131, '131'); T(132, '132'); T(133, '133'); 
+T(134, '134'); T(135, '135'); T(136, '136'); T(137, '137'); T(138, '138'); T(139, '139'); T(140, '140'); 
+T(141, '141'); T(142, '142'); T(143, '143'); T(144, '144'); T(145, '145'); T(146, '146'); T(147, '147'); 
+T(148, '148'); T(149, '149'); T(150, '150'); T(151, '151'); T(152, '152'); T(153, '153'); T(154, '154'); 
+T(155, '155'); T(156, '156'); T(157, '157'); T(158, '158'); T(159, '159'); T(160, '160'); T(161, '161'); 
+T(162, '162'); T(163, '163'); T(164, '164'); T(165, '165'); T(166, '166'); T(167, '167'); T(168, '168'); 
+T(169, '169'); T(170, '170'); T(171, '171'); T(172, '172'); T(173, '173'); T(174, '174'); T(175, '175'); 
+T(176, '176'); T(177, '177'); T(178, '178'); T(179, '179'); T(180, '180'); T(181, '181'); T(182, '182'); 
+T(183, '183'); T(184, '184'); T(185, '185'); T(186, '186'); T(187, '187'); T(188, '188'); T(189, '189'); 
+T(190, '190'); T(191, '191'); T(192, '192'); T(193, '193'); T(194, '194'); T(195, '195'); T(196, '196'); 
+T(197, '197'); T(198, '198'); T(199, '199'); T(200, '200'); T(201, '201'); T(202, '202'); T(203, '203'); 
+T(204, '204'); T(205, '205'); T(206, '206'); T(207, '207'); T(208, '208'); T(209, '209'); T(210, '210'); 
+T(211, '211'); T(212, '212'); T(213, '213'); T(214, '214'); T(215, '215'); T(216, '216'); T(217, '217'); 
+T(218, '218'); T(219, '219'); T(220, '220'); T(221, '221'); T(222, '222'); T(223, '223'); T(224, '224'); 
+T(225, '225'); T(226, '226'); T(227, '227'); T(228, '228'); T(229, '229'); T(230, '230'); T(231, '231'); 
+T(232, '232'); T(233, '233'); T(234, '234'); T(235, '235'); T(236, '236'); T(237, '237'); T(238, '238'); 
+T(239, '239'); T(240, '240'); T(241, '241'); T(242, '242'); T(243, '243'); T(244, '244'); T(245, '245'); 
+T(246, '246'); T(247, '247'); T(248, '248'); T(249, '249'); T(250, '250'); T(251, '251'); T(252, '252'); 
+T(253, '253'); T(254, '254'); T(255, '255'); T(256, '256'); T(257, '257'); T(258, '258'); T(259, '259'); 
+T(260, '260'); T(261, '261'); T(262, '262'); T(263, '263'); T(264, '264'); T(265, '265'); T(266, '266'); 
+T(267, '267'); T(268, '268'); T(269, '269'); T(270, '270'); T(271, '271'); T(272, '272'); T(273, '273'); 
+T(274, '274'); T(275, '275'); T(276, '276'); T(277, '277'); T(278, '278'); T(279, '279'); T(280, '280'); 
+T(281, '281'); T(282, '282'); T(283, '283'); T(284, '284'); T(285, '285'); T(286, '286'); T(287, '287'); 
+T(288, '288'); T(289, '289'); T(290, '290'); T(291, '291'); T(292, '292'); T(293, '293'); T(294, '294'); 
+T(295, '295'); T(296, '296'); T(297, '297'); T(298, '298'); T(299, '299'); T(300, '300'); T(301, '301'); 
+T(302, '302'); T(303, '303'); T(304, '304'); T(305, '305'); T(306, '306'); T(307, '307'); T(308, '308'); 
+T(309, '309'); T(310, '310'); T(311, '311'); T(312, '312'); T(313, '313'); T(314, '314'); T(315, '315'); 
+T(316, '316'); T(317, '317'); T(318, '318'); T(319, '319'); T(320, '320'); T(321, '321'); T(322, '322'); 
+T(323, '323'); T(324, '324'); T(325, '325'); T(326, '326'); T(327, '327'); T(328, '328'); T(329, '329'); 
+T(330, '330'); T(331, '331'); T(332, '332'); T(333, '333'); T(334, '334'); T(335, '335'); T(336, '336'); 
+T(337, '337'); T(338, '338'); T(339, '339'); T(340, '340'); T(341, '341'); T(342, '342'); T(343, '343'); 
+T(344, '344'); T(345, '345'); T(346, '346'); T(347, '347'); T(348, '348'); T(349, '349'); T(350, '350'); 
+T(351, '351'); T(352, '352'); T(353, '353'); T(354, '354'); T(355, '355'); T(356, '356'); T(357, '357'); 
+T(358, '358'); T(359, '359'); T(360, '360'); T(361, '361'); T(362, '362'); T(363, '363'); T(364, '364'); 
+T(365, '365'); T(366, '366'); T(367, '367'); T(368, '368'); T(369, '369'); T(370, '370'); T(371, '371'); 
+T(372, '372'); T(373, '373'); T(374, '374'); T(375, '375'); T(376, '376'); T(377, '377'); T(378, '378'); 
+T(379, '379'); T(380, '380'); T(381, '381'); T(382, '382'); T(383, '383'); T(384, '384'); T(385, '385'); 
+T(386, '386'); T(387, '387'); T(388, '388'); T(389, '389'); T(390, '390'); T(391, '391'); T(392, '392'); 
+T(393, '393'); T(394, '394'); T(395, '395'); T(396, '396'); T(397, '397'); T(398, '398'); T(399, '399'); 
+T(400, '400'); T(401, '401'); T(402, '402'); T(403, '403'); T(404, '404'); T(405, '405'); T(406, '406'); 
+T(407, '407'); T(408, '408'); T(409, '409'); T(410, '410'); T(411, '411'); T(412, '412'); T(413, '413'); 
+T(414, '414'); T(415, '415'); T(416, '416'); T(417, '417'); T(418, '418'); T(419, '419'); T(420, '420'); 
+T(421, '421'); T(422, '422'); T(423, '423'); T(424, '424'); T(425, '425'); T(426, '426'); T(427, '427'); 
+T(428, '428'); T(429, '429'); T(430, '430'); T(431, '431'); T(432, '432'); T(433, '433'); T(434, '434'); 
+T(435, '435'); T(436, '436'); T(437, '437'); T(438, '438'); T(439, '439'); T(440, '440'); T(441, '441'); 
+T(442, '442'); T(443, '443'); T(444, '444'); T(445, '445'); T(446, '446'); T(447, '447'); T(448, '448'); 
+T(449, '449'); T(450, '450'); T(451, '451'); T(452, '452'); T(453, '453'); T(454, '454'); T(455, '455'); 
+T(456, '456'); T(457, '457'); T(458, '458'); T(459, '459'); T(460, '460'); T(461, '461'); T(462, '462'); 
+T(463, '463'); T(464, '464'); T(465, '465'); T(466, '466'); T(467, '467'); T(468, '468'); T(469, '469'); 
+T(470, '470'); T(471, '471'); T(472, '472'); T(473, '473'); T(474, '474'); T(475, '475'); T(476, '476'); 
+T(477, '477'); T(478, '478'); T(479, '479'); T(480, '480'); T(481, '481'); T(482, '482'); T(483, '483'); 
+T(484, '484'); T(485, '485'); T(486, '486'); T(487, '487'); T(488, '488'); T(489, '489'); T(490, '490'); 
+T(491, '491'); T(492, '492'); T(493, '493'); T(494, '494'); T(495, '495'); T(496, '496'); T(497, '497'); 
+T(498, '498'); T(499, '499'); T(500, '500'); T(501, '501'); T(502, '502'); T(503, '503'); T(504, '504'); 
+T(505, '505'); T(506, '506'); T(507, '507'); T(508, '508'); T(509, '509'); T(510, '510'); T(511, '511'); 
+T(512, '512'); T(513, '513'); T(514, '514'); T(515, '515'); T(516, '516'); T(517, '517'); T(518, '518'); 
+T(519, '519'); T(520, '520'); T(521, '521'); T(522, '522'); T(523, '523'); T(524, '524'); T(525, '525'); 
+T(526, '526'); T(527, '527'); T(528, '528'); T(529, '529'); T(530, '530'); T(531, '531'); T(532, '532'); 
+T(533, '533'); T(534, '534'); T(535, '535'); T(536, '536'); T(537, '537'); T(538, '538'); T(539, '539'); 
+T(540, '540'); T(541, '541'); T(542, '542'); T(543, '543'); T(544, '544'); T(545, '545'); T(546, '546'); 
+T(547, '547'); T(548, '548'); T(549, '549'); T(550, '550'); T(551, '551'); T(552, '552'); T(553, '553'); 
+T(554, '554'); T(555, '555'); T(556, '556'); T(557, '557'); T(558, '558'); T(559, '559'); T(560, '560'); 
+T(561, '561'); T(562, '562'); T(563, '563'); T(564, '564'); T(565, '565'); T(566, '566'); T(567, '567'); 
+T(568, '568'); T(569, '569'); T(570, '570'); T(571, '571'); T(572, '572'); T(573, '573'); T(574, '574'); 
+T(575, '575'); T(576, '576'); T(577, '577'); T(578, '578'); T(579, '579'); T(580, '580'); T(581, '581'); 
+T(582, '582'); T(583, '583'); T(584, '584'); T(585, '585'); T(586, '586'); T(587, '587'); T(588, '588'); 
+T(589, '589'); T(590, '590'); T(591, '591'); T(592, '592'); T(593, '593'); T(594, '594'); T(595, '595'); 
+T(596, '596'); T(597, '597'); T(598, '598'); T(599, '599'); T(600, '600'); T(601, '601'); T(602, '602'); 
+T(603, '603'); T(604, '604'); T(605, '605'); T(606, '606'); T(607, '607'); T(608, '608'); T(609, '609'); 
+T(610, '610'); T(611, '611'); T(612, '612'); T(613, '613'); T(614, '614'); T(615, '615'); T(616, '616'); 
+T(617, '617'); T(618, '618'); T(619, '619'); T(620, '620'); T(621, '621'); T(622, '622'); T(623, '623'); 
+T(624, '624'); T(625, '625'); T(626, '626'); T(627, '627'); T(628, '628'); T(629, '629'); T(630, '630'); 
+T(631, '631'); T(632, '632'); T(633, '633'); T(634, '634'); T(635, '635'); T(636, '636'); T(637, '637'); 
+T(638, '638'); T(639, '639'); T(640, '640'); T(641, '641'); T(642, '642'); T(643, '643'); T(644, '644'); 
+T(645, '645'); T(646, '646'); T(647, '647'); T(648, '648'); T(649, '649'); T(650, '650'); T(651, '651'); 
+T(652, '652'); T(653, '653'); T(654, '654'); T(655, '655'); T(656, '656'); T(657, '657'); T(658, '658'); 
+T(659, '659'); T(660, '660'); T(661, '661'); T(662, '662'); T(663, '663'); T(664, '664'); T(665, '665'); 
+T(666, '666'); T(667, '667'); T(668, '668'); T(669, '669'); T(670, '670'); T(671, '671'); T(672, '672'); 
+T(673, '673'); T(674, '674'); T(675, '675'); T(676, '676'); T(677, '677'); T(678, '678'); T(679, '679'); 
+T(680, '680'); T(681, '681'); T(682, '682'); T(683, '683'); T(684, '684'); T(685, '685'); T(686, '686'); 
+T(687, '687'); T(688, '688'); T(689, '689'); T(690, '690'); T(691, '691'); T(692, '692'); T(693, '693'); 
+T(694, '694'); T(695, '695'); T(696, '696'); T(697, '697'); T(698, '698'); T(699, '699'); T(700, '700'); 
+T(701, '701'); T(702, '702'); T(703, '703'); T(704, '704'); T(705, '705'); T(706, '706'); T(707, '707'); 
+T(708, '708'); T(709, '709'); T(710, '710'); T(711, '711'); T(712, '712'); T(713, '713'); T(714, '714'); 
+T(715, '715'); T(716, '716'); T(717, '717'); T(718, '718'); T(719, '719'); T(720, '720'); T(721, '721'); 
+T(722, '722'); T(723, '723'); T(724, '724'); T(725, '725'); T(726, '726'); T(727, '727'); T(728, '728'); 
+T(729, '729'); T(730, '730'); T(731, '731'); T(732, '732'); T(733, '733'); T(734, '734'); T(735, '735'); 
+T(736, '736'); T(737, '737'); T(738, '738'); T(739, '739'); T(740, '740'); T(741, '741'); T(742, '742'); 
+T(743, '743'); T(744, '744'); T(745, '745'); T(746, '746'); T(747, '747'); T(748, '748'); T(749, '749'); 
+T(750, '750'); T(751, '751'); T(752, '752'); T(753, '753'); T(754, '754'); T(755, '755'); T(756, '756'); 
+T(757, '757'); T(758, '758'); T(759, '759'); T(760, '760'); T(761, '761'); T(762, '762'); T(763, '763'); 
+T(764, '764'); T(765, '765'); T(766, '766'); T(767, '767'); T(768, '768'); T(769, '769'); T(770, '770'); 
+T(771, '771'); T(772, '772'); T(773, '773'); T(774, '774'); T(775, '775'); T(776, '776'); T(777, '777'); 
+T(778, '778'); T(779, '779'); T(780, '780'); T(781, '781'); T(782, '782'); T(783, '783'); T(784, '784'); 
+T(785, '785'); T(786, '786'); T(787, '787'); T(788, '788'); T(789, '789'); T(790, '790'); T(791, '791'); 
+T(792, '792'); T(793, '793'); T(794, '794'); T(795, '795'); T(796, '796'); T(797, '797'); T(798, '798'); 
+T(799, '799'); T(800, '800'); T(801, '801'); T(802, '802'); T(803, '803'); T(804, '804'); T(805, '805'); 
+T(806, '806'); T(807, '807'); T(808, '808'); T(809, '809'); T(810, '810'); T(811, '811'); T(812, '812'); 
+T(813, '813'); T(814, '814'); T(815, '815'); T(816, '816'); T(817, '817'); T(818, '818'); T(819, '819'); 
+T(820, '820'); T(821, '821'); T(822, '822'); T(823, '823'); T(824, '824'); T(825, '825'); T(826, '826'); 
+T(827, '827'); T(828, '828'); T(829, '829'); T(830, '830'); T(831, '831'); T(832, '832'); T(833, '833'); 
+T(834, '834'); T(835, '835'); T(836, '836'); T(837, '837'); T(838, '838'); T(839, '839'); T(840, '840'); 
+T(841, '841'); T(842, '842'); T(843, '843'); T(844, '844'); T(845, '845'); T(846, '846'); T(847, '847'); 
+T(848, '848'); T(849, '849'); T(850, '850'); T(851, '851'); T(852, '852'); T(853, '853'); T(854, '854'); 
+T(855, '855'); T(856, '856'); T(857, '857'); T(858, '858'); T(859, '859'); T(860, '860'); T(861, '861'); 
+T(862, '862'); T(863, '863'); T(864, '864'); T(865, '865'); T(866, '866'); T(867, '867'); T(868, '868'); 
+T(869, '869'); T(870, '870'); T(871, '871'); T(872, '872'); T(873, '873'); T(874, '874'); T(875, '875'); 
+T(876, '876'); T(877, '877'); T(878, '878'); T(879, '879'); T(880, '880'); T(881, '881'); T(882, '882'); 
+T(883, '883'); T(884, '884'); T(885, '885'); T(886, '886'); T(887, '887'); T(888, '888'); T(889, '889'); 
+T(890, '890'); T(891, '891'); T(892, '892'); T(893, '893'); T(894, '894'); T(895, '895'); T(896, '896'); 
+T(897, '897'); T(898, '898'); T(899, '899'); ;
+writeln(bad) end.
+--- out
+202
+66
+201
+66
+0
+
+=== find_first_by_unit  The same with the unit's name in front, beside a FindFirst of the program's own
+--- find_first_by_unit.pas
+program find_first_by_unit;
+uses SysUtils, Dos;
+var info: TSearchRec; d: SearchRec;
+function FindFirst(a: Integer): Integer; begin FindFirst := a + 1; end;
+begin
+  writeln(FindFirst(1));
+  writeln(SysUtils.FindFirst('/no/such/*', faAnyFile, info), ' ', SysUtils.FindNext(info) <> 0);
+  SysUtils.FindClose(info);
+  Dos.FindFirst('/no/such/*', AnyFile, d); writeln(DosError <> 0); Dos.FindClose(d);
+end.
+--- out
+2
+-1 TRUE
+TRUE
