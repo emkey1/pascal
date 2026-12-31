@@ -460,7 +460,8 @@ typedef enum { NAME_NOT_HERE, NAME_IS_VALUE, NAME_IS_ROUTINE } NameBinding;
 /* What `name` is in one declaration section: a variable or constant, a
  * routine, or not declared there. */
 static NameBinding bindingInDeclarations(AST *decls, const char *name) {
-    for (int i = 0; decls && i < decls->child_count; ++i) {
+    if (!decls || !name) return NAME_NOT_HERE;
+    for (int i = astNextDeclaring(decls, name, 0); i < decls->child_count; i = astNextDeclaring(decls, name, i + 1)) {
         AST *decl = decls->children[i];
         if (!decl) continue;
         if (routineDeclGroupHasName(decl, name)) return NAME_IS_VALUE;

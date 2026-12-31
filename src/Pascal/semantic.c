@@ -376,7 +376,7 @@ static AST *rewriteExceptionMessageReferences(AST *node, const char *handlerName
         }
         AST *newChild = rewriteExceptionMessageReferences(child, handlerName);
         if (newChild != child) {
-            node->children[i] = newChild;
+            astPutChild(node, i, newChild);
             if (newChild) {
                 newChild->parent = node;
             }
@@ -927,7 +927,7 @@ static AST *rewriteWithFieldReferences(AST *node, AST *recordExpr, AST *recordTy
         }
         AST *newChild = rewriteWithFieldReferences(child, recordExpr, recordType);
         if (newChild != child) {
-            node->children[i] = newChild;
+            astPutChild(node, i, newChild);
             if (newChild) {
                 newChild->parent = node;
             }
@@ -1284,7 +1284,7 @@ static AST *nameFields(AST *node) {
     for (int i = 0; i < node->child_count; i++) {
         part = nameFields(node->children[i]);
         if (part == node->children[i]) continue;
-        node->children[i] = part;
+        astPutChild(node, i, part);
         part->parent = node;
     }
     if (node->type == AST_FUNCTION_DECL || node->type == AST_PROCEDURE_DECL) {
@@ -2294,6 +2294,7 @@ static void declareReceiver(AST *body, int line) {
     addChild(decls, gReceiverDecl);
     memmove(&decls->children[1], &decls->children[0], (size_t)(decls->child_count - 1) * sizeof(AST *));
     decls->children[0] = gReceiverDecl; /* the routines behind it use it */
+    astListChanged(decls);
     AST *start = newASTNode(AST_COMPOUND, NULL);
     addChild(start, createAssignment(createVarRef("__self", TYPE_POINTER, gReceiverDecl->right, line),
                                      createVarRef("myself", TYPE_POINTER, NULL, line), line));
@@ -2427,7 +2428,7 @@ static AST *pasRewriteBareMethodCalls(AST *node, AST *routine, AST *recordType, 
     for (int i = counts; i < node->child_count; i++) {
         if (!node->children[i]) continue;
         AST *n = pasRewriteBareMethodCalls(node->children[i], routine, recordType, selfName);
-        if (n != node->children[i]) { node->children[i] = n; n->parent = node; }
+        if (n != node->children[i]) { astPutChild(node, i, n); n->parent = node; }
     }
     /* myself^.Twice or Self.Twice where Twice is a method without
      * parameters: a call of it, as the bare name is. */
@@ -2801,7 +2802,7 @@ static AST *desugarNodeInner(AST *node, VarType currentFunctionType, ThrowDesuga
         }
         AST *newChild = desugarNode(child, currentFunctionType, throwMode);
         if (newChild != child) {
-            node->children[i] = newChild;
+            astPutChild(node, i, newChild);
             if (newChild) {
                 newChild->parent = node;
             }
@@ -3438,6 +3439,9 @@ static void markRecordAgainstInterface(AST *recordType, AST *interfaceType) {
 }
 
 static void markVirtualMethodsForInterfaces(void) {
+    bool any = false;
+    for (TypeEntry *entry = type_table; entry && !any; entry = entry->next) any = astIsInterface(entry->typeAST);
+    if (!any) return;
     for (TypeEntry *recordEntry = type_table; recordEntry; recordEntry = recordEntry->next) {
         AST *recordNode = resolveTypeAliasLocal(recordEntry->typeAST);
         if (!astIsRecord(recordNode)) {
@@ -4415,6 +4419,7 @@ static void pasAbsoluteCollect(AST *decls, PasAbsScope *sc) {
         decls->children[kept++] = g;
     }
     decls->child_count = kept;
+    astListChanged(decls);
 }
 
 static void pasAbsoluteFree(PasAbsScope *sc, int from) {

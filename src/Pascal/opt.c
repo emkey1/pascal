@@ -227,6 +227,7 @@ static AST* optimizeNode(AST* node) {
         }
     }
     node->child_count = j;
+    astListChanged(node);
 
     switch (node->type) {
         case AST_BINARY_OP:
