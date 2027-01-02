@@ -7,6 +7,11 @@ begin
   try r := FormatDateTime('yyyy-mm-dd hh:nn:ss.zzz', StrToDate(s)); writeln('[', s, '] -> ', r);
   except on e: Exception do writeln('[', s, '] !! ', e.ClassName, ': ', e.Message); end;
 end;
+procedure ThisYear;  { a date without a year is in the current one, whichever that is }
+var y, m, d: word;
+begin
+  DecodeDate(Date, y, m, d); writeln('[2-1] in this year: ', StrToDate('2-1') = EncodeDate(y, 1, 2));
+end;
 procedure TT(const s: string);
 var r: string;
 begin
@@ -14,7 +19,7 @@ begin
   except on e: Exception do writeln('[', s, '] !! ', e.ClassName, ': ', e.Message); end;
 end;
 begin
-  T('2-1-2020'); T('2020-01-02'); T('2-1-20'); T('2-1'); T('31-2-2020'); T('x'); T(' 2-1-2020 ');
+  T('2-1-2020'); T('2020-01-02'); T('2-1-20'); ThisYear; T('31-2-2020'); T('x'); T(' 2-1-2020 ');
   TT('10:20'); TT('10:20:30'); TT('10:20:30.5'); TT('1:2:3 PM'); TT('25:00'); TT('ab');
   writeln(ExtractFileExt('.bashrc'), '|', ExtractFileExt('a/.b'), '|', ExtractFileExt('a.b.c'), '|', ExtractFileExt('a.b/c'));
   writeln(ChangeFileExt('.bashrc', '.x'), '|', ChangeFileExt('a/b', '.x'), '|', ChangeFileExt('a.b.c', ''));
